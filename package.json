@@ -1,5 +1,5 @@
 {
-  "name": "admin",
+  "name": "ai-agent",
   "private": true,
   "scripts": {
     "build": "turbo run build",
@@ -12,9 +12,9 @@
     "check-types": "turbo run check-types"
   },
   "devDependencies": {
-    "prettier": "3.9.6",
-    "turbo": "^2.11.9",
-    "typescript": "7.0.2"
+    "prettier": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:"
   },
   "dependencies": {
     "react": "catalog:"

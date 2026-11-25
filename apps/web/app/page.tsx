@@ -10,6 +10,15 @@ import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { Separator } from "@repo/ui/separator";
 import { TailwindDemo } from "@repo/ui/tailwind-demo";
+import {
+  BizCode,
+  type PingRequest,
+  type PingResponse,
+  type ApiResponse,
+} from "@repo/contracts";
+
+const apiBaseUrl = process.env.API_BASE_URL ?? "http://127.0.0.1:8787";
+const rpcPayload: PingRequest = { name: "web" };
 
 export default function Home() {
   return (

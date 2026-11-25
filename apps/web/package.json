@@ -13,6 +13,8 @@
   "dependencies": {
     "@repo/ui": "workspace:*",
     "@repo/contracts": "workspace:*",
+    "@repo/api": "workspace:*",
+    "hono": "catalog:",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

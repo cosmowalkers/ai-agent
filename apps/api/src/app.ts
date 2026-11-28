@@ -10,7 +10,7 @@ import {
   buildFailure,
   buildSuccess,
 } from "@repo/contracts";
-import { buildInitParams } from "hono/router/reg-exp-router";
+import { getApiEnv } from "./env";
 
 type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 504;
 
@@ -25,7 +25,11 @@ class AppError extends Error {
   }
 }
 
-const app = new Hono();
+const app = new Hono<{
+  Bindings: {
+    APP_ENV: "development" | "test" | "production";
+  };
+}>();
 function createMeta(): ApiMeta {
   return {
     requestId: crypto.randomUUID(),
@@ -71,7 +75,11 @@ app.notFound((c) => {
 
 const routes = app
   .get("/health", (c) => {
-    const res = buildSuccess({ service: "api" }, createMeta());
+    const env = getApiEnv(c.env);
+    const res = buildSuccess(
+      { service: "api", env: env.APP_ENV },
+      createMeta(),
+    );
     return c.json(res);
   })
   .post(
@@ -90,8 +98,13 @@ const routes = app
       return parsed.data;
     }),
     (c) => {
+      const env = getApiEnv(c.env);
       const payload = c.req.valid("json");
-      const successMsg = { service: "api", message: `pong，${payload.name}` };
+      const successMsg = {
+        service: "api",
+        message: `pong，${payload.name}`,
+        env: env.APP_ENV,
+      };
       const res = buildSuccess(successMsg, createMeta());
       return c.json(res);
     },

@@ -1,18 +1,20 @@
-import { Card, CardContent } from '@repo/ui/card';
+import { Card, CardContent } from "@repo/ui/card";
 import {
   ApiResponse,
   BizCode,
   PingResponse,
   type PingRequest,
-} from '@repo/contracts';
-import { hc, type InferResponseType } from 'hono/client';
-import type { AppType } from '@repo/api';
+} from "@repo/contracts";
+import { hc, type InferResponseType } from "hono/client";
+import type { AppType } from "@repo/api";
+import { getWebServerEnv } from "../src/env.server";
+import { WebEnvBadge } from "../src/web-env-badge";
 
-const apiBaseUrl = process.env.API_BASE_URL ?? 'http://127.0.0.1:8787';
-const rpcPayload: PingRequest = { name: 'web' };
+const apiBaseUrl = process.env.API_BASE_URL ?? "http://127.0.0.1:8787";
+const rpcPayload: PingRequest = { name: "web" };
 
 type PingRpcResponse = InferResponseType<
-  ReturnType<typeof hc<AppType>>['rpc']['system']['ping']['$post']
+  ReturnType<typeof hc<AppType>>["rpc"]["system"]["ping"]["$post"]
 >;
 
 async function getPingResponse(): Promise<PingRpcResponse> {
@@ -28,10 +30,10 @@ async function getPingResponse(): Promise<PingRpcResponse> {
       ok: false,
       error: {
         code: BizCode.SYSTEM_UPSTREAM_TIMEOUT,
-        message: error instanceof Error ? error.message : 'API request failed',
+        message: error instanceof Error ? error.message : "API request failed",
       },
       meta: {
-        requestId: 'unavailable',
+        requestId: "unavailable",
         timestamp: new Date().toISOString(),
       },
     } satisfies ApiResponse<PingResponse>;
@@ -41,9 +43,13 @@ export default async function Home() {
   const pingResult = await getPingResponse();
   const responseBody = JSON.stringify(pingResult, null, 2);
   const requestBody = JSON.stringify(rpcPayload, null, 2);
+  const env = getWebServerEnv();
   return (
     <section className="py-10">
       <Card className="overflow-hidden border border-border bg-background shadow-soft">
+        <span>Server {env.APP_ENV}</span>
+        <span>{env.APP_BASE_URL}</span>
+        <WebEnvBadge />
         <CardContent className="space-y-5 p-6">
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-[0.3em] text-muted-foreground">
@@ -58,7 +64,7 @@ export default async function Home() {
               POST /rpc/system/ping
             </span>
             <span className="rounded-full border border-border px-3 py-1">
-              {pingResult.ok ? 'ok=true' : `code=${pingResult?.error.code}`}
+              {pingResult.ok ? "ok=true" : `code=${pingResult?.error.code}`}
             </span>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">

@@ -48,7 +48,7 @@ export default async function Home() {
     <section className="py-10">
       <Card className="overflow-hidden border border-border bg-background shadow-soft">
         <span>Server {env.APP_ENV}</span>
-        <span>{env.APP_BASE_URL}</span>
+        <span>{env.API_BASE_URL}</span>
         <WebEnvBadge />
         <CardContent className="space-y-5 p-6">
           <div className="space-y-2">

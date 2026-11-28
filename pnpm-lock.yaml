@@ -164,6 +164,9 @@ settings:
 
 catalogs:
   default:
+    '@hono/zod-validator':
+      specifier: ^0.9.1
+      version: 0.9.1
     '@radix-ui/react-label':
       specifier: ^2.1.7
       version: 2.1.17
@@ -245,6 +248,12 @@ importers:
 
   apps/admin:
     dependencies:
+      '@hono/zod-validator':
+        specifier: 'catalog:'
+        version: 0.9.1(hono@4.13.14)(zod@4.6.7)
+      '@repo/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@repo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -292,7 +301,7 @@ importers:
   apps/api:
     dependencies:
       '@hono/zod-validator':
-        specifier: ^0.9.1
+        specifier: 'catalog:'
         version: 0.9.1(hono@4.13.14)(zod@4.6.7)
       '@repo/contracts':
         specifier: workspace:*

@@ -1,16 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { validator } from "hono/validator";
-import { z } from "zod";
-
-import {
-  BizCode,
-  ApiMeta,
-  PingRequestSchema,
-  buildFailure,
-  buildSuccess,
-} from "@repo/contracts";
-import { getApiEnv } from "./env";
+import { BizCode, ApiMeta, buildFailure } from "@repo/contracts";
+import routes from "./routes";
 
 type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 504;
 
@@ -30,6 +21,7 @@ const app = new Hono<{
     APP_ENV: "development" | "test" | "production";
   };
 }>();
+
 function createMeta(): ApiMeta {
   return {
     requestId: crypto.randomUUID(),
@@ -73,42 +65,7 @@ app.notFound((c) => {
   return c.json(res, 404);
 });
 
-const routes = app
-  .get("/health", (c) => {
-    const env = getApiEnv(c.env);
-    const res = buildSuccess(
-      { service: "api", env: env.APP_ENV },
-      createMeta(),
-    );
-    return c.json(res);
-  })
-  .post(
-    "/rpc/system/ping",
-    validator("json", (value, c) => {
-      const parsed = PingRequestSchema.safeParse(value);
-      if (!parsed.success) {
-        const errorMsg = {
-          code: BizCode.COMMON_INVALID_REQUEST,
-          message: "Invalid request payload",
-          details: z.treeifyError(parsed.error),
-        };
-        return c.json(buildFailure(errorMsg, createMeta()), 400);
-      }
-
-      return parsed.data;
-    }),
-    (c) => {
-      const env = getApiEnv(c.env);
-      const payload = c.req.valid("json");
-      const successMsg = {
-        service: "api",
-        message: `pong，${payload.name}`,
-        env: env.APP_ENV,
-      };
-      const res = buildSuccess(successMsg, createMeta());
-      return c.json(res);
-    },
-  );
+app.route("/", routes);
 
 export type AppType = typeof routes;
 

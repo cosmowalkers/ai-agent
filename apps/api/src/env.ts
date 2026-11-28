@@ -6,8 +6,8 @@ const apiEnvSchema = z.object({
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
 
-export function getApiEnv(bindings: Record<string, unknown>): ApiEnv {
+export function getApiEnv(bindings: Record<string, unknown> | unknown): ApiEnv {
   return apiEnvSchema.parse({
-    APP_ENV: bindings.APP_ENV,
+    APP_ENV: (bindings as Record<string, unknown>).APP_ENV,
   });
 }

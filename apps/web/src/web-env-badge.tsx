@@ -1,9 +1,9 @@
-"use client"
+"use client";
 
-import { getWebClientEnv } from './env.client'
+import { getWebClientEnv } from "./env.client";
 
 export function WebEnvBadge() {
-  const env = getWebClientEnv()
+  const env = getWebClientEnv();
 
   return (
     <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
@@ -14,5 +14,5 @@ export function WebEnvBadge() {
         {env.NEXT_PUBLIC_API_BASE_URL}
       </span>
     </div>
-  )
+  );
 }

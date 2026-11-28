@@ -6,7 +6,13 @@
         "name": "next"
       }
     ],
-    "strictNullChecks": true
+    "strictNullChecks": true,
+    "paths": {
+      "@/*": ["./*"],
+      "@/api/*": ["./src/api/*"],
+      "@/env.server": ["./src/env.server"],
+      "@/src/*": ["./src/*"]
+    }
   },
   "include": [
     "**/*.ts",

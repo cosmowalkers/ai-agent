@@ -25,3 +25,4 @@ catalog:
   "@radix-ui/react-label": ^2.1.7
   "@radix-ui/react-separator": ^1.1.7
   "zod": ^4.6.7
+  "@hono/zod-validator": ^0.9.1

@@ -8,6 +8,7 @@
     },
     "strict": true,
     "skipLibCheck": true,
+    "types": ["@cloudflare/workers-types"],
     "lib": ["ESNext", "DOM"],
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx"

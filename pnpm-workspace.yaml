@@ -28,4 +28,7 @@ catalog:
   "@hono/zod-validator": ^0.9.1
   "@tanstack/react-query": ^5.76.2
   jose: ^6.2.18
+  drizzle-orm: ^0.44.7
   uuidv7: ^1.0.2
+minimumReleaseAgeExclude:
+  - "@cloudflare/workers-types@5.20261129.1"

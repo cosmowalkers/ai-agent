@@ -19,4 +19,25 @@ export type SessionContext = {
   sessionId: string;
   app: AuthApplication;
   roles: string[];
+  expiresAtMs: number;
+};
+
+export type LoginUserRecord = {
+  userId: string;
+  emailId: string;
+  email: string;
+  userStatus: "active" | "suspended" | "deleted";
+  passwordHash: string;
+  passwordAlgo: "argon2id" | "bcrypt";
+};
+
+export type RefreshTokenRecord = {
+  tokenId: string;
+  sessionId: string;
+  userId: string;
+  applicationCode: string;
+  expiresAtMs: number;
+  usedAtMs: number | null;
+  revokedAtMs: number | null;
+  sessionRevokedAtMs: number | null;
 };

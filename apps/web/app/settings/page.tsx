@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   Check,
+  CircleHelp,
   KeyRound,
   Save,
   Settings2,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { WebDashboardGuard } from "@/src/components/web-dashboard-guard";
 import {
@@ -32,9 +34,90 @@ type Notice = {
   message: string;
 };
 
+type DialogNotice = {
+  title: string;
+  description: string;
+};
+
+function SettingsDialog({
+  notice,
+  onClose,
+}: {
+  notice: DialogNotice | null;
+  onClose: () => void;
+}) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+
+    closeButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [notice, onClose]);
+
+  if (!notice) return null;
+
+  return (
+    <div
+      aria-describedby="settings-dialog-description"
+      aria-labelledby="settings-dialog-title"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1f2329]/35 p-4 backdrop-blur-sm sm:items-center"
+      onClick={onClose}
+      role="dialog"
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-[#e5e6e8] bg-white p-6 shadow-[0_18px_48px_rgba(31,35,41,0.18)]"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex size-10 items-center justify-center rounded-lg bg-[#e8f3ff] text-[#3370b8]">
+            <CircleHelp className="size-5" />
+          </div>
+          <button
+            aria-label="关闭弹窗"
+            className="flex size-9 items-center justify-center rounded-lg text-[#8a919f] transition hover:bg-[#f2f3f5] hover:text-[#1f2329]"
+            onClick={onClose}
+            ref={closeButtonRef}
+            type="button"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <h2
+          className="mt-5 text-[18px] font-semibold tracking-tight"
+          id="settings-dialog-title"
+        >
+          {notice.title}
+        </h2>
+        <p
+          className="mt-2 text-sm leading-6 text-[#646a73]"
+          id="settings-dialog-description"
+        >
+          {notice.description}
+        </p>
+        <div className="mt-6 flex justify-end">
+          <button
+            className="rounded-lg bg-[#3370b8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#28609f]"
+            onClick={onClose}
+            type="button"
+          >
+            知道了
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const [llmConfig, setLlmConfig] = useState<LocalLlmConfig>(defaultLlmConfig);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [dialogNotice, setDialogNotice] = useState<DialogNotice | null>(null);
 
   useEffect(() => {
     const savedConfig = readLocalLlmConfig();
@@ -96,24 +179,26 @@ export default function SettingsPage() {
 
   return (
     <WebDashboardGuard>
-      <main className="min-h-[100dvh] px-4 pb-10 text-slate-900 sm:px-6 lg:px-8">
-        <header className="mx-auto flex h-[5.25rem] w-full max-w-[1120px] items-center justify-between">
+      <main className="min-h-[100dvh] bg-[#f4f5f7] px-4 pb-10 text-[#1f2329] sm:px-6 lg:px-8">
+        <header className="mx-auto flex h-14 w-full max-w-[1120px] items-center justify-between border-b border-[#e5e6e8]">
           <Link
-            className="flex items-center gap-3 rounded-xl outline-none transition hover:opacity-80 focus-visible:ring-4 focus-visible:ring-[#eeeaff]"
+            className="flex items-center gap-3 rounded-lg outline-none transition hover:opacity-80 focus-visible:ring-2 focus-visible:ring-[#3370b8]/30"
             href="/"
           >
-            <span className="flex size-10 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,#6556e8,#927cf5)] text-white shadow-[0_10px_24px_rgba(101,86,232,0.28)]">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-[#3370b8] text-white">
               <Sparkles className="size-5" />
             </span>
             <span>
-              <span className="block font-semibold tracking-tight">Orbit</span>
-              <span className="block text-[11px] font-medium tracking-[0.14em] text-slate-400 uppercase">
-                AI workspace
+              <span className="block text-[15px] font-semibold tracking-tight">
+                Orbit
+              </span>
+              <span className="block text-[10px] font-medium tracking-wide text-[#9aa1ac] uppercase">
+                工作台
               </span>
             </span>
           </Link>
           <Link
-            className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-slate-500 transition hover:bg-white/80 hover:text-slate-800 focus-visible:ring-4 focus-visible:ring-[#eeeaff]"
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#646a73] transition hover:bg-white hover:text-[#1f2329] focus-visible:ring-2 focus-visible:ring-[#3370b8]/30"
             href="/"
           >
             <ArrowLeft className="size-4" />
@@ -121,50 +206,67 @@ export default function SettingsPage() {
           </Link>
         </header>
 
-        <div className="mx-auto grid w-full max-w-[1120px] gap-5 lg:grid-cols-[0.72fr_1.28fr]">
-          <section className="relative overflow-hidden rounded-[1.75rem] border border-white/85 bg-[linear-gradient(145deg,rgba(101,86,232,0.96),rgba(119,102,224,0.88))] p-7 text-white shadow-[0_20px_70px_rgba(73,63,126,0.16)] sm:p-9">
-            <div className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full border border-white/15" />
-            <div className="pointer-events-none absolute -bottom-28 -left-24 size-72 rounded-full border border-white/10" />
-            <div className="relative">
-              <div className="flex size-12 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/20">
-                <Settings2 className="size-5" />
-              </div>
-              <p className="mt-10 text-xs font-semibold tracking-[0.16em] text-violet-100 uppercase">
-                Personal workspace
-              </p>
-              <h1 className="mt-3 max-w-[14ch] text-3xl font-semibold leading-tight tracking-[-0.04em] sm:text-4xl">
-                让你熟悉的模型，进入 Orbit。
-              </h1>
-              <p className="mt-5 max-w-sm text-sm leading-6 text-violet-100">
-                接入任意兼容 OpenAI Chat Completions
-                协议的服务。配置只保存在当前浏览器，聊天时才会临时发送。
-              </p>
-              <div className="mt-10 flex items-center gap-3 border-t border-white/15 pt-5 text-xs text-violet-100">
-                <KeyRound className="size-4 shrink-0" />
-                <span>你的 API Key 不会写入 Orbit 账户或数据库。</span>
-              </div>
+        <div className="mx-auto grid w-full max-w-[1120px] gap-4 pt-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <aside className="rounded-xl border border-[#e5e6e8] bg-white p-3">
+            <p className="px-3 py-2 text-[11px] font-medium tracking-wide text-[#9aa1ac]">
+              设置
+            </p>
+            <div className="flex items-center gap-3 rounded-lg bg-[#e8f3ff] px-3 py-2.5 text-sm font-medium text-[#28609f]">
+              <Settings2 className="size-4" />
+              模型与服务
             </div>
-          </section>
+            <button
+              className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-[#646a73] transition hover:bg-[#f2f3f5]"
+              onClick={() =>
+                setDialogNotice({
+                  title: "账户与安全",
+                  description:
+                    "账户资料、登录设备和安全审计正在接入中，当前可以先管理本地模型配置。",
+                })
+              }
+              type="button"
+            >
+              <KeyRound className="size-4" />
+              账户与安全
+            </button>
+            <div className="mt-5 border-t border-[#eef0f2] px-3 pt-4 text-xs leading-5 text-[#8a919f]">
+              <p className="font-medium text-[#646a73]">当前浏览器配置</p>
+              <p className="mt-1">API Key 只保存在本机，不会同步到账户。</p>
+            </div>
+          </aside>
 
-          <section className="rounded-[1.75rem] border border-white/85 bg-white/75 p-6 shadow-[0_20px_70px_rgba(73,63,126,0.1)] backdrop-blur-xl sm:p-9">
-            <div className="flex items-start justify-between gap-5 border-b border-slate-200/70 pb-6">
+          <section className="rounded-xl border border-[#e5e6e8] bg-white p-5 shadow-[0_3px_12px_rgba(31,35,41,0.04)] sm:p-6">
+            <div className="flex items-start justify-between gap-5 border-b border-[#eef0f2] pb-5">
               <div>
-                <p className="text-xs font-semibold tracking-[0.14em] text-[#6556e8] uppercase">
-                  LLM connection
+                <p className="text-xs font-medium tracking-wide text-[#3370b8]">
+                  模型与服务
                 </p>
-                <h2 className="mt-2 text-xl font-semibold tracking-tight">
+                <h1 className="mt-2 text-xl font-semibold tracking-tight">
                   自定义模型
-                </h2>
-                <p className="mt-2 max-w-lg text-sm leading-6 text-slate-500">
+                </h1>
+                <p className="mt-2 max-w-lg text-sm leading-6 text-[#646a73]">
                   开启后，新的聊天会优先使用这组配置；关闭时将回退到 Orbit
                   的默认模型。
                 </p>
+                <button
+                  className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg border border-[#dfe1e5] px-3 text-xs font-medium text-[#646a73] transition hover:border-[#9bc5eb] hover:bg-[#f8fbff] hover:text-[#3370b8]"
+                  onClick={() =>
+                    setDialogNotice({
+                      title: "测试连接",
+                      description:
+                        "连接测试功能正在接入中。保存后，聊天会在请求级别使用这组配置；关闭开关即可回退平台模型。",
+                    })
+                  }
+                  type="button"
+                >
+                  测试连接
+                </button>
               </div>
               <button
                 aria-checked={llmConfig.enabled}
                 aria-label="启用本地 LLM 配置"
-                className={`relative mt-1 flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition focus-visible:ring-4 focus-visible:ring-[#eeeaff] ${
-                  llmConfig.enabled ? "bg-[#6556e8]" : "bg-slate-200"
+                className={`relative mt-1 flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition focus-visible:ring-2 focus-visible:ring-[#9bc5eb] ${
+                  llmConfig.enabled ? "bg-[#3370b8]" : "bg-[#dfe1e5]"
                 }`}
                 onClick={() => {
                   setLlmConfig((current) => ({
@@ -184,11 +286,11 @@ export default function SettingsPage() {
               </button>
             </div>
 
-            <div className="mt-7 grid gap-5 sm:grid-cols-2">
-              <label className="flex flex-col gap-2 text-xs font-semibold text-slate-600">
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
                 Provider 名称
                 <input
-                  className="h-11 rounded-xl border border-slate-200 bg-white/80 px-3 text-sm font-normal text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#afa3f1] focus:ring-4 focus:ring-[#eeeaff]"
+                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     setLlmConfig((current) => ({
@@ -201,10 +303,10 @@ export default function SettingsPage() {
                   value={llmConfig.providerName ?? ""}
                 />
               </label>
-              <label className="flex flex-col gap-2 text-xs font-semibold text-slate-600">
+              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
                 Model
                 <input
-                  className="h-11 rounded-xl border border-slate-200 bg-white/80 px-3 text-sm font-normal text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#afa3f1] focus:ring-4 focus:ring-[#eeeaff]"
+                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     setLlmConfig((current) => ({ ...current, model: value }));
@@ -214,10 +316,10 @@ export default function SettingsPage() {
                   value={llmConfig.model}
                 />
               </label>
-              <label className="flex flex-col gap-2 text-xs font-semibold text-slate-600 sm:col-span-2">
+              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73] sm:col-span-2">
                 Base URL
                 <input
-                  className="h-11 rounded-xl border border-slate-200 bg-white/80 px-3 text-sm font-normal text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#afa3f1] focus:ring-4 focus:ring-[#eeeaff]"
+                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     setLlmConfig((current) => ({ ...current, baseURL: value }));
@@ -228,14 +330,14 @@ export default function SettingsPage() {
                   type="url"
                   value={llmConfig.baseURL}
                 />
-                <span className="font-normal text-slate-400">
+                <span className="font-normal text-[#8a919f]">
                   填写服务商的 API 根地址，不需要附加 /chat/completions。
                 </span>
               </label>
-              <label className="flex flex-col gap-2 text-xs font-semibold text-slate-600 sm:col-span-2">
+              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73] sm:col-span-2">
                 API Key
                 <input
-                  className="h-11 rounded-xl border border-slate-200 bg-white/80 px-3 text-sm font-normal text-slate-800 outline-none transition placeholder:text-slate-300 focus:border-[#afa3f1] focus:ring-4 focus:ring-[#eeeaff]"
+                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
                   onChange={(event) => {
                     const value = event.currentTarget.value;
                     setLlmConfig((current) => ({ ...current, apiKey: value }));
@@ -246,7 +348,7 @@ export default function SettingsPage() {
                   type="password"
                   value={llmConfig.apiKey}
                 />
-                <span className="font-normal text-slate-400">
+                <span className="font-normal text-[#8a919f]">
                   只保存在当前浏览器。清除后，Orbit 将不再使用这把 Key。
                 </span>
               </label>
@@ -270,9 +372,9 @@ export default function SettingsPage() {
               ) : null}
             </div>
 
-            <div className="mt-1 flex flex-col-reverse gap-3 border-t border-slate-200/70 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-1 flex flex-col-reverse gap-3 border-t border-[#eef0f2] pt-5 sm:flex-row sm:items-center sm:justify-between">
               <button
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium text-slate-400 transition hover:bg-red-50 hover:text-red-600 focus-visible:ring-4 focus-visible:ring-red-100"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-[#8a919f] transition hover:bg-red-50 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-red-100"
                 onClick={handleClearLlmConfig}
                 type="button"
               >
@@ -280,7 +382,7 @@ export default function SettingsPage() {
                 删除本地 Key
               </button>
               <button
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#6556e8] px-5 text-sm font-semibold text-white shadow-[0_8px_18px_rgba(101,86,232,0.2)] transition hover:bg-[#5748d5] focus-visible:ring-4 focus-visible:ring-[#dcd6ff] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#3370b8] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#28609f] focus-visible:ring-2 focus-visible:ring-[#9bc5eb] disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={handleSaveLlmConfig}
                 type="button"
               >
@@ -290,6 +392,10 @@ export default function SettingsPage() {
             </div>
           </section>
         </div>
+        <SettingsDialog
+          notice={dialogNotice}
+          onClose={() => setDialogNotice(null)}
+        />
       </main>
     </WebDashboardGuard>
   );

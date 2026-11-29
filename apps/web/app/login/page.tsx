@@ -11,11 +11,9 @@ export default function LoginPage() {
   const [pending, setPending] = useState(false);
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-6 text-slate-900">
-      <div className="pointer-events-none fixed left-[-8rem] top-[-10rem] size-[30rem] rounded-full bg-[#ded8ff]/70 blur-3xl" />
-      <div className="pointer-events-none fixed bottom-[-14rem] right-[-8rem] size-[30rem] rounded-full bg-[#dff1ff]/80 blur-3xl" />
+    <main className="flex min-h-screen items-center justify-center bg-[#f4f5f7] p-4 text-[#1f2329] sm:p-6">
       <form
-        className="relative flex w-full max-w-[420px] flex-col gap-5 rounded-[2rem] border border-white/90 bg-white/80 p-7 shadow-[0_24px_80px_rgba(73,63,126,0.13)] backdrop-blur-xl sm:p-9"
+        className="flex w-full max-w-[420px] flex-col gap-5 rounded-xl border border-[#e5e6e8] bg-white p-6 shadow-[0_8px_24px_rgba(31,35,41,0.06)] sm:p-8"
         onSubmit={async (event) => {
           event.preventDefault();
           if (pending) return;
@@ -38,38 +36,36 @@ export default function LoginPage() {
         }}
       >
         <div className="mb-2 flex items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,#6556e8,#927cf5)] text-white shadow-[0_10px_22px_rgba(101,86,232,0.25)]">
+          <div className="flex size-10 items-center justify-center rounded-lg bg-[#3370b8] text-white">
             <Sparkles className="size-5" />
           </div>
           <div>
             <p className="font-semibold tracking-tight">Orbit</p>
-            <p className="text-[11px] font-medium tracking-[0.14em] text-slate-400 uppercase">
-              AI workspace
+            <p className="text-[10px] font-medium tracking-wide text-[#9aa1ac] uppercase">
+              工作台
             </p>
           </div>
         </div>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            欢迎回来
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-slate-500">
-            登录后继续处理你的邮件，让每个工作日都更从容。
+          <h1 className="text-2xl font-semibold tracking-tight">欢迎回来</h1>
+          <p className="mt-2 text-sm leading-6 text-[#646a73]">
+            登录后继续处理邮件任务和工作流。
           </p>
         </div>
-        <label className="flex flex-col gap-2 text-xs font-semibold text-slate-600">
+        <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
           邮箱
           <input
-            className="h-11 rounded-xl border border-slate-200 bg-white/70 px-3 text-sm font-normal outline-none transition focus:border-[#afa3f1] focus:ring-4 focus:ring-[#eeeaff]"
+            className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal outline-none transition focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
             name="email"
             type="email"
             autoComplete="username"
             required
           />
         </label>
-        <label className="flex flex-col gap-2 text-xs font-semibold text-slate-600">
+        <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
           密码
           <input
-            className="h-11 rounded-xl border border-slate-200 bg-white/70 px-3 text-sm font-normal outline-none transition focus:border-[#afa3f1] focus:ring-4 focus:ring-[#eeeaff]"
+            className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal outline-none transition focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
             name="password"
             type="password"
             autoComplete="current-password"
@@ -77,19 +73,26 @@ export default function LoginPage() {
           />
         </label>
         {error && (
-          <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2.5 text-sm text-red-600" role="alert">
+          <p
+            className="rounded-lg border border-red-100 bg-red-50 px-3 py-2.5 text-sm text-red-600"
+            role="alert"
+          >
             {error}
           </p>
         )}
         <button
-          className="mt-1 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#6556e8] text-sm font-semibold text-white shadow-[0_10px_20px_rgba(101,86,232,0.22)] transition hover:bg-[#5748d5] disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-1 flex h-11 items-center justify-center gap-2 rounded-lg bg-[#3370b8] text-sm font-semibold text-white shadow-sm transition hover:bg-[#28609f] disabled:cursor-not-allowed disabled:opacity-50"
           disabled={pending}
         >
           {pending ? "正在进入..." : "进入工作台"}
-          {!pending ? <ArrowRight className="size-4" /> : <KeyRound className="size-4 animate-pulse" />}
+          {!pending ? (
+            <ArrowRight className="size-4" />
+          ) : (
+            <KeyRound className="size-4 animate-pulse" />
+          )}
         </button>
-        <p className="text-center text-[11px] text-slate-400">
-          本地测试账号：staff@example.com
+        <p className="text-center text-[11px] text-[#9aa1ac]">
+          通过工作账户安全登录
         </p>
       </form>
     </main>

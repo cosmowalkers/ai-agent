@@ -69,7 +69,7 @@ async function readManagedRole(c: RoleContext) {
     throw roleNotFoundError();
   }
 
-  const role = await findRoleById(getDb(c.env.ai_agent_local_auth), roleId);
+  const role = await findRoleById(getDb(c.env.DB), roleId);
   if (!role || role.status === "deleted") {
     throw roleNotFoundError();
   }
@@ -81,7 +81,7 @@ async function readManagedRole(c: RoleContext) {
 
 roleRoute.get("/list", async (c) => {
   requireAdminOwner(c);
-  const items = await findRoleList(getDb(c.env.ai_agent_local_auth));
+  const items = await findRoleList(getDb(c.env.DB));
 
   const response = RoleListResponseSchema.parse({
     items: items.map((role) => ({
@@ -96,7 +96,7 @@ roleRoute.get("/list", async (c) => {
 roleRoute.post("/create", async (c) => {
   requireAdminOwner(c);
   const input = await readJson(c, CreateRoleRequestSchema);
-  const db = getDb(c.env.ai_agent_local_auth);
+  const db = getDb(c.env.DB);
   const applicationId = await findApplicationIdByCode(
     db,
     input.applicationCode,
@@ -138,7 +138,7 @@ roleRoute.post("/disable/:roleId", async (c) => {
   requireAdminOwner(c);
   const role = await readManagedRole(c);
   await disableRole({
-    db: getDb(c.env.ai_agent_local_auth),
+    db: getDb(c.env.DB),
     roleId: role.id,
     nowMs: Date.now(),
   });
@@ -149,7 +149,7 @@ roleRoute.post("/delete/:roleId", async (c) => {
   requireAdminOwner(c);
   const role = await readManagedRole(c);
   await deleteRole({
-    db: getDb(c.env.ai_agent_local_auth),
+    db: getDb(c.env.DB),
     roleId: role.id,
     nowMs: Date.now(),
   });

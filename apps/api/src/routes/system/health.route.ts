@@ -8,7 +8,7 @@ const healthRoute = new Hono<{ Bindings: ApiBindings }>().get(
   "/",
   async (c) => {
     const env = getApiEnv(c.env);
-    const database = await c.env.ai_agent_local_auth
+    const database = await c.env.DB
       .prepare("SELECT 1 AS ok")
       .first<{ ok: number }>();
     const res = buildSuccess(

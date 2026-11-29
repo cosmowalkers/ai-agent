@@ -16,7 +16,7 @@ userProfileRoute.use("*", requireAuth({ application: ["admin", "web"] }));
 
 userProfileRoute.get("/", async (c) => {
   const profile = await findUserProfile(
-    getDb(c.env.ai_agent_local_auth),
+    getDb(c.env.DB),
     c.get("auth").userId,
   );
 

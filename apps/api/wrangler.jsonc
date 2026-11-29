@@ -5,7 +5,7 @@
   "compatibility_date": "2026-10-26",
   "d1_databases": [
     {
-      "binding": "ai_agent_local_auth",
+      "binding": "DB",
       "database_name": "ai-agent-local-auth",
       "database_id": "22db6996-583b-4ab3-8807-ca961d65c358",
     },

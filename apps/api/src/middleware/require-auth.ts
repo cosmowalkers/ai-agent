@@ -46,7 +46,7 @@ export function requireAuth(
       }
 
       const hasSession = await hasActiveSessionForApplication(
-        getDb(c.env.ai_agent_local_auth),
+        getDb(c.env.DB),
         {
           sessionId: claims.sid,
           userId: claims.sub,
@@ -59,7 +59,7 @@ export function requireAuth(
       }
 
       const roles = await getRolesForApplication(
-        getDb(c.env.ai_agent_local_auth),
+        getDb(c.env.DB),
         claims.sub,
         claims.app,
       );

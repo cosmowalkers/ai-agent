@@ -13,7 +13,7 @@ export async function handleWebLogout(params: {
   payload: WebLogoutRequest;
 }) {
   const { c, payload } = params;
-  const db = getDb(c.env.ai_agent_local_auth);
+  const db = getDb(c.env.DB);
   const env = getApiEnv(c.env);
 
   let claims;

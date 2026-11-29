@@ -52,7 +52,7 @@ avatarRoute.post("/default-avatar/upload", async (c) => {
 
   try {
     await insertDefaultAvatarVersion({
-      db: getDb(c.env.ai_agent_local_auth),
+      db: getDb(c.env.DB),
       id: uuidv7(),
       key,
       fileName: file.name || `default-avatar.${extension}`,

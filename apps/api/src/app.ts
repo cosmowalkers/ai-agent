@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { BizCode, ApiMeta, buildFailure } from "@repo/contracts";
-import routes from "./routes";
+import routes from "@/routes";
+import type { ApiBindings } from "@/types";
 
 type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 504;
 
@@ -16,11 +17,7 @@ class AppError extends Error {
   }
 }
 
-const app = new Hono<{
-  Bindings: {
-    APP_ENV: "development" | "test" | "production";
-  };
-}>();
+const app = new Hono<{ Bindings: ApiBindings }>();
 
 function createMeta(): ApiMeta {
   return {

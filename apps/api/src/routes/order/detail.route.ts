@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { buildSuccess } from "@repo/contracts";
-import { createMeta } from "../../utils";
+import { createMeta } from "@/utils";
 
 export default new Hono().get("/", (c) =>
   c.json(

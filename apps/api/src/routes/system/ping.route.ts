@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getApiEnv } from "../../env";
+import { getApiEnv } from "@/env";
 import {
   BizCode,
   buildFailure,
@@ -8,7 +8,7 @@ import {
 } from "@repo/contracts";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { createMeta } from "../../utils";
+import { createMeta } from "@/utils";
 
 const pingRoute = new Hono().post(
   "/",

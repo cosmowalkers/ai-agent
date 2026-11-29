@@ -1,4 +1,4 @@
-import { tokenStore } from "./token-store";
+import { tokenStore } from "@/auth/token-store";
 
 export interface LoginResponse {
   accessToken: string;

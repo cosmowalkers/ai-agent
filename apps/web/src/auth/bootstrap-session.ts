@@ -1,4 +1,4 @@
-import { refreshAccessToken } from "./auth-api";
+import { refreshAccessToken } from "@/auth/auth-api";
 
 export const bootstrapSession = async () => {
   try {

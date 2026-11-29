@@ -1,6 +1,6 @@
 "use client";
 
-import { getWebClientEnv } from "./env.client";
+import { getWebClientEnv } from "@/env.client";
 
 export function WebEnvBadge() {
   const env = getWebClientEnv();

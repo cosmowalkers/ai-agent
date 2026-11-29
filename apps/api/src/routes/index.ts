@@ -1,15 +1,12 @@
 import { Hono } from "hono";
-import healthRoute from "./system/health.route";
-import pingRoute from "./system/ping.route";
-import catalogListRoute from "./catalog/list.route";
-import userProfileRoute from "./user/profile.route";
-import orderDetailRoute from "./order/detail.route";
+import healthRoute from "@/routes/system/health.route";
+import pingRoute from "@/routes/system/ping.route";
+import catalogListRoute from "@/routes/catalog/list.route";
+import userProfileRoute from "@/routes/user/profile.route";
+import orderDetailRoute from "@/routes/order/detail.route";
+import type { ApiBindings } from "@/types";
 
-type Bindings = {
-  APP_ENV: "development" | "test" | "production";
-};
-
-const routes = new Hono<{ Bindings: Bindings }>();
+const routes = new Hono<{ Bindings: ApiBindings }>();
 
 const appRoutes = routes
   .route("/health", healthRoute)

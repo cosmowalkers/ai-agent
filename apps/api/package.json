@@ -8,6 +8,9 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy --minify",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
+    "db:init:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0001_admin_auth.sql",
+    "db:seed:local": "wrangler d1 execute ai-agent-local-auth --local --file=./dev/seed-admin.sql",
+    "db:setup:local": "pnpm run db:init:local && pnpm run db:seed:local",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

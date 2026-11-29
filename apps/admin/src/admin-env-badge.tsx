@@ -1,9 +1,9 @@
-"use client"
+"use client";
 
-import { getAdminServerEnv } from './env.server'
+import { getAdminServerEnv } from "@/src/env.server";
 
 export function AdminEnvBadge() {
-  const env = getAdminServerEnv()
+  const env = getAdminServerEnv();
 
   return (
     <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
@@ -14,5 +14,5 @@ export function AdminEnvBadge() {
         {env.API_BASE_URL}
       </span>
     </div>
-  )
+  );
 }

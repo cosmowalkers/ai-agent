@@ -5,8 +5,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@repo/ui/card";
-import { getAdminServerEnv } from "../src/env.server";
-import { AdminEnvBadge } from "../src/admin-env-badge";
+import { getAdminServerEnv } from "@/src/env.server";
+import { AdminEnvBadge } from "@/src/admin-env-badge";
 
 export default function Home() {
   const env = getAdminServerEnv();

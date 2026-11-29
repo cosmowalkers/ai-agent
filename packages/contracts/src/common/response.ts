@@ -1,4 +1,4 @@
-import { BizCode } from "./biz-code.js";
+import { BizCode } from "./biz-code";
 import { z } from "zod";
 
 export interface ApiMeta {

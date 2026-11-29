@@ -4,6 +4,7 @@ import { BizCode, ApiMeta, buildFailure } from "@repo/contracts";
 import routes from "@/routes";
 import type { ApiBindings } from "@/types";
 import { AuthError } from "@/modules/auth/errors";
+import { cors } from "hono/cors";
 
 type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 504;
 
@@ -19,6 +20,18 @@ class AppError extends Error {
 }
 
 const app = new Hono<{ Bindings: ApiBindings }>();
+
+app.use(
+  "*",
+  cors({
+    origin: (origin, c) =>
+      [c.env.WEB_ORIGIN, c.env.ADMIN_ORIGIN].includes(origin)
+        ? origin
+        : undefined,
+    allowHeaders: ["Content-Type", "Authorization"],
+    allowMethods: ["GET", "POST", "OPTIONS"],
+  }),
+);
 
 function createMeta(): ApiMeta {
   return {

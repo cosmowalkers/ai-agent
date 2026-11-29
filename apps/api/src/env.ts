@@ -6,6 +6,9 @@ const apiEnvSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(1),
   ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().positive(),
   REFRESH_TOKEN_TTL_SEC: z.coerce.number().int().positive(),
+  DEEPSEEK_API_KEY: z.string().min(1).optional(),
+  DEEPSEEK_BASE_URL: z.string().url().optional(),
+  DEEPSEEK_MODEL: z.string().min(1).optional(),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
@@ -20,5 +23,9 @@ export function getApiEnv(bindings: Record<string, unknown> | unknown): ApiEnv {
       .ACCESS_TOKEN_TTL_SEC,
     REFRESH_TOKEN_TTL_SEC: (bindings as Record<string, unknown>)
       .REFRESH_TOKEN_TTL_SEC,
+    DEEPSEEK_API_KEY:
+      (bindings as Record<string, unknown>).DEEPSEEK_API_KEY || undefined,
+    DEEPSEEK_BASE_URL: (bindings as Record<string, unknown>).DEEPSEEK_BASE_URL,
+    DEEPSEEK_MODEL: (bindings as Record<string, unknown>).DEEPSEEK_MODEL,
   });
 }

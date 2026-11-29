@@ -12,4 +12,9 @@ export type ApiBindings = {
   ACCESS_TOKEN_TTL_SEC: string;
   REFRESH_TOKEN_TTL_SEC: string;
   AVATAR_BUCKET: R2Bucket;
+  DEEPSEEK_API_KEY?: string;
+  DEEPSEEK_BASE_URL?: string;
+  DEEPSEEK_MODEL?: string;
+  WEB_ORIGIN?: string;
+  ADMIN_ORIGIN?: string;
 };

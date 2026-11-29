@@ -1,0 +1,215 @@
+import { zValidator } from "@hono/zod-validator";
+import { BizCode, InboxChatRequestSchema } from "@repo/contracts";
+import { Hono } from "hono";
+import { getApiEnv } from "@/env";
+import { requireAuth, type AuthVariables } from "@/middleware/require-auth";
+import type { ApiBindings } from "@/types";
+import { createMeta } from "@/utils";
+import { buildFailure } from "@repo/contracts";
+
+const inboxChatRoute = new Hono<{
+  Bindings: ApiBindings;
+  Variables: AuthVariables;
+}>();
+
+inboxChatRoute.use("*", requireAuth({ application: "web" }));
+
+function extractText(message: {
+  parts: Array<{ type: string; text?: unknown }>;
+}) {
+  return message.parts
+    .filter((part) => part.type === "text" && typeof part.text === "string")
+    .map((part) => part.text)
+    .join("\n")
+    .trim();
+}
+
+type OpenAIChatMessage = {
+  role: "system" | "user" | "assistant";
+  content: string;
+};
+
+type DeepSeekChunk = {
+  choices?: Array<{
+    delta?: {
+      content?: unknown;
+    };
+  }>;
+};
+
+inboxChatRoute.post(
+  "/",
+  zValidator("json", InboxChatRequestSchema, (result, c) => {
+    if (result.success) return;
+    return c.json(
+      buildFailure(
+        {
+          code: BizCode.COMMON_INVALID_REQUEST,
+          message: "Invalid chat payload",
+          details: { issues: result.error.issues },
+        },
+        createMeta(),
+      ),
+      400,
+    );
+  }),
+  async (c) => {
+    const env = getApiEnv(c.env);
+    if (!env.DEEPSEEK_API_KEY) {
+      return c.json(
+        buildFailure(
+          {
+            code: BizCode.SYSTEM_INTERNAL_ERROR,
+            message: "DeepSeek API key is not configured",
+          },
+          createMeta(),
+        ),
+        500,
+      );
+    }
+
+    const payload = c.req.valid("json");
+    const lastMessage = payload.messages.at(-1);
+    if (
+      !lastMessage ||
+      lastMessage.role !== "user" ||
+      !extractText(lastMessage)
+    ) {
+      return c.json(
+        buildFailure(
+          {
+            code: BizCode.COMMON_INVALID_REQUEST,
+            message: "A user text message is required",
+          },
+          createMeta(),
+        ),
+        400,
+      );
+    }
+    const messages: OpenAIChatMessage[] = [
+      {
+        role: "system",
+        content: [
+          "你是 AI Agent Web 控制台里的聊天助手。",
+          "请基于当前聊天上下文，用简洁、自然的中文回答用户。",
+          "如果用户要求起草回复，请直接给出可发送的回复内容。",
+        ].join("\n"),
+      },
+      {
+        role: "user",
+        content: [
+          `聊天主题：${payload.mail.subject}`,
+          `发送方：${payload.mail.sender} <${payload.mail.senderEmail}>`,
+          `聊天摘要：${payload.mail.teaser}`,
+        ].join("\n"),
+      },
+    ];
+
+    for (const message of payload.messages) {
+      const text = extractText(message);
+      if (text) {
+        messages.push({ role: message.role, content: text });
+      }
+    }
+
+    const upstream = await fetch(
+      `${(env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1").replace(/\/$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          model: env.DEEPSEEK_MODEL ?? "deepseek-chat",
+          messages,
+          stream: true,
+        }),
+        signal: c.req.raw.signal,
+      },
+    );
+
+    if (!upstream.ok || !upstream.body) {
+      let message = "模型连接失败，请稍后重试";
+      try {
+        const errorPayload = (await upstream.json()) as {
+          error?: { message?: unknown };
+        };
+        if (typeof errorPayload.error?.message === "string") {
+          message = errorPayload.error.message;
+        }
+      } catch {
+        // Keep the stable application error when the provider did not return JSON.
+      }
+      return c.json(
+        buildFailure(
+          {
+            code: BizCode.SYSTEM_UPSTREAM_TIMEOUT,
+            message,
+          },
+          createMeta(),
+        ),
+        504,
+      );
+    }
+
+    const textStream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const reader = upstream.body!.getReader();
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let closed = false;
+
+        try {
+          while (!closed) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
+
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) continue;
+
+              const data = trimmed.slice(5).trim();
+              if (!data) continue;
+              if (data === "[DONE]") {
+                closed = true;
+                controller.close();
+                break;
+              }
+
+              const parsed = JSON.parse(data) as DeepSeekChunk;
+              const content = parsed.choices?.[0]?.delta?.content;
+              if (typeof content === "string" && content) {
+                controller.enqueue(encoder.encode(content));
+              }
+            }
+          }
+
+          if (!closed) controller.close();
+        } catch (error) {
+          controller.error(error);
+        } finally {
+          reader.releaseLock();
+        }
+      },
+      cancel() {
+        return upstream.body?.cancel();
+      },
+    });
+
+    return new Response(textStream, {
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+        "x-accel-buffering": "no",
+      },
+    });
+  },
+);
+
+export default inboxChatRoute;

@@ -11,26 +11,41 @@
     "check-types": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@repo/ui": "workspace:*",
-    "@repo/contracts": "workspace:*",
+    "@ai-sdk/react": "^4.0.189",
     "@repo/api": "workspace:*",
+    "@repo/contracts": "workspace:*",
+    "@repo/ui": "workspace:*",
+    "@streamdown/cjk": "^1.0.5",
+    "@streamdown/code": "^2.0.1",
+    "@streamdown/math": "^1.0.4",
+    "@streamdown/mermaid": "^1.0.4",
+    "@tanstack/react-query": "catalog:",
+    "ai": "^7.0.184",
+    "class-variance-authority": "catalog:",
+    "cmdk": "^1.1.1",
+    "cn": "^0.5.2",
     "hono": "catalog:",
+    "lucide-react": "^1.83.0",
+    "nanoid": "^6.0.2",
     "next": "catalog:",
+    "radix-ui": "^1.8.1",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "zod": "catalog:",
-    "@tanstack/react-query": "catalog:",
-    "uuidv7": "catalog:"
+    "streamdown": "^2.8.1",
+    "tslib": "^2.9.1",
+    "use-stick-to-bottom": "^1.1.6",
+    "uuidv7": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@tailwindcss/postcss": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:",
     "tailwindcss": "catalog:",
-    "@tailwindcss/postcss": "catalog:"
+    "typescript": "catalog:"
   }
 }

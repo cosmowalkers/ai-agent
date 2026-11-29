@@ -19,6 +19,10 @@
   // 开发环境
   "vars": {
     "APP_ENV": "development",
+    "WEB_ORIGIN": "http://localhost:3000",
+    "ADMIN_ORIGIN": "http://localhost:3006",
+    "DEEPSEEK_BASE_URL": "https://api.deepseek.com/v1",
+    "DEEPSEEK_MODEL": "deepseek-chat",
   },
   "env": {
     // 链接环境

@@ -15,14 +15,14 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@repo/contracts": "workspace:*",
     "@hono/zod-validator": "catalog:",
+    "@repo/contracts": "workspace:*",
     "bcryptjs": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",
     "jose": "catalog:",
-    "zod": "catalog:",
-    "uuidv7": "catalog:"
+    "uuidv7": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261129.1",

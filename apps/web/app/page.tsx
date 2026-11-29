@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Archive,
   ChevronDown,
@@ -103,6 +104,7 @@ function FeatureDialog({
 }
 
 export default function Home() {
+  const router = useRouter();
   const [selectedMail, setSelectedMail] = useState<ListMail>(mails[0]!);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "unread">("all");
@@ -155,7 +157,7 @@ export default function Home() {
             <button
               aria-label="打开设置"
               className="flex size-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white hover:text-slate-700"
-              onClick={() => showNotice("设置")}
+              onClick={() => router.push("/settings")}
               title="设置"
               type="button"
             >

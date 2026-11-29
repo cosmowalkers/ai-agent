@@ -13,9 +13,17 @@ export const InboxChatMessageSchema = z.object({
   parts: z.array(InboxChatPartSchema).min(1).max(50),
 });
 
+export const InboxChatLlmConfigSchema = z.object({
+  providerName: z.string().trim().min(1).max(80).optional(),
+  baseURL: z.string().trim().url().max(300),
+  apiKey: z.string().trim().min(1).max(400),
+  model: z.string().trim().min(1).max(120),
+});
+
 export const InboxChatRequestSchema = z
   .object({
     messages: z.array(InboxChatMessageSchema).min(1).max(20),
+    llmConfig: InboxChatLlmConfigSchema.optional(),
     mail: z.object({
       subject: z.string().min(1).max(200),
       sender: z.string().min(1).max(120),
@@ -25,4 +33,6 @@ export const InboxChatRequestSchema = z
   })
   .passthrough();
 
+export type InboxChatMessage = z.infer<typeof InboxChatMessageSchema>;
+export type InboxChatLlmConfig = z.infer<typeof InboxChatLlmConfigSchema>;
 export type InboxChatRequest = z.infer<typeof InboxChatRequestSchema>;

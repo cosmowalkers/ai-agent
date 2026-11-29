@@ -37,6 +37,39 @@ type DeepSeekChunk = {
   }>;
 };
 
+type ChatProviderConfig = {
+  apiKey: string;
+  baseURL: string;
+  model: string;
+};
+
+function resolveChatProviderConfig(params: {
+  llmConfig?: {
+    apiKey: string;
+    baseURL: string;
+    model: string;
+  };
+  env: ReturnType<typeof getApiEnv>;
+}): ChatProviderConfig | null {
+  if (params.llmConfig) {
+    return {
+      apiKey: params.llmConfig.apiKey,
+      baseURL: params.llmConfig.baseURL,
+      model: params.llmConfig.model,
+    };
+  }
+
+  if (!params.env.DEEPSEEK_API_KEY) {
+    return null;
+  }
+
+  return {
+    apiKey: params.env.DEEPSEEK_API_KEY,
+    baseURL: params.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1",
+    model: params.env.DEEPSEEK_MODEL ?? "deepseek-chat",
+  };
+}
+
 inboxChatRoute.post(
   "/",
   zValidator("json", InboxChatRequestSchema, (result, c) => {
@@ -55,12 +88,18 @@ inboxChatRoute.post(
   }),
   async (c) => {
     const env = getApiEnv(c.env);
-    if (!env.DEEPSEEK_API_KEY) {
+    const payload = c.req.valid("json");
+    const providerConfig = resolveChatProviderConfig({
+      llmConfig: payload.llmConfig,
+      env,
+    });
+
+    if (!providerConfig) {
       return c.json(
         buildFailure(
           {
             code: BizCode.SYSTEM_INTERNAL_ERROR,
-            message: "DeepSeek API key is not configured",
+            message: "LLM API key is not configured",
           },
           createMeta(),
         ),
@@ -68,7 +107,6 @@ inboxChatRoute.post(
       );
     }
 
-    const payload = c.req.valid("json");
     const lastMessage = payload.messages.at(-1);
     if (
       !lastMessage ||
@@ -112,44 +150,50 @@ inboxChatRoute.post(
       }
     }
 
-    const upstream = await fetch(
-      `${(env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1").replace(/\/$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
-          "content-type": "application/json",
+    let upstream: Response;
+    try {
+      upstream = await fetch(
+        `${providerConfig.baseURL.replace(/\/$/, "")}/chat/completions`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${providerConfig.apiKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: providerConfig.model,
+            messages,
+            stream: true,
+          }),
+          signal: c.req.raw.signal,
         },
-        body: JSON.stringify({
-          model: env.DEEPSEEK_MODEL ?? "deepseek-chat",
-          messages,
-          stream: true,
-        }),
-        signal: c.req.raw.signal,
-      },
-    );
-
-    if (!upstream.ok || !upstream.body) {
-      let message = "模型连接失败，请稍后重试";
-      try {
-        const errorPayload = (await upstream.json()) as {
-          error?: { message?: unknown };
-        };
-        if (typeof errorPayload.error?.message === "string") {
-          message = errorPayload.error.message;
-        }
-      } catch {
-        // Keep the stable application error when the provider did not return JSON.
-      }
+      );
+    } catch {
       return c.json(
         buildFailure(
           {
-            code: BizCode.SYSTEM_UPSTREAM_TIMEOUT,
-            message,
+            code: BizCode.SYSTEM_INTERNAL_ERROR,
+            message: "Chat completion stream failed",
           },
           createMeta(),
         ),
-        504,
+        500,
+      );
+    }
+
+    if (!upstream.ok || !upstream.body) {
+      console.warn("Chat completion stream failed", {
+        status: upstream.status,
+      });
+      return c.json(
+        buildFailure(
+          {
+            code: BizCode.SYSTEM_INTERNAL_ERROR,
+            message: "Chat completion stream failed",
+          },
+          createMeta(),
+        ),
+        500,
       );
     }
 
@@ -182,7 +226,12 @@ inboxChatRoute.post(
                 break;
               }
 
-              const parsed = JSON.parse(data) as DeepSeekChunk;
+              let parsed: DeepSeekChunk;
+              try {
+                parsed = JSON.parse(data) as DeepSeekChunk;
+              } catch {
+                continue;
+              }
               const content = parsed.choices?.[0]?.delta?.content;
               if (typeof content === "string" && content) {
                 controller.enqueue(encoder.encode(content));

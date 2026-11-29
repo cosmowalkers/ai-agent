@@ -16,6 +16,8 @@ import {
   WandSparkles,
 } from "lucide-react";
 import type { InboxChatRequest } from "@repo/contracts";
+import { readClientSession } from "@/auth/client-session";
+import { readEnabledLocalLlmConfig } from "@/auth/local-llm-config";
 import { getWebClientEnv } from "@/env.client";
 import { authFetch } from "@/lib/http-client";
 import {
@@ -85,9 +87,22 @@ export function InboxChat({
           }
           return response;
         },
-        prepareSendMessagesRequest: ({ messages, body }) => ({
-          body: { ...body, mail, messages: messages.slice(-19) },
-        }),
+        prepareSendMessagesRequest: ({ messages, body }) => {
+          const storedSession = readClientSession();
+          const localLlmConfig = readEnabledLocalLlmConfig();
+
+          return {
+            body: {
+              ...body,
+              mail,
+              messages: messages.slice(-19),
+              ...(localLlmConfig ? { llmConfig: localLlmConfig } : {}),
+            },
+            headers: storedSession
+              ? { authorization: `Bearer ${storedSession.accessToken}` }
+              : undefined,
+          };
+        },
       }),
     [mail],
   );

@@ -17,7 +17,7 @@ const avatarRoute = new Hono<{
   Variables: AuthVariables;
 }>();
 
-avatarRoute.use("*", requireAuth);
+avatarRoute.use("*", requireAuth({ application: ["admin", "web"] }));
 
 avatarRoute.post("/default-avatar/upload", async (c) => {
   if (!c.get("auth").roles.includes("admin_owner")) {

@@ -2,6 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { uuidv7 } from "uuidv7";
 import type {
   AccessTokenClaims,
+  AuthApplication,
   RefreshTokenClaims,
   SessionContext,
 } from "./types";
@@ -91,6 +92,7 @@ export async function signRefreshToken(params: {
 export async function verifyRefreshToken(params: {
   token: string;
   secret: string;
+  expectedApp?: AuthApplication;
 }): Promise<RefreshTokenClaims> {
   const { payload } = await jwtVerify(params.token, toSecret(params.secret), {
     algorithms: ["HS256"],
@@ -106,20 +108,34 @@ export async function verifyRefreshToken(params: {
     typeof app !== "string" ||
     typeof jti !== "string" ||
     typeof sub !== "string" ||
-    app !== "admin"
+    (params.expectedApp ?? "admin") !== app
   ) {
     throw new Error("Invalid refresh token claims");
   }
 
   return {
     sid,
-    app: "admin",
+    app: app as AuthApplication,
     jti,
     sub,
   };
 }
 
 export async function issueAdminTokenPair(params: {
+  session: SessionContext;
+  accessSecret: string;
+  refreshSecret: string;
+  accessTtlSec: number;
+  refreshTtlSec: number;
+}): Promise<{
+  accessToken: string;
+  refreshToken: string;
+  refreshJti: string;
+}> {
+  return issueTokenPair(params);
+}
+
+export async function issueTokenPair(params: {
   session: SessionContext;
   accessSecret: string;
   refreshSecret: string;

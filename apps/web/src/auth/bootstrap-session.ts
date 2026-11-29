@@ -1,10 +1,5 @@
-import { refreshAccessToken } from "@/auth/auth-api";
+import { readClientSession } from "@/auth/client-session";
 
 export const bootstrapSession = async () => {
-  try {
-    await refreshAccessToken();
-    return true;
-  } catch {
-    return false;
-  }
+  return readClientSession() !== null;
 };

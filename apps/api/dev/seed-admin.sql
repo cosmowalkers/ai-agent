@@ -127,3 +127,21 @@ VALUES
     1746816000000,
     NULL
   );
+
+INSERT OR IGNORE INTO user_role_bindings (
+  id,
+  user_id,
+  role_id,
+  status,
+  granted_at_ms,
+  revoked_at_ms
+)
+VALUES
+  (
+    '019e0c99-85c9-7c13-a83c-2e0a5f2a6c11',
+    '019e0c99-85c9-7c13-a83c-2e0681877bba',
+    'role-web-user',
+    'active',
+    1746816000000,
+    NULL
+  );

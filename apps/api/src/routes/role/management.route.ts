@@ -38,7 +38,7 @@ const roleRoute = new Hono<{
   Variables: AuthVariables;
 }>();
 
-roleRoute.use("*", requireAuth);
+roleRoute.use("*", requireAuth({ application: "admin" }));
 
 function requireAdminOwner(c: RoleContext): void {
   if (!c.get("auth").roles.includes("admin_owner")) {

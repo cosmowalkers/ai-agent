@@ -22,6 +22,19 @@ import type {
 export async function isPasswordLoginEnabledForAdmin(
   db: ApiDb,
 ): Promise<boolean> {
+  return isPasswordLoginEnabledForApplication(db, "admin");
+}
+
+export async function isPasswordLoginEnabledForWeb(
+  db: ApiDb,
+): Promise<boolean> {
+  return isPasswordLoginEnabledForApplication(db, "web");
+}
+
+export async function isPasswordLoginEnabledForApplication(
+  db: ApiDb,
+  applicationCode: "admin" | "web",
+): Promise<boolean> {
   const row = await db
     .select({ enabled: applicationAuthMethods.enabled })
     .from(applicationAuthMethods)
@@ -31,7 +44,7 @@ export async function isPasswordLoginEnabledForAdmin(
     )
     .where(
       and(
-        eq(applications.code, "admin"),
+        eq(applications.code, applicationCode),
         eq(applications.status, "active"),
         eq(applicationAuthMethods.provider, "password"),
       ),
@@ -108,6 +121,20 @@ export async function hasActiveAdminSession(
   db: ApiDb,
   params: { sessionId: string; userId: string },
 ): Promise<boolean> {
+  return hasActiveSessionForApplication(db, {
+    ...params,
+    application: "admin",
+  });
+}
+
+export async function hasActiveSessionForApplication(
+  db: ApiDb,
+  params: {
+    sessionId: string;
+    userId: string;
+    application: "admin" | "web";
+  },
+): Promise<boolean> {
   const row = await db
     .select({ id: authSessions.id })
     .from(authSessions)
@@ -117,8 +144,8 @@ export async function hasActiveAdminSession(
       and(
         eq(authSessions.id, params.sessionId),
         eq(authSessions.userId, params.userId),
-        eq(authSessions.sessionType, "admin"),
-        eq(applications.code, "admin"),
+        eq(authSessions.sessionType, params.application),
+        eq(applications.code, params.application),
         eq(users.status, "active"),
         isNull(authSessions.revokedAtMs),
         sql`${authSessions.expiresAtMs} > ${Date.now()}`,
@@ -134,6 +161,21 @@ export async function getAdminRolesForUser(
   db: ApiDb,
   userId: string,
 ): Promise<string[]> {
+  return getRolesForApplication(db, userId, "admin");
+}
+
+export async function getWebRolesForUser(
+  db: ApiDb,
+  userId: string,
+): Promise<string[]> {
+  return getRolesForApplication(db, userId, "web");
+}
+
+export async function getRolesForApplication(
+  db: ApiDb,
+  userId: string,
+  applicationCode: "admin" | "web",
+): Promise<string[]> {
   const rows = await db
     .select({ code: roles.code })
     .from(userRoleBindings)
@@ -144,7 +186,7 @@ export async function getAdminRolesForUser(
         eq(userRoleBindings.userId, userId),
         eq(userRoleBindings.status, "active"),
         eq(roles.status, "active"),
-        eq(applications.code, "admin"),
+        eq(applications.code, applicationCode),
       ),
     );
 
@@ -285,15 +327,26 @@ export async function insertDefaultAvatarVersion(params: {
 }
 
 export async function getAdminApplicationId(db: ApiDb): Promise<string> {
+  return getApplicationIdByCode(db, "admin");
+}
+
+export async function getWebApplicationId(db: ApiDb): Promise<string> {
+  return getApplicationIdByCode(db, "web");
+}
+
+export async function getApplicationIdByCode(
+  db: ApiDb,
+  applicationCode: "admin" | "web",
+): Promise<string> {
   const row = await db
     .select({ id: applications.id })
     .from(applications)
-    .where(eq(applications.code, "admin"))
+    .where(eq(applications.code, applicationCode))
     .limit(1)
     .get();
 
   if (!row) {
-    throw new Error("Admin application is missing");
+    throw new Error(`${applicationCode} application is missing`);
   }
 
   return row.id;
@@ -309,6 +362,39 @@ export async function createAdminSession(params: {
   expiresAtMs: number;
   roles: string[];
 }): Promise<SessionContext> {
+  return createSession({
+    ...params,
+    applicationCode: "admin",
+  });
+}
+
+export async function createWebSession(params: {
+  db: ApiDb;
+  userId: string;
+  applicationId: string;
+  userAgent: string | null;
+  ip: string | null;
+  nowMs: number;
+  expiresAtMs: number;
+  roles: string[];
+}): Promise<SessionContext> {
+  return createSession({
+    ...params,
+    applicationCode: "web",
+  });
+}
+
+async function createSession(params: {
+  db: ApiDb;
+  userId: string;
+  applicationId: string;
+  applicationCode: "admin" | "web";
+  userAgent: string | null;
+  ip: string | null;
+  nowMs: number;
+  expiresAtMs: number;
+  roles: string[];
+}): Promise<SessionContext> {
   const sessionId = uuidv7();
 
   await params.db.batch([
@@ -316,7 +402,7 @@ export async function createAdminSession(params: {
       id: sessionId,
       userId: params.userId,
       applicationId: params.applicationId,
-      sessionType: "admin",
+      sessionType: params.applicationCode,
       deviceName: null,
       userAgent: params.userAgent,
       ip: params.ip,
@@ -338,7 +424,7 @@ export async function createAdminSession(params: {
   return {
     sessionId,
     userId: params.userId,
-    app: "admin",
+    app: params.applicationCode,
     roles: params.roles,
     expiresAtMs: params.expiresAtMs,
   };

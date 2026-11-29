@@ -12,7 +12,7 @@ const userProfileRoute = new Hono<{
   Variables: AuthVariables;
 }>();
 
-userProfileRoute.use("*", requireAuth);
+userProfileRoute.use("*", requireAuth({ application: ["admin", "web"] }));
 
 userProfileRoute.get("/", async (c) => {
   const profile = await findUserProfile(

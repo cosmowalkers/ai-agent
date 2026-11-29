@@ -1,46 +1,51 @@
-import { tokenStore } from "@/auth/token-store";
+import type {
+  ApiResponse,
+  WebPasswordLoginResponse,
+  WebTokenRefreshResponse,
+} from "@repo/contracts";
+import { getWebClientEnv } from "@/env.client";
+import {
+  clearClientSession,
+  readClientSession,
+  saveClientRefreshSession,
+  saveClientSession,
+} from "@/auth/client-session";
 
-export interface LoginResponse {
-  accessToken: string;
-  user: {
-    id: string;
-    name: string;
-  };
+function apiUrl(path: string) {
+  return new URL(path, getWebClientEnv().NEXT_PUBLIC_API_BASE_URL);
 }
 
-export interface RefreshResponse {
-  accessToken: string;
-}
+export async function refreshAccessToken() {
+  const storedSession = readClientSession();
+  if (!storedSession) throw new Error("Session refresh failed");
 
-export const loginByPassword = async (email: string, password: string) => {
-  const response = await fetch("/auth/web/password/login", {
+  const response = await fetch(apiUrl("/auth/web/token/refresh"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ refreshToken: storedSession.refreshToken }),
+  });
+  const payload =
+    (await response.json()) as ApiResponse<WebTokenRefreshResponse>;
+
+  if (!payload.ok) {
+    clearClientSession();
+    throw new Error(payload.error.message);
+  }
+
+  saveClientRefreshSession(payload.data);
+  return payload.data.accessToken;
+}
+
+export async function loginByPassword(email: string, password: string) {
+  const response = await fetch(apiUrl("/auth/web/password/login"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
+  const payload =
+    (await response.json()) as ApiResponse<WebPasswordLoginResponse>;
 
-  if (!response.ok) {
-    throw new Error("登录失败");
-  }
-
-  const data = (await response.json()) as LoginResponse;
-  tokenStore.setAccessToken(data.accessToken);
-  return data;
-};
-
-export const refreshAccessToken = async () => {
-  const response = await fetch("/auth/web/token/refresh", {
-    method: "POST",
-    credentials: "include",
-  });
-
-  if (!response.ok) {
-    tokenStore.clear();
-    throw new Error("刷新 access token 失败");
-  }
-
-  const data = (await response.json()) as RefreshResponse;
-  tokenStore.setAccessToken(data.accessToken);
-  return data.accessToken;
-};
+  if (!payload.ok) throw new Error(payload.error.message);
+  saveClientSession(payload.data);
+  return payload.data;
+}

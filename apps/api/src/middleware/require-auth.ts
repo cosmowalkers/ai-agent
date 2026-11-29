@@ -4,69 +4,86 @@ import type { ApiBindings } from "@/types";
 import { accessTokenInvalidError } from "@/modules/auth/errors";
 import { verifyAccessToken } from "@/modules/auth/jwt";
 import {
-  getAdminRolesForUser,
-  hasActiveAdminSession,
+  getRolesForApplication,
+  hasActiveSessionForApplication,
 } from "@/modules/auth/repository";
-import type { AuthContext } from "@/modules/auth/types";
+import type { AuthApplication, AuthContext } from "@/modules/auth/types";
 
 export type AuthVariables = {
   auth: AuthContext;
 };
 
-export const requireAuth = createMiddleware<{
-  Bindings: ApiBindings;
-  Variables: AuthVariables;
-}>(async (c, next) => {
-  const authorization = c.req.header("authorization");
-  const match = authorization?.match(/^Bearer\s+(.+)$/i);
+export function requireAuth(
+  options: {
+    application?: AuthApplication | AuthApplication[];
+  } = {},
+) {
+  return createMiddleware<{
+    Bindings: ApiBindings;
+    Variables: AuthVariables;
+  }>(async (c, next) => {
+    const authorization = c.req.header("authorization");
+    const match = authorization?.match(/^Bearer\s+(.+)$/i);
 
-  if (!match) {
-    throw accessTokenInvalidError();
-  }
-
-  try {
-    const claims = await verifyAccessToken({
-      token: match[1],
-      secret: c.env.JWT_ACCESS_SECRET,
-    });
-
-    if (claims.app !== "admin") {
+    if (!match) {
       throw accessTokenInvalidError();
     }
 
-    const hasSession = await hasActiveAdminSession(
-      getDb(c.env.ai_agent_local_auth),
-      {
-        sessionId: claims.sid,
+    try {
+      const claims = await verifyAccessToken({
+        token: match[1],
+        secret: c.env.JWT_ACCESS_SECRET,
+      });
+
+      const allowedApplications = options.application
+        ? Array.isArray(options.application)
+          ? options.application
+          : [options.application]
+        : ["admin", "web"];
+
+      if (!allowedApplications.includes(claims.app)) {
+        throw accessTokenInvalidError();
+      }
+
+      const hasSession = await hasActiveSessionForApplication(
+        getDb(c.env.ai_agent_local_auth),
+        {
+          sessionId: claims.sid,
+          userId: claims.sub,
+          application: claims.app,
+        },
+      );
+
+      if (!hasSession) {
+        throw accessTokenInvalidError();
+      }
+
+      const roles = await getRolesForApplication(
+        getDb(c.env.ai_agent_local_auth),
+        claims.sub,
+        claims.app,
+      );
+
+      if (roles.length === 0) {
+        throw accessTokenInvalidError();
+      }
+
+      c.set("auth", {
         userId: claims.sub,
-      },
-    );
-
-    if (!hasSession) {
+        sessionId: claims.sid,
+        application: claims.app,
+        roles,
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === "Access token is invalid"
+      ) {
+        throw error;
+      }
       throw accessTokenInvalidError();
     }
 
-    const roles = await getAdminRolesForUser(
-      getDb(c.env.ai_agent_local_auth),
-      claims.sub,
-    );
-
-    if (roles.length === 0) {
-      throw accessTokenInvalidError();
-    }
-
-    c.set("auth", {
-      userId: claims.sub,
-      sessionId: claims.sid,
-      application: claims.app,
-      roles,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.message === "Access token is invalid") {
-      throw error;
-    }
-    throw accessTokenInvalidError();
-  }
-
-  await next();
-});
+    await next();
+  });
+}

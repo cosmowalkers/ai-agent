@@ -23,6 +23,9 @@ export const invalidCredentialsError = () =>
 export const adminRoleRequiredError = () =>
   new AuthError(BizCode.AUTH_FORBIDDEN_APP, "Admin role required", 403);
 
+export const webRoleRequiredError = () =>
+  new AuthError(BizCode.AUTH_FORBIDDEN_APP, "Web role required", 403);
+
 export const accessTokenInvalidError = () =>
   new AuthError(BizCode.AUTH_UNAUTHORIZED, "Access token is invalid");
 

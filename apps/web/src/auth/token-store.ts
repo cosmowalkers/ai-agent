@@ -1,13 +1,18 @@
-let accessToken: string | null = null;
+import {
+  clearClientSession,
+  readClientSession,
+  saveClientSession,
+} from "@/auth/client-session";
 
 export const tokenStore = {
   getAccessToken() {
-    return accessToken;
+    return readClientSession()?.accessToken ?? null;
   },
   setAccessToken(token: string | null) {
-    accessToken = token;
+    const session = readClientSession();
+    if (token && session) saveClientSession({ ...session, accessToken: token });
   },
   clear() {
-    accessToken = null;
+    clearClientSession();
   },
 };

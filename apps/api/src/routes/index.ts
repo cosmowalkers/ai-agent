@@ -6,6 +6,7 @@ import userProfileRoute from "@/routes/user/profile.route";
 import orderDetailRoute from "@/routes/order/detail.route";
 import roleManagementRoute from "@/routes/role/management.route";
 import adminAuthRoute from "@/routes/auth/admin.route";
+import webAuthRoute from "@/routes/auth/web.route";
 import avatarRoute from "@/routes/user/avatar.route";
 import type { ApiBindings } from "@/types";
 
@@ -19,6 +20,7 @@ const appRoutes = routes
   .route("/rpc/order/detail", orderDetailRoute)
   .route("/rpc/role", roleManagementRoute)
   .route("/auth/admin", adminAuthRoute)
+  .route("/auth/web", webAuthRoute)
   .route("/rpc/user/profile", avatarRoute);
 
 export type RoutesType = typeof appRoutes;

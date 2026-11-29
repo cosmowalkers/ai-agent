@@ -7,6 +7,13 @@ export type AccessTokenClaims = {
   roles: string[];
 };
 
+export type AuthContext = {
+  userId: string;
+  sessionId: string;
+  application: AuthApplication;
+  roles: string[];
+};
+
 export type RefreshTokenClaims = {
   sub: string;
   sid: string;

@@ -17,6 +17,24 @@ export const users = sqliteTable("users", {
   lastLoginAtMs: integer("last_login_at_ms"),
 });
 
+export const defaultAvatarVersions = sqliteTable(
+  "default_avatar_versions",
+  {
+    id: text("id").primaryKey(),
+    avatarKey: text("avatar_key").notNull(),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdByUserId: text("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAtMs: integer("created_at_ms").notNull(),
+  },
+  (table) => [
+    index("idx_default_avatar_versions_created_at_ms").on(table.createdAtMs),
+  ],
+);
+
 export const userEmails = sqliteTable(
   "user_emails",
   {
@@ -80,7 +98,9 @@ export const applicationAuthMethods = sqliteTable(
   "application_auth_methods",
   {
     id: text("id").primaryKey(),
-    applicationId: text("application_id").notNull(),
+    applicationId: text("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
     provider: text("provider").notNull(),
     enabled: integer("enabled").notNull().default(1),
     createdAtMs: integer("created_at_ms").notNull(),
@@ -101,10 +121,16 @@ export const roles = sqliteTable(
   "roles",
   {
     id: text("id").primaryKey(),
-    applicationId: text("application_id").notNull(),
+    applicationId: text("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
     code: text("code").notNull(),
     name: text("name").notNull(),
+    status: text("status").notNull(),
     createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+    disabledAtMs: integer("disabled_at_ms"),
+    deletedAtMs: integer("deleted_at_ms"),
   },
   (table) => [
     uniqueIndex("idx_roles_application_code_unique").on(
@@ -118,8 +144,12 @@ export const userRoleBindings = sqliteTable(
   "user_role_bindings",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id").notNull(),
-    roleId: text("role_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: text("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
     status: text("status").notNull(),
     grantedAtMs: integer("granted_at_ms").notNull(),
     revokedAtMs: integer("revoked_at_ms"),

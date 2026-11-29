@@ -6,4 +6,6 @@ export const createDb = (database: D1Database) =>
     schema,
   });
 
+export const getDb = createDb;
+
 export type ApiDb = ReturnType<typeof createDb>;

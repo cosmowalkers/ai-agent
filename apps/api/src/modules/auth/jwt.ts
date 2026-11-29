@@ -31,6 +31,38 @@ export async function signAccessToken(params: {
     .sign(toSecret(params.secret));
 }
 
+export async function verifyAccessToken(params: {
+  token: string;
+  secret: string;
+}): Promise<AccessTokenClaims> {
+  const { payload } = await jwtVerify(params.token, toSecret(params.secret), {
+    algorithms: ["HS256"],
+  });
+
+  const sid = payload.sid;
+  const app = payload.app;
+  const roles = payload.roles;
+  const sub = payload.sub;
+
+  if (
+    typeof sid !== "string" ||
+    typeof app !== "string" ||
+    !Array.isArray(roles) ||
+    !roles.every((role) => typeof role === "string") ||
+    typeof sub !== "string" ||
+    (app !== "admin" && app !== "web")
+  ) {
+    throw new Error("Invalid access token claims");
+  }
+
+  return {
+    sid,
+    app,
+    roles,
+    sub,
+  };
+}
+
 export async function signRefreshToken(params: {
   claims: Omit<RefreshTokenClaims, "jti">;
   secret: string;

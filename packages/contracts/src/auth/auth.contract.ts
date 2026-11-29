@@ -6,6 +6,14 @@ export const passwordLoginRequestSchema = z.object({
   deviceName: z.string().trim().min(1).max(100).optional(),
 });
 
+export const AdminPasswordLoginRequestSchema = passwordLoginRequestSchema;
+export const AdminTokenRefreshRequestSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+export const AdminLogoutRequestSchema = z.object({
+  refreshToken: z.string().min(1),
+});
+
 export const authenticatedUserSchema = z.object({
   id: z.string(),
   displayName: z.string(),
@@ -24,7 +32,39 @@ export const passwordLoginResponseSchema = accessTokenResponseSchema.extend({
   }),
 });
 
+export const adminPasswordLoginResponseSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  tokenType: z.literal("Bearer"),
+  expiresInSec: z.number().int(),
+  refreshExpiresInSec: z.number().int(),
+  session: z.object({
+    sessionId: z.string(),
+    userId: z.string(),
+    app: z.literal("admin"),
+    roles: z.array(z.string()),
+    expiresAtMs: z.number().int(),
+  }),
+});
+
+export const adminTokenRefreshRequestSchema = AdminTokenRefreshRequestSchema;
+
+export const adminTokenRefreshResponseSchema = adminPasswordLoginResponseSchema;
+
+export const adminLogoutRequestSchema = AdminLogoutRequestSchema;
+
 export type PasswordLoginRequest = z.infer<typeof passwordLoginRequestSchema>;
+export type AdminPasswordLoginRequest = PasswordLoginRequest;
+export type AdminTokenRefreshRequest = z.infer<
+  typeof adminTokenRefreshRequestSchema
+>;
+export type AdminLogoutRequest = z.infer<typeof adminLogoutRequestSchema>;
 export type AuthenticatedUser = z.infer<typeof authenticatedUserSchema>;
 export type AccessTokenResponse = z.infer<typeof accessTokenResponseSchema>;
 export type PasswordLoginResponse = z.infer<typeof passwordLoginResponseSchema>;
+export type AdminPasswordLoginResponse = z.infer<
+  typeof adminPasswordLoginResponseSchema
+>;
+export type AdminTokenRefreshResponse = z.infer<
+  typeof adminTokenRefreshResponseSchema
+>;

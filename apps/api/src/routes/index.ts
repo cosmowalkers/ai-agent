@@ -4,6 +4,9 @@ import pingRoute from "@/routes/system/ping.route";
 import catalogListRoute from "@/routes/catalog/list.route";
 import userProfileRoute from "@/routes/user/profile.route";
 import orderDetailRoute from "@/routes/order/detail.route";
+import roleManagementRoute from "@/routes/role/management.route";
+import adminAuthRoute from "@/routes/auth/admin.route";
+import avatarRoute from "@/routes/user/avatar.route";
 import type { ApiBindings } from "@/types";
 
 const routes = new Hono<{ Bindings: ApiBindings }>();
@@ -13,7 +16,10 @@ const appRoutes = routes
   .route("/rpc/system/ping", pingRoute)
   .route("/rpc/catalog/list", catalogListRoute)
   .route("/rpc/user/profile", userProfileRoute)
-  .route("/rpc/order/detail", orderDetailRoute);
+  .route("/rpc/order/detail", orderDetailRoute)
+  .route("/rpc/role", roleManagementRoute)
+  .route("/auth/admin", adminAuthRoute)
+  .route("/rpc/user/profile", avatarRoute);
 
 export type RoutesType = typeof appRoutes;
 

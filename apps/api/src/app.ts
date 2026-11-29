@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { BizCode, ApiMeta, buildFailure } from "@repo/contracts";
 import routes from "@/routes";
 import type { ApiBindings } from "@/types";
+import { AuthError } from "@/modules/auth/errors";
 
 type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 504;
 
@@ -33,6 +34,14 @@ app.onError((error, c) => {
       code: error.code,
       message: error.message,
       details: error.details,
+    };
+    const res = buildFailure(errorMsg, meta);
+    return c.json(res, error.status);
+  }
+  if (error instanceof AuthError) {
+    const errorMsg = {
+      code: error.code,
+      message: error.message,
     };
     const res = buildFailure(errorMsg, meta);
     return c.json(res, error.status);

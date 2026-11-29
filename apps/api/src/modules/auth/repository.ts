@@ -5,6 +5,7 @@ import {
   applicationAuthMethods,
   applications,
   authSessions,
+  defaultAvatarVersions,
   passwordCredentials,
   refreshTokens,
   roles,
@@ -76,6 +77,59 @@ export async function findLoginUserByNormalizedEmail(
     : null;
 }
 
+export async function findUserProfile(
+  db: ApiDb,
+  userId: string,
+): Promise<{ id: string; name: string; email: string } | null> {
+  const row = await db
+    .select({
+      id: users.id,
+      name: users.displayName,
+      email: userEmails.email,
+    })
+    .from(users)
+    .innerJoin(userEmails, eq(userEmails.id, users.primaryEmailId))
+    .where(eq(users.id, userId))
+    .limit(1)
+    .get();
+
+  if (!row || row.name === null) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+  };
+}
+
+export async function hasActiveAdminSession(
+  db: ApiDb,
+  params: { sessionId: string; userId: string },
+): Promise<boolean> {
+  const row = await db
+    .select({ id: authSessions.id })
+    .from(authSessions)
+    .innerJoin(applications, eq(applications.id, authSessions.applicationId))
+    .innerJoin(users, eq(users.id, authSessions.userId))
+    .where(
+      and(
+        eq(authSessions.id, params.sessionId),
+        eq(authSessions.userId, params.userId),
+        eq(authSessions.sessionType, "admin"),
+        eq(applications.code, "admin"),
+        eq(users.status, "active"),
+        isNull(authSessions.revokedAtMs),
+        sql`${authSessions.expiresAtMs} > ${Date.now()}`,
+      ),
+    )
+    .limit(1)
+    .get();
+
+  return row !== undefined && row !== null;
+}
+
 export async function getAdminRolesForUser(
   db: ApiDb,
   userId: string,
@@ -89,11 +143,145 @@ export async function getAdminRolesForUser(
       and(
         eq(userRoleBindings.userId, userId),
         eq(userRoleBindings.status, "active"),
+        eq(roles.status, "active"),
         eq(applications.code, "admin"),
       ),
     );
 
   return rows.map((row) => row.code);
+}
+
+export async function findRoleList(db: ApiDb) {
+  return db
+    .select({
+      id: roles.id,
+      applicationCode: applications.code,
+      code: roles.code,
+      name: roles.name,
+      status: roles.status,
+      createdAtMs: roles.createdAtMs,
+      updatedAtMs: roles.updatedAtMs,
+      disabledAtMs: roles.disabledAtMs,
+      deletedAtMs: roles.deletedAtMs,
+    })
+    .from(roles)
+    .innerJoin(applications, eq(applications.id, roles.applicationId))
+    .where(sql`${roles.status} != 'deleted'`)
+    .orderBy(
+      sql`${applications.code} asc, ${roles.createdAtMs} desc, ${roles.id} desc`,
+    );
+}
+
+export async function findApplicationIdByCode(
+  db: ApiDb,
+  code: string,
+): Promise<string | null> {
+  const row = await db
+    .select({ id: applications.id })
+    .from(applications)
+    .where(and(eq(applications.code, code), eq(applications.status, "active")))
+    .limit(1)
+    .get();
+
+  return row?.id ?? null;
+}
+
+export async function findRoleById(db: ApiDb, roleId: string) {
+  return db
+    .select({
+      id: roles.id,
+      code: roles.code,
+      status: roles.status,
+    })
+    .from(roles)
+    .where(eq(roles.id, roleId))
+    .limit(1)
+    .get();
+}
+
+export async function findRoleByApplicationAndCode(
+  db: ApiDb,
+  applicationId: string,
+  code: string,
+) {
+  return db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(and(eq(roles.applicationId, applicationId), eq(roles.code, code)))
+    .limit(1)
+    .get();
+}
+
+export async function insertRole(params: {
+  db: ApiDb;
+  id: string;
+  applicationId: string;
+  code: string;
+  name: string;
+  nowMs: number;
+}): Promise<void> {
+  await params.db.insert(roles).values({
+    id: params.id,
+    applicationId: params.applicationId,
+    code: params.code,
+    name: params.name,
+    status: "active",
+    createdAtMs: params.nowMs,
+    updatedAtMs: params.nowMs,
+    disabledAtMs: null,
+    deletedAtMs: null,
+  });
+}
+
+export async function disableRole(params: {
+  db: ApiDb;
+  roleId: string;
+  nowMs: number;
+}): Promise<void> {
+  await params.db
+    .update(roles)
+    .set({
+      status: "disabled",
+      updatedAtMs: params.nowMs,
+      disabledAtMs: params.nowMs,
+    })
+    .where(eq(roles.id, params.roleId));
+}
+
+export async function deleteRole(params: {
+  db: ApiDb;
+  roleId: string;
+  nowMs: number;
+}): Promise<void> {
+  await params.db
+    .update(roles)
+    .set({
+      status: "deleted",
+      updatedAtMs: params.nowMs,
+      deletedAtMs: params.nowMs,
+    })
+    .where(eq(roles.id, params.roleId));
+}
+
+export async function insertDefaultAvatarVersion(params: {
+  db: ApiDb;
+  id: string;
+  key: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  createdByUserId: string;
+  createdAtMs: number;
+}): Promise<void> {
+  await params.db.insert(defaultAvatarVersions).values({
+    id: params.id,
+    avatarKey: params.key,
+    fileName: params.fileName,
+    contentType: params.contentType,
+    sizeBytes: params.sizeBytes,
+    createdByUserId: params.createdByUserId,
+    createdAtMs: params.createdAtMs,
+  });
 }
 
 export async function getAdminApplicationId(db: ApiDb): Promise<string> {

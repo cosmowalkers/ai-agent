@@ -6,3 +6,4 @@ export * from "./catalog/list.contract.js";
 export * from "./user/profile.contract.js";
 export * from "./order/detail.contract.js";
 export * from "./auth/auth.contract.js";
+export * from "./role/role.contract.js";

@@ -17,7 +17,8 @@
     "react-dom": "catalog:",
     "zod": "catalog:",
     "@repo/contracts": "workspace:*",
-    "@hono/zod-validator": "catalog:"
+    "@hono/zod-validator": "catalog:",
+    "@tanstack/react-query": "catalog:"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

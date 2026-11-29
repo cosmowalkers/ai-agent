@@ -3,23 +3,30 @@
   "name": "api",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-26",
+  "d1_databases": [
+    {
+      "binding": "ai_agent_local_auth",
+      "database_name": "ai-agent-local-auth",
+      "database_id": "22db6996-583b-4ab3-8807-ca961d65c358",
+    },
+  ],
   // 开发环境
   "vars": {
-    "APP_ENV":"development"
+    "APP_ENV": "development",
   },
-  "env":{
+  "env": {
     // 链接环境
-    "test":{
+    "test": {
       "vars": {
-        "APP_ENV":"test"
-      }
+        "APP_ENV": "test",
+      },
     },
     // 生产环境
-     "production": {
+    "production": {
       "vars": {
-        "APP_ENV": "production"
-      }
-    }
+        "APP_ENV": "production",
+      },
+    },
   },
   // "compatibility_flags": [
   //   "nodejs_compat"

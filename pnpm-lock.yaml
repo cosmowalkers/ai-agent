@@ -203,6 +203,9 @@ catalogs:
     hono:
       specifier: ^4.13.14
       version: 4.13.14
+    jose:
+      specifier: ^6.2.18
+      version: 6.2.18
     next:
       specifier: 16.4.3
       version: 16.4.3
@@ -321,6 +324,9 @@ importers:
       hono:
         specifier: 'catalog:'
         version: 4.13.14
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.18
       uuidv7:
         specifier: 'catalog:'
         version: 1.2.1
@@ -1856,6 +1862,9 @@ packages:
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
+
+  jose@6.2.18:
+    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
 
   js-tokens@10.0.0:
     resolution: {integrity: sha512-lM/UBzQmfJRo9ABXbPWemivdCW8V2G8FHaHdypQaIy523snUjog0W71ayWXTjiR+ixeMyVHN2XcpnTd/liPg/Q==}
@@ -3399,6 +3408,8 @@ snapshots:
   isexe@2.0.0: {}
 
   jiti@2.7.0: {}
+
+  jose@6.2.18: {}
 
   js-tokens@10.0.0: {}
 

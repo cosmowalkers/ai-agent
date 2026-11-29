@@ -2,6 +2,7 @@ import type { ApiResponse } from "@repo/contracts";
 import { BizCode } from "@repo/contracts";
 import { getWebClientEnv } from "@/env.client";
 import { getWebServerEnv } from "@/env.server";
+import { authFetch } from "@/lib/http-client";
 
 export type HttpQuery = Record<string, string | number | boolean | undefined>;
 export type HttpGetOptions = { query?: HttpQuery; init?: RequestInit };
@@ -47,7 +48,7 @@ async function request<TData>(
       `${path}${buildSearchParams(options?.query)}`,
       resolveBaseURL(),
     ).toString();
-    const response = await fetch(
+    const response = await authFetch(
       url,
       createRequestInit(method, options?.payload, options?.init),
     );

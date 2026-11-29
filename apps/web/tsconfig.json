@@ -13,6 +13,8 @@
       "@/env.server": ["./src/env.server"],
       "@/env.client": ["./src/env.client"],
       "@/http": ["./src/http"],
+      "@/auth/*": ["./src/auth/*"],
+      "@/lib/*": ["./src/lib/*"],
       "@/providers/*": ["./src/providers/*"],
       "@/src/*": ["./src/*"]
     }

@@ -14,7 +14,8 @@
     "@repo/contracts": "workspace:*",
     "@hono/zod-validator": "catalog:",
     "hono": "catalog:",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "uuidv7": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:",

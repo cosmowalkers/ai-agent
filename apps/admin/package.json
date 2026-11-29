@@ -18,7 +18,8 @@
     "zod": "catalog:",
     "@repo/contracts": "workspace:*",
     "@hono/zod-validator": "catalog:",
-    "@tanstack/react-query": "catalog:"
+    "@tanstack/react-query": "catalog:",
+    "uuidv7": "catalog:"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

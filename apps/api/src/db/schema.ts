@@ -5,6 +5,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
 
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
@@ -198,5 +199,60 @@ export const refreshTokens = sqliteTable(
   (table) => [
     index("idx_refresh_tokens_session_id").on(table.sessionId),
     uniqueIndex("idx_refresh_tokens_jti_hash_unique").on(table.jtiHash),
+  ],
+);
+
+export const subscriptionPlans = sqliteTable(
+  "subscription_plans",
+  {
+    id: text("id").primaryKey(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    status: text("status").notNull(),
+    agentLimit: integer("agent_limit").notNull(),
+    supportsGroupChat: integer("supports_group_chat").notNull().default(0),
+    supportsMultiAgent: integer("supports_multi_agent").notNull().default(0),
+    supportsDiscovery: integer("supports_discovery").notNull().default(0),
+    priceMinor: integer("price_minor").notNull().default(0),
+    currency: text("currency").notNull().default("CNY"),
+    billingInterval: text("billing_interval").notNull().default("monthly"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+    disabledAtMs: integer("disabled_at_ms"),
+    deletedAtMs: integer("deleted_at_ms"),
+  },
+  (table) => [
+    uniqueIndex("idx_subscription_plans_code_unique").on(table.code),
+    index("idx_subscription_plans_status").on(table.status),
+  ],
+);
+
+export const userSubscriptionBindings = sqliteTable(
+  "user_subscription_bindings",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => subscriptionPlans.id, { onDelete: "restrict" }),
+    status: text("status").notNull(),
+    source: text("source").notNull(),
+    assignedAtMs: integer("assigned_at_ms").notNull(),
+    assignedByUserId: text("assigned_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    expiresAtMs: integer("expires_at_ms"),
+    revokedAtMs: integer("revoked_at_ms"),
+  },
+  (table) => [
+    uniqueIndex("idx_user_subscription_bindings_one_active")
+      .on(table.userId)
+      .where(sql`${table.status} = 'active'`),
+    index("idx_user_subscription_bindings_user_id").on(table.userId),
+    index("idx_user_subscription_bindings_plan_id").on(table.planId),
+    index("idx_user_subscription_bindings_status").on(table.status),
   ],
 );

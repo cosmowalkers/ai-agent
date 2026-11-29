@@ -9,7 +9,7 @@
     "deploy": "wrangler deploy --minify",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
     "db:init:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0001_admin_auth.sql",
-    "db:migrate:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0002_default_avatar_versions.sql && wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0003_manageable_roles.sql",
+    "db:migrate:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0002_default_avatar_versions.sql && wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0003_manageable_roles.sql && wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0004_subscriptions.sql",
     "db:seed:local": "wrangler d1 execute ai-agent-local-auth --local --file=./dev/seed-admin.sql",
     "db:setup:local": "pnpm run db:init:local && pnpm run db:migrate:local && pnpm run db:seed:local",
     "check-types": "tsc --noEmit"

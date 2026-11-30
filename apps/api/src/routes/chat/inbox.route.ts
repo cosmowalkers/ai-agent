@@ -1,8 +1,19 @@
 import { zValidator } from "@hono/zod-validator";
 import { BizCode, InboxChatRequestSchema } from "@repo/contracts";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { getDb } from "@/db/client";
 import { getApiEnv } from "@/env";
 import { requireAuth, type AuthVariables } from "@/middleware/require-auth";
+import {
+  findUserAgentCompanionOwner,
+  getOrCreateDefaultAgentConversation,
+  insertAgentConversationMessage,
+  listActiveAgentMemories,
+  listAgentConversationMessages,
+  updateAgentConversationAfterMessage,
+} from "@/modules/agent/repository";
+import { buildAgentChatPrompt } from "@/modules/agent/prompt";
 import type { ApiBindings } from "@/types";
 import { createMeta } from "@/utils";
 import { buildFailure } from "@repo/contracts";
@@ -13,6 +24,9 @@ const inboxChatRoute = new Hono<{
 }>();
 
 inboxChatRoute.use("*", requireAuth({ application: "web" }));
+
+const recentMessageLimit = 18;
+const memoryInjectionLimit = 8;
 
 function extractText(message: {
   parts: Array<{ type: string; text?: unknown }>;
@@ -124,29 +138,121 @@ inboxChatRoute.post(
         400,
       );
     }
-    const messages: OpenAIChatMessage[] = [
-      {
-        role: "system",
-        content: [
-          "你是 AI Agent Web 控制台里的聊天助手。",
-          "请基于当前聊天上下文，用简洁、自然的中文回答用户。",
-          "如果用户要求起草回复，请直接给出可发送的回复内容。",
-        ].join("\n"),
-      },
-      {
-        role: "user",
-        content: [
-          `聊天主题：${payload.mail.subject}`,
-          `发送方：${payload.mail.sender} <${payload.mail.senderEmail}>`,
-          `聊天摘要：${payload.mail.teaser}`,
-        ].join("\n"),
-      },
-    ];
+    const agentId = payload.conversation?.id?.trim();
+    const conversationId = payload.conversationId?.trim();
 
-    for (const message of payload.messages) {
-      const text = extractText(message);
-      if (text) {
-        messages.push({ role: message.role, content: text });
+    if (Boolean(agentId) !== Boolean(conversationId)) {
+      throw new HTTPException(400, {
+        message: "conversation.id and conversationId must be provided together",
+      });
+    }
+
+    let messages: OpenAIChatMessage[];
+    if (agentId && conversationId) {
+      const db = getDb(c.env.DB);
+      const userId = c.get("auth").userId;
+      const agent = await findUserAgentCompanionOwner(db, {
+        userId,
+        agentId,
+      });
+
+      if (!agent) {
+        throw new HTTPException(404, { message: "Agent is not available" });
+      }
+
+      const conversation = await getOrCreateDefaultAgentConversation({
+        db,
+        id: crypto.randomUUID(),
+        userId,
+        agentId,
+        title: agent.name,
+        nowMs: Date.now(),
+      });
+
+      if (conversation.id !== conversationId) {
+        throw new HTTPException(400, {
+          message: "conversationId does not belong to this Agent",
+        });
+      }
+
+      const latestUserText = extractText(lastMessage);
+      const persistedUserMessage = await insertAgentConversationMessage({
+        db,
+        id: crypto.randomUUID(),
+        conversationId,
+        userId,
+        agentId,
+        role: "user",
+        content: latestUserText,
+        status: "completed",
+        clientMessageId: lastMessage.id,
+        nowMs: Date.now(),
+      });
+
+      if (persistedUserMessage.inserted) {
+        await updateAgentConversationAfterMessage({
+          db,
+          userId,
+          agentId,
+          conversationId,
+          summary: conversation.summary,
+          messageCount: conversation.messageCount + 1,
+          lastMessageAtMs: persistedUserMessage.row.createdAtMs,
+          nowMs: Date.now(),
+        });
+      }
+
+      const [storedRecentMessages, activeMemories] = await Promise.all([
+        listAgentConversationMessages({
+          db,
+          userId,
+          agentId,
+          conversationId,
+          limit: recentMessageLimit,
+        }),
+        listActiveAgentMemories({
+          db,
+          userId,
+          agentId,
+          limit: memoryInjectionLimit,
+        }),
+      ]);
+
+      messages = buildAgentChatPrompt({
+        agent,
+        memories: activeMemories,
+        summary: conversation.summary,
+        history: storedRecentMessages.map((message) => ({
+          role: message.role === "assistant" ? "assistant" : "user",
+          content: message.content,
+        })),
+        latestUserText,
+      });
+    } else {
+      messages = [
+        {
+          role: "system",
+          content: [
+            "你是 AI Agent Web 控制台里的聊天助手。",
+            "请基于当前聊天上下文，用简洁、自然的中文回答用户。",
+            "如果用户要求起草回复，请直接给出可发送的回复内容。",
+          ].join("\n"),
+        },
+        {
+          role: "user",
+          content: [
+            `聊天主题：${payload.mail.subject}`,
+            `发送方：${payload.mail.sender} <${payload.mail.senderEmail}>`,
+            `聊天摘要：${payload.mail.teaser}`,
+          ].join("\n"),
+        },
+      ];
+
+      for (const message of payload.messages) {
+        const text = extractText(message);
+        if (text) {
+          messages.push({ role: message.role, content: text });
+        }
       }
     }
 

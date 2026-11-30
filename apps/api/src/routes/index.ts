@@ -10,6 +10,7 @@ import webAuthRoute from "@/routes/auth/web.route";
 import avatarRoute from "@/routes/user/avatar.route";
 import type { ApiBindings } from "@/types";
 import inboxChatRoute from "@/routes/chat/inbox.route";
+import inboxHistoryRoute from "@/routes/chat/inbox-history.route";
 
 const routes = new Hono<{ Bindings: ApiBindings }>();
 
@@ -23,6 +24,7 @@ const appRoutes = routes
   .route("/auth/admin", adminAuthRoute)
   .route("/auth/web", webAuthRoute)
   .route("/rpc/user/profile", avatarRoute)
+  .route("/rpc/chat/inbox", inboxHistoryRoute)
   .route("/rpc/chat/inbox", inboxChatRoute);
 
 export type RoutesType = typeof appRoutes;

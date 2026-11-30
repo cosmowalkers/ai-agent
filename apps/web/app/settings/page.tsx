@@ -1,402 +1,144 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  Check,
-  CircleHelp,
-  KeyRound,
-  Save,
-  Settings2,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Brain, Check, ChevronDown, KeyRound, LoaderCircle, Palette, Save, Trash2 } from "lucide-react";
+import type { AgentMemory } from "@repo/contracts";
 import { WebDashboardGuard } from "@/src/components/web-dashboard-guard";
-import {
-  clearLocalLlmConfig,
-  readLocalLlmConfig,
-  saveLocalLlmConfig,
-  type LocalLlmConfig,
-} from "@/auth/local-llm-config";
+import { CowBrand } from "@/src/components/cow-brand";
+import { ThemeSelector, ThemeToggle } from "@/providers/theme-provider";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
+import { clearLocalLlmConfig, readLocalLlmConfig, saveLocalLlmConfig, type LocalLlmConfig } from "@/auth/local-llm-config";
+import { deleteMemory, getMemories, getWorkspace, updateMemoryEnabled } from "@/api/chat/chat.api";
 
-const defaultLlmConfig: LocalLlmConfig = {
-  enabled: false,
-  providerName: "OpenAI Compatible",
-  baseURL: "https://api.openai.com/v1",
-  model: "gpt-4o-mini",
-  apiKey: "",
+const defaultConfig: LocalLlmConfig = {
+  enabled: false, providerName: "自定义服务", baseURL: "https://api.deepseek.com/v1",
+  model: "deepseek-chat", apiKey: "",
 };
+type Notice = { error?: boolean; text: string };
 
-type Notice = {
-  tone: "success" | "error";
-  message: string;
-};
-
-type DialogNotice = {
-  title: string;
-  description: string;
-};
-
-function SettingsDialog({
-  notice,
-  onClose,
-}: {
-  notice: DialogNotice | null;
-  onClose: () => void;
-}) {
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-
+function Settings() {
+  const [config, setConfig] = useState<LocalLlmConfig>(defaultConfig);
+  const [modelNotice, setModelNotice] = useState<Notice | null>(null);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [memories, setMemories] = useState<AgentMemory[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [memoryReady, setMemoryReady] = useState(false);
+  const [memoryPending, setMemoryPending] = useState(false);
+  const [memoryError, setMemoryError] = useState("");
+  const [memoryNotice, setMemoryNotice] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<AgentMemory | "all" | null>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => { const saved = readLocalLlmConfig(); if (saved) setConfig(saved); }, []);
   useEffect(() => {
-    if (!notice) return;
+    let mounted = true;
+    setLoading(true); setMemoryError("");
+    void Promise.all([getWorkspace(), getMemories()]).then(([workspace, page]) => {
+      if (!mounted) return;
+      setMemoryEnabled(workspace.memoryEnabled); setMemoryReady(true);
+      setMemories(page.memories); setCursor(page.nextCursor);
+    }).catch((error) => { if (mounted) setMemoryError(error instanceof Error ? error.message : "读取记忆失败"); })
+      .finally(() => { if (mounted) setLoading(false); });
+    return () => { mounted = false; };
+  }, [reload]);
 
-    closeButtonRef.current?.focus();
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [notice, onClose]);
+  function updateConfig(key: keyof LocalLlmConfig, value: string | boolean) {
+    setConfig((current) => ({ ...current, [key]: value })); setModelNotice(null);
+  }
 
-  if (!notice) return null;
-
-  return (
-    <div
-      aria-describedby="settings-dialog-description"
-      aria-labelledby="settings-dialog-title"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1f2329]/35 p-4 backdrop-blur-sm sm:items-center"
-      onClick={onClose}
-      role="dialog"
-    >
-      <div
-        className="w-full max-w-md rounded-xl border border-[#e5e6e8] bg-white p-6 shadow-[0_18px_48px_rgba(31,35,41,0.18)]"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-[#e8f3ff] text-[#3370b8]">
-            <CircleHelp className="size-5" />
+  return <div className="settings-page">
+    <header className="simple-header wrap"><CowBrand /><div className="header-actions"><Link href="/chat" className="text-link"><ArrowLeft size={16} />返回聊天</Link><ThemeToggle /></div></header>
+    <main id="main-content" className="settings-main">
+      <div className="settings-heading"><span className="eyebrow">你的 Cow</span><h1>设置</h1><p>让聊天更合你的习惯。</p></div>
+      <section className="settings-section" aria-labelledby="appearance-title">
+        <div className="settings-section-title"><Palette size={20} /><div><h2 id="appearance-title">外观</h2><p>与宇航编辑部使用同一套底色。</p></div></div>
+        <ThemeSelector />
+      </section>
+      <section className="settings-section" aria-labelledby="memory-title">
+        <div className="settings-section-title"><Brain size={20} /><div><h2 id="memory-title">长期记忆</h2><p>在新的对话里，记住你分享过的偏好和想法。</p></div>
+          <button className="cow-switch" type="button" role="switch" aria-label="启用长期记忆" aria-checked={memoryEnabled} disabled={!memoryReady || loading || memoryPending}
+            onClick={async () => {
+              setMemoryPending(true); setMemoryError("");
+              try { const result = await updateMemoryEnabled(!memoryEnabled); setMemoryEnabled(result.memoryEnabled); setMemoryNotice(result.memoryEnabled ? "长期记忆已开启。" : "长期记忆已关闭，已有记忆仍保留，但不会用于聊天或新增。"); }
+              catch (error) { setMemoryError(error instanceof Error ? error.message : "保存失败"); }
+              finally { setMemoryPending(false); }
+            }}><span /></button>
+        </div>
+        <p className="settings-help">关闭后，Cow 不再读取或新增长期记忆。删除一段对话不会清除独立保存的记忆，你可以在这里单独删除。</p>
+        {memoryError && <div className="error-notice" role="alert">{memoryError}<button className="text-link" onClick={() => setReload((current) => current + 1)}>重新读取</button></div>}
+        {memoryNotice && <p className="success-notice" role="status"><Check size={16} />{memoryNotice}</p>}
+        <div className="memory-list" aria-busy={loading}>
+          {loading ? <p className="memory-empty"><LoaderCircle className="spinning" size={17} />正在读取记忆</p> : memories.length === 0 ? <div className="memory-empty"><Brain size={24} /><p>{memoryError ? "暂时无法读取记忆。" : "还没有长期记忆。"}</p><span>聊到偏好，或告诉 Cow「记住这件事」时，它会尝试记下来。</span></div> : memories.map((memory) =>
+            <div className="memory-row" key={memory.id}><div><span className="memory-type">{memory.type}</span><p>{memory.content}</p><time dateTime={new Date(memory.createdAtMs).toISOString()}>{new Date(memory.createdAtMs).toLocaleDateString("zh-CN")}</time></div><button className="icon-button danger-text" type="button" aria-label={`删除记忆：${memory.content.slice(0, 20)}`} disabled={memoryPending} onClick={() => setDeleteTarget(memory)}><Trash2 size={17} /></button></div>
+          )}
+        </div>
+        {cursor && <button className="load-more" disabled={loading || memoryPending} onClick={async () => {
+          setMemoryPending(true);
+          try { const page = await getMemories(cursor); setMemories((current) => [...current, ...page.memories]); setCursor(page.nextCursor); }
+          catch (error) { setMemoryError(error instanceof Error ? error.message : "读取失败"); }
+          finally { setMemoryPending(false); }
+        }}><ChevronDown size={15} />读取更多记忆</button>}
+        {memories.length > 0 && <button className="text-link danger-text clear-memories" disabled={memoryPending} onClick={() => setDeleteTarget("all")}><Trash2 size={15} />清除全部记忆</button>}
+      </section>
+      <section className="settings-section" aria-labelledby="model-title">
+        <div className="settings-section-title"><KeyRound size={20} /><div><h2 id="model-title">自定义模型</h2><p>默认使用平台模型，也可以连接兼容服务。</p></div>
+          <button className="cow-switch" type="button" role="switch" aria-label="启用自定义模型" aria-checked={config.enabled} onClick={() => {
+            if (config.enabled) {
+              const saved = readLocalLlmConfig();
+              const success = saved ? saveLocalLlmConfig({ ...saved, enabled: false }) : clearLocalLlmConfig();
+              if (!success) { setModelNotice({ error: true, text: "浏览器不允许更新配置，请检查存储权限。" }); return; }
+              setConfig((current) => ({ ...current, enabled: false }));
+              setModelNotice({ text: "已切换至平台模型。" });
+            } else {
+              updateConfig("enabled", true);
+              setModelNotice({ text: "填写并保存配置后生效。" });
+            }
+          }}><span /></button>
+        </div>
+        <form onSubmit={(event) => {
+          event.preventDefault(); setModelNotice(null);
+          const next = { ...config, baseURL: config.baseURL.trim().replace(/\/+$/, ""), model: config.model.trim(), apiKey: config.apiKey.trim(), providerName: config.providerName?.trim() || "自定义服务" };
+          if (!next.baseURL || !next.model || !next.apiKey) { setModelNotice({ error: true, text: "请完整填写服务地址、模型名称和 API Key。" }); return; }
+          try {
+            const url = new URL(next.baseURL);
+            if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error();
+          } catch { setModelNotice({ error: true, text: "服务地址需要是有效的 HTTP 或 HTTPS 地址。" }); return; }
+          if (!saveLocalLlmConfig(next)) { setModelNotice({ error: true, text: "浏览器不允许保存配置，请检查存储权限。" }); return; }
+          setConfig(next); setModelNotice({ text: next.enabled ? "配置已保存，下一条消息开始使用自定义模型。" : "配置已保存。开启并保存后，聊天会使用自定义模型。" });
+        }}>
+          <div className="model-fields">
+            <label className="field">服务名称<input value={config.providerName ?? ""} onChange={(event) => updateConfig("providerName", event.target.value)} maxLength={80} placeholder="自定义服务" /></label>
+            <label className="field">模型名称<input value={config.model} onChange={(event) => updateConfig("model", event.target.value)} maxLength={120} placeholder="deepseek-chat" required spellCheck={false} /></label>
+            <label className="field full-field">服务地址<input value={config.baseURL} onChange={(event) => updateConfig("baseURL", event.target.value)} maxLength={300} placeholder="https://api.deepseek.com/v1" type="url" required spellCheck={false} /><span className="field-hint">填写 API 根地址，无需附加 /chat/completions。</span></label>
+            <label className="field full-field">API Key<input value={config.apiKey} onChange={(event) => updateConfig("apiKey", event.target.value)} maxLength={400} placeholder="输入你的 API Key" type="password" required autoComplete="off" spellCheck={false} /><span className="field-hint">配置保存在当前浏览器，聊天时经 Cow 服务转发至你指定的模型服务，不同步保存到账户。</span></label>
           </div>
-          <button
-            aria-label="关闭弹窗"
-            className="flex size-9 items-center justify-center rounded-lg text-[#8a919f] transition hover:bg-[#f2f3f5] hover:text-[#1f2329]"
-            onClick={onClose}
-            ref={closeButtonRef}
-            type="button"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-        <h2
-          className="mt-5 text-[18px] font-semibold tracking-tight"
-          id="settings-dialog-title"
-        >
-          {notice.title}
-        </h2>
-        <p
-          className="mt-2 text-sm leading-6 text-[#646a73]"
-          id="settings-dialog-description"
-        >
-          {notice.description}
-        </p>
-        <div className="mt-6 flex justify-end">
-          <button
-            className="rounded-lg bg-[#3370b8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#28609f]"
-            onClick={onClose}
-            type="button"
-          >
-            知道了
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+          {modelNotice && <p role={modelNotice.error ? "alert" : "status"} className={modelNotice.error ? "error-notice" : "success-notice"}>{!modelNotice.error && <Check size={16} />}{modelNotice.text}</p>}
+          <div className="model-actions"><button className="text-link danger-text" type="button" onClick={() => {
+            if (!clearLocalLlmConfig()) { setModelNotice({ error: true, text: "未能删除配置，请检查浏览器存储权限。" }); return; }
+            setConfig(defaultConfig); setModelNotice({ text: "本地配置已清除，将使用平台模型。" });
+          }}><Trash2 size={15} />清除本地配置</button><button type="submit" className="button button-primary"><Save size={16} />保存配置</button></div>
+        </form>
+      </section>
+      <p className="settings-footer">Cow · 按你的节奏聊。</p>
+    </main>
+    <Dialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open && !memoryPending) setDeleteTarget(null); }}>
+      <DialogContent className="cow-dialog"><DialogTitle>{deleteTarget === "all" ? "清除全部长期记忆？" : "删除这条记忆？"}</DialogTitle><DialogDescription>删除后无法恢复。聊天记录会保留，未来聊天仍可能产生新的记忆；你也可以关闭长期记忆。</DialogDescription>
+        {deleteTarget && deleteTarget !== "all" && <p className="memory-delete-content">{deleteTarget.content}</p>}
+        <div className="dialog-actions"><button className="button button-secondary" disabled={memoryPending} onClick={() => setDeleteTarget(null)}>取消</button><button className="button button-danger" disabled={memoryPending} onClick={async () => {
+          if (!deleteTarget) return;
+          setMemoryPending(true); setMemoryError("");
+          try {
+            await deleteMemory(deleteTarget === "all" ? undefined : deleteTarget.id);
+            setDeleteTarget(null); setMemoryNotice("记忆已删除。"); setReload((current) => current + 1);
+          } catch (error) { setMemoryError(error instanceof Error ? error.message : "删除失败"); setDeleteTarget(null); }
+          finally { setMemoryPending(false); }
+        }}>{memoryPending ? <LoaderCircle size={16} className="spinning" /> : <Trash2 size={16} />}确认删除</button></div>
+      </DialogContent>
+    </Dialog>
+  </div>;
 }
 
 export default function SettingsPage() {
-  const [llmConfig, setLlmConfig] = useState<LocalLlmConfig>(defaultLlmConfig);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [dialogNotice, setDialogNotice] = useState<DialogNotice | null>(null);
-
-  useEffect(() => {
-    const savedConfig = readLocalLlmConfig();
-
-    if (savedConfig) {
-      setLlmConfig({
-        ...savedConfig,
-        providerName: savedConfig.providerName ?? defaultLlmConfig.providerName,
-      });
-    }
-  }, []);
-
-  function handleSaveLlmConfig() {
-    const nextConfig: LocalLlmConfig = {
-      ...llmConfig,
-      providerName:
-        llmConfig.providerName?.trim() || defaultLlmConfig.providerName,
-      baseURL: llmConfig.baseURL.trim(),
-      model: llmConfig.model.trim(),
-      apiKey: llmConfig.apiKey.trim(),
-    };
-
-    if (!nextConfig.baseURL || !nextConfig.model || !nextConfig.apiKey) {
-      setNotice({
-        tone: "error",
-        message: "请完整填写 Base URL、Model 和 API Key。",
-      });
-      return;
-    }
-
-    try {
-      new URL(nextConfig.baseURL);
-    } catch {
-      setNotice({
-        tone: "error",
-        message: "Base URL 需要是有效的服务地址。",
-      });
-      return;
-    }
-
-    saveLocalLlmConfig(nextConfig);
-    setLlmConfig(nextConfig);
-    setNotice({
-      tone: "success",
-      message: nextConfig.enabled
-        ? "已保存到当前浏览器，聊天时会优先使用。"
-        : "已保存到当前浏览器，开启后聊天才会使用。",
-    });
-  }
-
-  function handleClearLlmConfig() {
-    clearLocalLlmConfig();
-    setLlmConfig(defaultLlmConfig);
-    setNotice({
-      tone: "success",
-      message: "本地 API Key 已删除。",
-    });
-  }
-
-  return (
-    <WebDashboardGuard>
-      <main className="min-h-[100dvh] bg-[#f4f5f7] px-4 pb-10 text-[#1f2329] sm:px-6 lg:px-8">
-        <header className="mx-auto flex h-14 w-full max-w-[1120px] items-center justify-between border-b border-[#e5e6e8]">
-          <Link
-            className="flex items-center gap-3 rounded-lg outline-none transition hover:opacity-80 focus-visible:ring-2 focus-visible:ring-[#3370b8]/30"
-            href="/"
-          >
-            <span className="flex size-8 items-center justify-center rounded-lg bg-[#3370b8] text-white">
-              <Sparkles className="size-5" />
-            </span>
-            <span>
-              <span className="block text-[15px] font-semibold tracking-tight">
-                Orbit
-              </span>
-              <span className="block text-[10px] font-medium tracking-wide text-[#9aa1ac] uppercase">
-                工作台
-              </span>
-            </span>
-          </Link>
-          <Link
-            className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#646a73] transition hover:bg-white hover:text-[#1f2329] focus-visible:ring-2 focus-visible:ring-[#3370b8]/30"
-            href="/"
-          >
-            <ArrowLeft className="size-4" />
-            返回工作台
-          </Link>
-        </header>
-
-        <div className="mx-auto grid w-full max-w-[1120px] gap-4 pt-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-          <aside className="rounded-xl border border-[#e5e6e8] bg-white p-3">
-            <p className="px-3 py-2 text-[11px] font-medium tracking-wide text-[#9aa1ac]">
-              设置
-            </p>
-            <div className="flex items-center gap-3 rounded-lg bg-[#e8f3ff] px-3 py-2.5 text-sm font-medium text-[#28609f]">
-              <Settings2 className="size-4" />
-              模型与服务
-            </div>
-            <button
-              className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-[#646a73] transition hover:bg-[#f2f3f5]"
-              onClick={() =>
-                setDialogNotice({
-                  title: "账户与安全",
-                  description:
-                    "账户资料、登录设备和安全审计正在接入中，当前可以先管理本地模型配置。",
-                })
-              }
-              type="button"
-            >
-              <KeyRound className="size-4" />
-              账户与安全
-            </button>
-            <div className="mt-5 border-t border-[#eef0f2] px-3 pt-4 text-xs leading-5 text-[#8a919f]">
-              <p className="font-medium text-[#646a73]">当前浏览器配置</p>
-              <p className="mt-1">API Key 只保存在本机，不会同步到账户。</p>
-            </div>
-          </aside>
-
-          <section className="rounded-xl border border-[#e5e6e8] bg-white p-5 shadow-[0_3px_12px_rgba(31,35,41,0.04)] sm:p-6">
-            <div className="flex items-start justify-between gap-5 border-b border-[#eef0f2] pb-5">
-              <div>
-                <p className="text-xs font-medium tracking-wide text-[#3370b8]">
-                  模型与服务
-                </p>
-                <h1 className="mt-2 text-xl font-semibold tracking-tight">
-                  自定义模型
-                </h1>
-                <p className="mt-2 max-w-lg text-sm leading-6 text-[#646a73]">
-                  开启后，新的聊天会优先使用这组配置；关闭时将回退到 Orbit
-                  的默认模型。
-                </p>
-                <button
-                  className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg border border-[#dfe1e5] px-3 text-xs font-medium text-[#646a73] transition hover:border-[#9bc5eb] hover:bg-[#f8fbff] hover:text-[#3370b8]"
-                  onClick={() =>
-                    setDialogNotice({
-                      title: "测试连接",
-                      description:
-                        "连接测试功能正在接入中。保存后，聊天会在请求级别使用这组配置；关闭开关即可回退平台模型。",
-                    })
-                  }
-                  type="button"
-                >
-                  测试连接
-                </button>
-              </div>
-              <button
-                aria-checked={llmConfig.enabled}
-                aria-label="启用本地 LLM 配置"
-                className={`relative mt-1 flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition focus-visible:ring-2 focus-visible:ring-[#9bc5eb] ${
-                  llmConfig.enabled ? "bg-[#3370b8]" : "bg-[#dfe1e5]"
-                }`}
-                onClick={() => {
-                  setLlmConfig((current) => ({
-                    ...current,
-                    enabled: !current.enabled,
-                  }));
-                  setNotice(null);
-                }}
-                role="switch"
-                type="button"
-              >
-                <span
-                  className={`size-5 rounded-full bg-white shadow-sm transition ${
-                    llmConfig.enabled ? "translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-            </div>
-
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
-                Provider 名称
-                <input
-                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setLlmConfig((current) => ({
-                      ...current,
-                      providerName: value,
-                    }));
-                    setNotice(null);
-                  }}
-                  placeholder="OpenAI Compatible"
-                  value={llmConfig.providerName ?? ""}
-                />
-              </label>
-              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
-                Model
-                <input
-                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setLlmConfig((current) => ({ ...current, model: value }));
-                    setNotice(null);
-                  }}
-                  placeholder="gpt-4o-mini"
-                  value={llmConfig.model}
-                />
-              </label>
-              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73] sm:col-span-2">
-                Base URL
-                <input
-                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setLlmConfig((current) => ({ ...current, baseURL: value }));
-                    setNotice(null);
-                  }}
-                  placeholder="https://api.openai.com/v1"
-                  spellCheck={false}
-                  type="url"
-                  value={llmConfig.baseURL}
-                />
-                <span className="font-normal text-[#8a919f]">
-                  填写服务商的 API 根地址，不需要附加 /chat/completions。
-                </span>
-              </label>
-              <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73] sm:col-span-2">
-                API Key
-                <input
-                  className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal text-[#1f2329] outline-none transition placeholder:text-[#b0b5bd] focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setLlmConfig((current) => ({ ...current, apiKey: value }));
-                    setNotice(null);
-                  }}
-                  placeholder="sk-..."
-                  autoComplete="off"
-                  type="password"
-                  value={llmConfig.apiKey}
-                />
-                <span className="font-normal text-[#8a919f]">
-                  只保存在当前浏览器。清除后，Orbit 将不再使用这把 Key。
-                </span>
-              </label>
-            </div>
-
-            <div aria-live="polite" className="mt-6 min-h-6">
-              {notice ? (
-                <p
-                  className={`flex items-center gap-2 text-sm ${
-                    notice.tone === "error"
-                      ? "text-red-600"
-                      : "text-emerald-600"
-                  }`}
-                  role={notice.tone === "error" ? "alert" : "status"}
-                >
-                  {notice.tone === "success" ? (
-                    <Check className="size-4 shrink-0" />
-                  ) : null}
-                  {notice.message}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="mt-1 flex flex-col-reverse gap-3 border-t border-[#eef0f2] pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <button
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-[#8a919f] transition hover:bg-red-50 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-red-100"
-                onClick={handleClearLlmConfig}
-                type="button"
-              >
-                <Trash2 className="size-4" />
-                删除本地 Key
-              </button>
-              <button
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#3370b8] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#28609f] focus-visible:ring-2 focus-visible:ring-[#9bc5eb] disabled:cursor-not-allowed disabled:opacity-50"
-                onClick={handleSaveLlmConfig}
-                type="button"
-              >
-                <Save className="size-4" />
-                保存配置
-              </button>
-            </div>
-          </section>
-        </div>
-        <SettingsDialog
-          notice={dialogNotice}
-          onClose={() => setDialogNotice(null)}
-        />
-      </main>
-    </WebDashboardGuard>
-  );
+  return <WebDashboardGuard><Settings /></WebDashboardGuard>;
 }

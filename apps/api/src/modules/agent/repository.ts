@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, or, isNull, sql } from "drizzle-orm";
 import type { ApiDb } from "@/db/client";
 import {
   agentConversationMessages,
@@ -32,62 +32,98 @@ export async function findUserAgentCompanionOwner(
     .get();
 }
 
-export async function getOrCreateDefaultAgentConversation(params: {
-  db: ApiDb;
-  id: string;
-  userId: string;
-  agentId: string;
-  title: string;
-  nowMs: number;
-}) {
-  const existing = await params.db
-    .select()
-    .from(agentConversations)
-    .where(
-      and(
-        eq(agentConversations.userId, params.userId),
-        eq(agentConversations.agentId, params.agentId),
-      ),
-    )
-    .limit(1)
-    .get();
-
+export async function ensureCowCompanion(db: ApiDb, userId: string) {
+  const predicate = and(
+    eq(userAgentCompanions.userId, userId),
+    eq(userAgentCompanions.handle, "cow"),
+  );
+  const existing = await db.select().from(userAgentCompanions).where(predicate).get();
   if (existing) return existing;
+  const nowMs = Date.now();
+  await db.insert(userAgentCompanions).values({
+    id: crypto.randomUUID(), userId, name: "Cow", handle: "cow",
+    headline: "陪你聊聊日常，也一起理清想法",
+    relationship: "AI 陪伴助手", topic: "日常聊天",
+    chemistry: "", chemistryLabel: "", rhythm: "自然、温和、克制",
+    profileNote: "尊重用户的表达节奏，不假装真人，不主动建立恋爱关系。",
+    createdAtMs: nowMs, updatedAtMs: nowMs,
+  }).onConflictDoNothing();
+  const agent = await db.select().from(userAgentCompanions).where(predicate).get();
+  if (!agent) throw new Error("Cow could not be initialized");
+  return agent;
+}
 
-  await params.db
-    .insert(agentConversations)
-    .values({
-      id: params.id,
-      userId: params.userId,
-      agentId: params.agentId,
-      title: params.title,
-      summary: null,
-      messageCount: 0,
-      lastMessageAtMs: null,
-      createdAtMs: params.nowMs,
-      updatedAtMs: params.nowMs,
-    })
-    .onConflictDoNothing({
-      target: [agentConversations.userId, agentConversations.agentId],
-    });
+export async function findOwnedConversation(db: ApiDb, userId: string, id: string) {
+  return db.select().from(agentConversations).where(and(
+    eq(agentConversations.id, id),
+    eq(agentConversations.userId, userId),
+  )).get();
+}
 
-  const conversation = await params.db
-    .select()
-    .from(agentConversations)
-    .where(
-      and(
-        eq(agentConversations.userId, params.userId),
-        eq(agentConversations.agentId, params.agentId),
-      ),
-    )
-    .limit(1)
-    .get();
+export function toConversationItem(row: typeof agentConversations.$inferSelect) {
+  return {
+    id: row.id, title: row.title || "新对话",
+    messageCount: row.messageCount, updatedAtMs: row.updatedAtMs,
+  };
+}
 
-  if (!conversation) {
-    throw new Error("Agent conversation could not be created");
+export type PageCursor = { time: number; id: string };
+
+export function encodeCursor(cursor: PageCursor) {
+  return `${cursor.time}:${cursor.id}`;
+}
+
+export async function listConversations(params: {
+  db: ApiDb; userId: string; search: string; cursor?: PageCursor; limit: number;
+}) {
+  const conditions = [eq(agentConversations.userId, params.userId)];
+  if (params.cursor) {
+    conditions.push(or(
+      lt(agentConversations.updatedAtMs, params.cursor.time),
+      and(eq(agentConversations.updatedAtMs, params.cursor.time), lt(agentConversations.id, params.cursor.id)),
+    )!);
   }
+  if (params.search) {
+    const pattern = `%${params.search.replace(/[\\%_]/g, "\\$&")}%`;
+    conditions.push(sql`(
+      ${agentConversations.title} LIKE ${pattern} ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1 FROM agent_conversation_messages m
+        WHERE m.conversation_id = ${agentConversations.id}
+          AND m.user_id = ${params.userId}
+          AND m.content LIKE ${pattern} ESCAPE '\\'
+      )
+    )`);
+  }
+  const rows = await params.db.select().from(agentConversations)
+    .where(and(...conditions))
+    .orderBy(desc(agentConversations.updatedAtMs), desc(agentConversations.id))
+    .limit(params.limit + 1).all();
+  const page = rows.slice(0, params.limit);
+  const last = page.at(-1);
+  return {
+    conversations: page.map(toConversationItem),
+    nextCursor: rows.length > params.limit && last
+      ? encodeCursor({ time: last.updatedAtMs, id: last.id }) : null,
+  };
+}
 
-  return conversation;
+export async function acquireConversationTurn(db: ApiDb, userId: string, id: string, turnId: string) {
+  const nowMs = Date.now();
+  const row = await db.update(agentConversations).set({
+    activeTurnId: turnId, activeTurnStartedAtMs: nowMs,
+  }).where(and(
+    eq(agentConversations.id, id),
+    eq(agentConversations.userId, userId),
+    or(isNull(agentConversations.activeTurnId), lt(agentConversations.activeTurnStartedAtMs, nowMs - 180_000)),
+  )).returning({ id: agentConversations.id }).get();
+  return Boolean(row);
+}
+
+export async function releaseConversationTurn(db: ApiDb, id: string, turnId: string) {
+  await db.update(agentConversations).set({
+    activeTurnId: null, activeTurnStartedAtMs: null,
+  }).where(and(eq(agentConversations.id, id), eq(agentConversations.activeTurnId, turnId))).run();
 }
 
 export async function listAgentConversationMessages(params: {
@@ -96,6 +132,7 @@ export async function listAgentConversationMessages(params: {
   agentId: string;
   conversationId: string;
   beforeMs?: number;
+  beforeId?: string;
   limit: number;
 }) {
   const conditions = [
@@ -105,7 +142,10 @@ export async function listAgentConversationMessages(params: {
   ];
 
   if (params.beforeMs !== undefined) {
-    conditions.push(lt(agentConversationMessages.createdAtMs, params.beforeMs));
+    conditions.push(params.beforeId ? or(
+      lt(agentConversationMessages.createdAtMs, params.beforeMs),
+      and(eq(agentConversationMessages.createdAtMs, params.beforeMs), lt(agentConversationMessages.id, params.beforeId)),
+    )! : lt(agentConversationMessages.createdAtMs, params.beforeMs));
   }
 
   const rows = await params.db
@@ -225,7 +265,7 @@ export async function updateAgentConversationAfterMessage(params: {
 export async function listActiveAgentMemories(params: {
   db: ApiDb;
   userId: string;
-  agentId: string;
+  agentId?: string;
   limit: number;
 }) {
   return params.db
@@ -234,7 +274,7 @@ export async function listActiveAgentMemories(params: {
     .where(
       and(
         eq(agentMemories.userId, params.userId),
-        eq(agentMemories.agentId, params.agentId),
+        params.agentId ? eq(agentMemories.agentId, params.agentId) : undefined,
         eq(agentMemories.status, "active"),
       ),
     )
@@ -312,15 +352,4 @@ export function toAgentConversationMessageResponse(row: {
     status: row.status as "completed" | "failed",
     createdAtMs: row.createdAtMs,
   };
-}
-
-export function getOldestMessageCursor(
-  messages: Array<{ createdAtMs: number }>,
-  requestedLimit: number,
-) {
-  if (messages.length < requestedLimit || messages.length === 0) {
-    return null;
-  }
-
-  return String(messages[0]!.createdAtMs);
 }

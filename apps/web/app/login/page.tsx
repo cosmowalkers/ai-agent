@@ -1,100 +1,48 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, KeyRound, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
 import { loginByPassword } from "@/auth/auth-api";
+import { readClientSession } from "@/auth/client-session";
+import { CowBrand, CowMark } from "@/src/components/cow-brand";
+import { ThemeToggle } from "@/providers/theme-provider";
 
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-
+  useEffect(() => { if (readClientSession()) router.replace("/chat"); }, [router]);
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f4f5f7] p-4 text-[#1f2329] sm:p-6">
-      <form
-        className="flex w-full max-w-[420px] flex-col gap-5 rounded-xl border border-[#e5e6e8] bg-white p-6 shadow-[0_8px_24px_rgba(31,35,41,0.06)] sm:p-8"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (pending) return;
-          const data = new FormData(event.currentTarget);
-          setPending(true);
-          setError("");
-          try {
-            await loginByPassword(
-              String(data.get("email")),
-              String(data.get("password")),
-            );
-            router.replace("/");
-          } catch (error) {
-            setError(
-              error instanceof Error ? error.message : "登录失败，请重试",
-            );
-          } finally {
-            setPending(false);
-          }
-        }}
-      >
-        <div className="mb-2 flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-[#3370b8] text-white">
-            <Sparkles className="size-5" />
-          </div>
-          <div>
-            <p className="font-semibold tracking-tight">Orbit</p>
-            <p className="text-[10px] font-medium tracking-wide text-[#9aa1ac] uppercase">
-              工作台
-            </p>
-          </div>
+    <div className="auth-page">
+      <header className="simple-header wrap"><CowBrand /><ThemeToggle /></header>
+      <main className="auth-main" id="main-content">
+        <div className="auth-card">
+          <CowMark className="auth-mark" />
+          <h1>回到 Cow，接着聊。</h1>
+          <p className="muted">用已有账号登录，继续你的对话。</p>
+          <form className="auth-form" onSubmit={async (event) => {
+            event.preventDefault();
+            if (pending) return;
+            const data = new FormData(event.currentTarget);
+            setPending(true); setError("");
+            try {
+              await loginByPassword(String(data.get("email")), String(data.get("password")));
+              router.replace("/chat");
+            } catch (error) {
+              setError(error instanceof Error ? error.message : "登录失败，请重试");
+            } finally { setPending(false); }
+          }}>
+            <label className="field">邮箱<input name="email" type="email" autoComplete="username" placeholder="你的登录邮箱" required disabled={pending} /></label>
+            <label className="field">密码<input name="password" type="password" autoComplete="current-password" placeholder="输入密码" required disabled={pending} /></label>
+            {error && <p className="error-notice" role="alert">{error}</p>}
+            <button className="button button-primary" disabled={pending} type="submit">{pending ? <><LoaderCircle className="spinning" size={18} />正在登录</> : <>登录 Cow <ArrowRight size={18} /></>}</button>
+          </form>
+          <p className="auth-footnote">目前使用已有账号登录，暂未开放注册。</p>
         </div>
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">欢迎回来</h1>
-          <p className="mt-2 text-sm leading-6 text-[#646a73]">
-            登录后继续处理邮件任务和工作流。
-          </p>
-        </div>
-        <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
-          邮箱
-          <input
-            className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal outline-none transition focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
-            name="email"
-            type="email"
-            autoComplete="username"
-            required
-          />
-        </label>
-        <label className="flex flex-col gap-2 text-xs font-medium text-[#646a73]">
-          密码
-          <input
-            className="h-11 rounded-lg border border-[#dfe1e5] bg-white px-3 text-sm font-normal outline-none transition focus:border-[#75add8] focus:ring-4 focus:ring-[#e8f3ff]"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </label>
-        {error && (
-          <p
-            className="rounded-lg border border-red-100 bg-red-50 px-3 py-2.5 text-sm text-red-600"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
-        <button
-          className="mt-1 flex h-11 items-center justify-center gap-2 rounded-lg bg-[#3370b8] text-sm font-semibold text-white shadow-sm transition hover:bg-[#28609f] disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={pending}
-        >
-          {pending ? "正在进入..." : "进入工作台"}
-          {!pending ? (
-            <ArrowRight className="size-4" />
-          ) : (
-            <KeyRound className="size-4 animate-pulse" />
-          )}
-        </button>
-        <p className="text-center text-[11px] text-[#9aa1ac]">
-          通过工作账户安全登录
-        </p>
-      </form>
-    </main>
+        <Link className="text-link auth-back" href="/"><ArrowLeft size={15} />返回首页</Link>
+      </main>
+    </div>
   );
 }

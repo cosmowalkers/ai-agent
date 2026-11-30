@@ -14,10 +14,10 @@ function classifyMemoryType(text: string) {
   }
 
   if (/目标|想要|希望|正在/.test(text)) {
-    return "关系目标";
+    return "目标";
   }
 
-  return "对话风格";
+  return "日常";
 }
 
 export function extractCandidateMemories(params: {
@@ -31,10 +31,7 @@ export function extractCandidateMemories(params: {
     return candidates;
   }
 
-  const shouldRemember =
-    /我|不喜欢|喜欢|希望|想要|以后|记住|别|不要|需要|习惯|倾向/.test(
-      normalizedUserText,
-    );
+  const shouldRemember = /记住|我(不喜欢|喜欢|习惯|偏好|正在|的目标)|以后.{0,12}(请|希望|不要)/.test(normalizedUserText);
 
   if (!shouldRemember) {
     return candidates;

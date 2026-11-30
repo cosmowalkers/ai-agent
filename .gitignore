@@ -34,6 +34,7 @@ yarn-debug.log*
 yarn-error.log*
 
 # Misc
+.taste-skill/
 .DS_Store
 *.pem
 

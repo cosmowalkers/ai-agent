@@ -121,7 +121,7 @@ export function saveLocalLlmConfig(input: LocalLlmConfig) {
   const storage = getLocalStorage();
 
   if (!storage) {
-    return;
+    return false;
   }
 
   const normalizedConfig = normalizeConfig(input);
@@ -129,26 +129,28 @@ export function saveLocalLlmConfig(input: LocalLlmConfig) {
   try {
     storage.setItem(storageKey, JSON.stringify(normalizedConfig));
   } catch {
-    return;
+    return false;
   }
 
   notifyLocalLlmConfigChanged();
+  return true;
 }
 
 export function clearLocalLlmConfig() {
   const storage = getLocalStorage();
 
   if (!storage) {
-    return;
+    return false;
   }
 
   try {
     storage.removeItem(storageKey);
   } catch {
-    return;
+    return false;
   }
 
   notifyLocalLlmConfigChanged();
+  return true;
 }
 
 export { localLlmConfigChangedEventName };

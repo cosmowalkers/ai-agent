@@ -222,6 +222,7 @@ export const userAgentCompanions = sqliteTable(
     profileNote: text("profile_note").notNull(),
     imageKey: text("image_key"),
     lastAssistantMessage: text("last_assistant_message"),
+    memoryEnabled: integer("memory_enabled", { mode: "boolean" }).notNull().default(true),
     createdAtMs: integer("created_at_ms").notNull(),
     updatedAtMs: integer("updated_at_ms").notNull(),
   },
@@ -256,11 +257,13 @@ export const agentConversations = sqliteTable(
     summary: text("summary"),
     messageCount: integer("message_count").notNull().default(0),
     lastMessageAtMs: integer("last_message_at_ms"),
+    activeTurnId: text("active_turn_id"),
+    activeTurnStartedAtMs: integer("active_turn_started_at_ms"),
     createdAtMs: integer("created_at_ms").notNull(),
     updatedAtMs: integer("updated_at_ms").notNull(),
   },
   (table) => [
-    uniqueIndex("idx_agent_conversations_user_agent_unique").on(
+    index("idx_agent_conversations_user_agent").on(
       table.userId,
       table.agentId,
     ),

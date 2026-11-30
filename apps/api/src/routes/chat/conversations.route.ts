@@ -1,0 +1,146 @@
+import { zValidator } from "@hono/zod-validator";
+import { buildSuccess, ChatPreferencesRequestSchema, RenameConversationRequestSchema } from "@repo/contracts";
+import { and, desc, eq, lt, or } from "drizzle-orm";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { getDb } from "@/db/client";
+import { agentConversations, agentMemories, userAgentCompanions } from "@/db/schema";
+import { requireAuth, type AuthVariables } from "@/middleware/require-auth";
+import {
+  encodeCursor, ensureCowCompanion, findOwnedConversation, listConversations,
+  listAgentConversationMessages, toConversationItem, type PageCursor,
+} from "@/modules/agent/repository";
+import type { ApiBindings } from "@/types";
+import { createMeta } from "@/utils";
+
+const route = new Hono<{ Bindings: ApiBindings; Variables: AuthVariables }>();
+route.use("*", requireAuth({ application: "web" }));
+
+function parseCursor(value?: string): PageCursor | undefined {
+  if (!value) return;
+  const match = /^(\d+):([a-zA-Z0-9-]{1,160})$/.exec(value);
+  if (!match || !Number.isSafeInteger(Number(match[1]))) {
+    throw new HTTPException(400, { message: "无效的分页游标" });
+  }
+  return { time: Number(match[1]), id: match[2]! };
+}
+
+route.get("/workspace", async (c) => {
+  const agent = await ensureCowCompanion(getDb(c.env.DB), c.get("auth").userId);
+  return c.json(buildSuccess({ memoryEnabled: agent.memoryEnabled }, createMeta()));
+});
+
+route.patch("/preferences", zValidator("json", ChatPreferencesRequestSchema), async (c) => {
+  const db = getDb(c.env.DB);
+  const userId = c.get("auth").userId;
+  await ensureCowCompanion(db, userId);
+  const { memoryEnabled } = c.req.valid("json");
+  await db.update(userAgentCompanions).set({ memoryEnabled, updatedAtMs: Date.now() })
+    .where(eq(userAgentCompanions.userId, userId)).run();
+  return c.json(buildSuccess({ memoryEnabled }, createMeta()));
+});
+
+route.get("/conversations", async (c) => {
+  const search = (c.req.query("q") ?? "").trim();
+  if (search.length > 200) throw new HTTPException(400, { message: "搜索内容过长" });
+  const data = await listConversations({
+    db: getDb(c.env.DB), userId: c.get("auth").userId, search,
+    cursor: parseCursor(c.req.query("cursor")), limit: 40,
+  });
+  return c.json(buildSuccess(data, createMeta()));
+});
+
+route.post("/conversations", async (c) => {
+  const db = getDb(c.env.DB);
+  const userId = c.get("auth").userId;
+  const agent = await ensureCowCompanion(db, userId);
+  const nowMs = Date.now();
+  const row = await db.insert(agentConversations).values({
+    id: crypto.randomUUID(), userId, agentId: agent.id, title: "新对话",
+    createdAtMs: nowMs, updatedAtMs: nowMs,
+  }).returning().get();
+  return c.json(buildSuccess(toConversationItem(row!), createMeta()), 201);
+});
+
+route.get("/conversations/:id", async (c) => {
+  const db = getDb(c.env.DB);
+  const userId = c.get("auth").userId;
+  const conversation = await findOwnedConversation(db, userId, c.req.param("id"));
+  if (!conversation) throw new HTTPException(404, { message: "对话不存在" });
+  const cursor = parseCursor(c.req.query("cursor"));
+  const rows = await listAgentConversationMessages({
+    db, userId, agentId: conversation.agentId, conversationId: conversation.id,
+    beforeMs: cursor?.time, beforeId: cursor?.id, limit: 41,
+  });
+  const messages = rows.length > 40 ? rows.slice(1) : rows;
+  const oldest = messages[0];
+  return c.json(buildSuccess({
+    conversation: toConversationItem(conversation),
+    messages: messages.map(({ id, role, content, clientMessageId, status, createdAtMs }) => ({
+      id, role: role as "user" | "assistant", content, clientMessageId, status, createdAtMs,
+    })),
+    nextCursor: rows.length > 40 && oldest
+      ? encodeCursor({ time: oldest.createdAtMs, id: oldest.id }) : null,
+  }, createMeta()));
+});
+
+route.patch("/conversations/:id", zValidator("json", RenameConversationRequestSchema), async (c) => {
+  const db = getDb(c.env.DB);
+  const row = await db.update(agentConversations).set({
+    title: c.req.valid("json").title, updatedAtMs: Date.now(),
+  }).where(and(
+    eq(agentConversations.id, c.req.param("id")),
+    eq(agentConversations.userId, c.get("auth").userId),
+  )).returning().get();
+  if (!row) throw new HTTPException(404, { message: "对话不存在" });
+  return c.json(buildSuccess(toConversationItem(row), createMeta()));
+});
+
+route.delete("/conversations/:id", async (c) => {
+  const db = getDb(c.env.DB);
+  const userId = c.get("auth").userId;
+  const conversation = await findOwnedConversation(db, userId, c.req.param("id"));
+  if (!conversation) throw new HTTPException(404, { message: "对话不存在" });
+  // Cascading messages detach memory provenance via ON DELETE SET NULL.
+  await db.delete(agentConversations).where(and(
+    eq(agentConversations.id, conversation.id), eq(agentConversations.userId, userId),
+  )).run();
+  return c.json(buildSuccess({ deleted: true }, createMeta()));
+});
+
+route.get("/memories", async (c) => {
+  const db = getDb(c.env.DB);
+  const userId = c.get("auth").userId;
+  const cursor = parseCursor(c.req.query("cursor"));
+  const rows = await db.select().from(agentMemories).where(and(
+    eq(agentMemories.userId, userId),
+    eq(agentMemories.status, "active"),
+    cursor ? or(lt(agentMemories.updatedAtMs, cursor.time),
+      and(eq(agentMemories.updatedAtMs, cursor.time), lt(agentMemories.id, cursor.id))) : undefined,
+  )).orderBy(desc(agentMemories.updatedAtMs), desc(agentMemories.id)).limit(41).all();
+  const memories = rows.slice(0, 40);
+  const last = memories.at(-1);
+  return c.json(buildSuccess({
+    memories: memories.map((row) => ({ ...row, sourceMessage: null })),
+    nextCursor: rows.length > 40 && last ? encodeCursor({ time: last.updatedAtMs, id: last.id }) : null,
+  }, createMeta()));
+});
+
+route.delete("/memories/:id", async (c) => {
+  const db = getDb(c.env.DB);
+  const row = await db.delete(agentMemories).where(and(
+    eq(agentMemories.id, c.req.param("id")),
+    eq(agentMemories.userId, c.get("auth").userId),
+  )).returning({ id: agentMemories.id }).get();
+  if (!row) throw new HTTPException(404, { message: "记忆不存在" });
+  return c.json(buildSuccess({ deleted: true }, createMeta()));
+});
+
+route.delete("/memories", async (c) => {
+  const db = getDb(c.env.DB);
+  const userId = c.get("auth").userId;
+  await db.delete(agentMemories).where(eq(agentMemories.userId, userId)).run();
+  return c.json(buildSuccess({ deleted: true }, createMeta()));
+});
+
+export default route;

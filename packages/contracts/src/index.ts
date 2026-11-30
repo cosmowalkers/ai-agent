@@ -7,5 +7,5 @@ export * from "./user/profile.contract";
 export * from "./order/detail.contract";
 export * from "./auth/auth.contract";
 export * from "./role/role.contract";
-export * from "./chat/inbox-chat.contract";
+export * from "./chat/chat.contract";
 export * from "./agent/memory.contract";

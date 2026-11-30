@@ -208,6 +208,8 @@ route.post("/", zValidator("json", ChatRequestSchema), async (c) => {
   });
   return new Response(stream, { headers: {
     "content-type": "text/plain; charset=utf-8",
+    // Automatic compression can buffer small text chunks until the stream ends.
+    "content-encoding": "identity",
     "cache-control": "no-cache, no-transform", "x-accel-buffering": "no",
   } });
 });

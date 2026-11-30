@@ -12,6 +12,9 @@ import { getConversation } from "@/api/chat/chat.api";
 import { CowMark } from "@/src/components/cow-brand";
 import { MessageResponse } from "@/src/components/ai-elements/message";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/src/components/ai-elements/conversation";
+import { useReducedMotion } from "@/src/hooks/use-reduced-motion";
+
+const replyAnimation = { animation: "fadeIn", duration: 160, sep: "word", stagger: 0, easing: "ease-out" } as const;
 
 function textOf(message: UIMessage) {
   return message.parts.filter((part) => part.type === "text").map((part) => part.text).join("");
@@ -43,6 +46,8 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
   const textarea = useRef<HTMLTextAreaElement>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
+  const initialMessageIds = useRef(new Set(history?.messages.map((message) => message.id)));
+  const reducedMotion = useReducedMotion();
   const transport = useMemo(() => new TextStreamChatTransport({
     api: new URL("/rpc/chat", getWebClientEnv().NEXT_PUBLIC_API_BASE_URL).toString(),
     fetch: async (input, init) => {
@@ -62,7 +67,7 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
     },
   }), []);
   const { messages, sendMessage, setMessages, status, error, stop, regenerate, clearError } = useChat({
-    transport, messages: uiMessages(history?.messages ?? []),
+    transport, messages: uiMessages(history?.messages ?? []), throttle: 40,
     onFinish: ({ isAbort, isError }) => { setInterrupted(isAbort || isError); onUpdated(); },
     onError: () => { setInterrupted(true); onUpdated(); },
   });
@@ -135,7 +140,7 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
   </div></div>;
 
   return <div className="active-thread">
-    <Conversation className="chat-conversation" initial="instant" resize="instant">
+    <Conversation className="chat-conversation" initial="instant" resize={reducedMotion ? "instant" : "smooth"}>
       <ConversationContent className="chat-messages">
         {nextCursor && <button className="load-more older-messages" disabled={loadingOlder || busy} onClick={async () => {
           if (!conversationId.current || !nextCursor) return;
@@ -151,16 +156,20 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
         {messages.map((message) => {
           const text = textOf(message);
           if (!text) return null;
+          const generating = streaming && message === messages.at(-1);
           return <article className={`chat-message ${message.role === "user" ? "user-message" : "assistant-message"}`} key={message.id} aria-label={message.role === "user" ? "你的消息" : "Cow 的回复"}>
             {message.role === "assistant" && <CowMark />}
-            <div className="message-body">{message.role === "user" ? <p>{text}</p> : <MessageResponse isAnimating={status === "streaming" && message === messages.at(-1)}>{text}</MessageResponse>}
-              {message.role === "assistant" && <div className="message-actions"><button type="button" className="icon-button" aria-label={copiedId === message.id ? "已复制" : "复制回复"} title={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
+            <div className="message-body">{message.role === "user" ? <p>{text}</p> : <MessageResponse className="reply-content" isAnimating={generating}
+              animated={!reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text}</MessageResponse>}
+              {message.role === "assistant" && <div className="message-actions" data-generating={generating} inert={generating} aria-hidden={generating}>
+                {!generating && <button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} title={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(text); setCopiedId(message.id); setCopyError("");
                   if (copyTimer.current) clearTimeout(copyTimer.current);
                   copyTimer.current = setTimeout(() => setCopiedId(null), 1800);
                 } catch { setCopyError("复制失败，请手动选择回复内容复制。"); }
-              }}>{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</button></div>}
+              }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</span></button>}
+              </div>}
             </div>
           </article>;
         })}

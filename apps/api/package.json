@@ -14,7 +14,7 @@
     "db:migrate:cow:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0007_cow_conversations.sql",
     "db:setup:local": "pnpm run db:init:local && pnpm run db:migrate:local && pnpm run db:migrate:cow:local && pnpm run db:seed:local",
     "check-types": "tsc --noEmit",
-    "test:chat": "node tests/chat.integration.mjs"
+    "test:chat": "node tests/chat.integration.mjs && node tests/chat.streaming.mjs"
   },
   "dependencies": {
     "@hono/zod-validator": "catalog:",

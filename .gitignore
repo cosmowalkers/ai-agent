@@ -20,9 +20,11 @@ coverage
 
 # Vercel
 .vercel
+.wrangler/
 
 # Build Outputs
 .next/
+.open-next/
 out/
 build
 dist

@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "build": "wrangler deploy --env production --dry-run --outdir dist",
-    "deploy": "wrangler deploy --minify",
+    "deploy": "wrangler deploy --env production --minify",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
     "db:init:local": "node scripts/migrate-local.mjs",
     "db:migrate:local": "node scripts/migrate-local.mjs",
@@ -16,7 +16,7 @@
     "db:setup:local": "pnpm run db:migrate:local && pnpm run db:seed:local",
     "check-types": "tsc --noEmit",
     "test:chat": "node tests/chat.integration.mjs && node tests/chat.streaming.mjs",
-    "test:auth": "node tests/auth.integration.mjs && node tests/admin-proxy.mjs && node tests/web-session.mjs",
+    "test:auth": "node tests/auth.integration.mjs && node tests/admin-proxy.mjs && node tests/admin-pages-proxy.mjs && node tests/web-session.mjs",
     "test:migrations": "node tests/migrations.mjs",
     "test": "pnpm test:auth && pnpm test:chat && pnpm test:migrations"
   },

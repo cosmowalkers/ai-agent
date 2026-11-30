@@ -1,5 +1,3 @@
-"use client";
-
 import { getAdminServerEnv } from "@/src/env.server";
 
 export function AdminEnvBadge() {

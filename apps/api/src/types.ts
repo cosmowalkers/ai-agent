@@ -17,5 +17,6 @@ export type ApiBindings = {
   DEEPSEEK_MODEL?: string;
   CUSTOM_MODEL_ALLOWED_HOSTS?: string;
   WEB_ORIGIN?: string;
+  WEB_ADDITIONAL_ORIGINS?: string;
   ADMIN_ORIGIN?: string;
 };

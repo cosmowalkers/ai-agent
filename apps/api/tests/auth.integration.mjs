@@ -119,6 +119,52 @@ try {
       env,
     );
 
+  const additionalOrigin = "https://cow-fallback.example";
+  assert.equal(
+    (
+      await request("/auth/web/password/login", {
+        method: "POST",
+        body: loginBody,
+        origin: additionalOrigin,
+      })
+    ).status,
+    403,
+    "unconfigured fallback domains cannot authenticate",
+  );
+  env.WEB_ADDITIONAL_ORIGINS = ` ${additionalOrigin} `;
+  const fallbackLogin = await request("/auth/web/password/login", {
+    method: "POST",
+    body: loginBody,
+    origin: additionalOrigin,
+  });
+  assert.equal(fallbackLogin.status, 200);
+  assert.equal(
+    fallbackLogin.headers.get("access-control-allow-origin"),
+    additionalOrigin,
+  );
+  assert.equal(
+    (
+      await request("/auth/web/token/refresh", {
+        method: "POST",
+        cookie: jar(fallbackLogin),
+        origin: additionalOrigin,
+      })
+    ).status,
+    200,
+  );
+  for (const origin of [
+    `${additionalOrigin}.evil.example`,
+    env.ADMIN_ORIGIN,
+    "https://preview.cow-fallback.example",
+  ]) {
+    const denied = await request("/auth/web/password/login", {
+      method: "POST",
+      body: loginBody,
+      origin,
+    });
+    assert.equal(denied.status, 403, "Web origins require an exact match");
+  }
+
   const login = await request("/auth/web/password/login", {
     method: "POST",
     body: loginBody,

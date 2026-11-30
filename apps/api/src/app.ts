@@ -8,6 +8,7 @@ import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
 import { cookieOrigin } from "@/middleware/cookie-origin";
 import { ModelGatewayError } from "@/modules/agent/provider-gateway";
+import { isAllowedWebOrigin } from "@/modules/auth/web-origins";
 
 type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 504;
 
@@ -28,7 +29,7 @@ app.use(
   "*",
   cors({
     origin: (origin, c) =>
-      [c.env.WEB_ORIGIN, c.env.ADMIN_ORIGIN].includes(origin)
+      isAllowedWebOrigin(origin, c.env) || origin === c.env.ADMIN_ORIGIN
         ? origin
         : undefined,
     allowHeaders: ["Content-Type", "Authorization"],

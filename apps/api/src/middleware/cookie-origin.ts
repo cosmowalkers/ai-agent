@@ -1,6 +1,7 @@
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { ApiBindings } from "@/types";
+import { isAllowedWebOrigin } from "@/modules/auth/web-origins";
 import {
   getRequestCookie,
   WEB_ACCESS_TOKEN_COOKIE,
@@ -17,7 +18,7 @@ export const cookieOrigin = createMiddleware<{ Bindings: ApiBindings }>(
         getRequestCookie(c, WEB_REFRESH_TOKEN_COOKIE);
       if (hasCookie || c.req.path.startsWith("/auth/web/")) {
         const origin = c.req.header("origin");
-        if (!origin || origin !== c.env.WEB_ORIGIN) {
+        if (!isAllowedWebOrigin(origin, c.env)) {
           throw new HTTPException(403, {
             message: "Request origin is not allowed",
           });

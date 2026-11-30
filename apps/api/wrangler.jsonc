@@ -53,6 +53,7 @@
         "APP_ENV": "production",
         "ADMIN_ORIGIN": "https://ai-agent-admin-6nj.pages.dev",
         "WEB_ORIGIN": "https://cow.cosmowalkers.top",
+        "WEB_ADDITIONAL_ORIGINS": "https://ai-agent-web-5o6.pages.dev",
         "ACCESS_TOKEN_TTL_SEC": "900",
         "REFRESH_TOKEN_TTL_SEC": "2592000",
         "DEEPSEEK_BASE_URL": "https://api.deepseek.com/v1",

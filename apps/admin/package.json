@@ -6,30 +6,36 @@
   "scripts": {
     "dev": "next dev --turbopack --port 3006",
     "build": "next build",
+    "build:cloudflare": "opennextjs-cloudflare build",
+    "deploy:runtime": "opennextjs-cloudflare deploy",
+    "deploy:pages": "wrangler pages deploy pages-proxy --project-name ai-agent-admin --branch main",
+    "deploy": "pnpm build:cloudflare && pnpm deploy:runtime && pnpm deploy:pages",
     "start": "next start",
     "lint": "eslint --max-warnings 0",
     "check-types": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@hono/zod-validator": "catalog:",
+    "@repo/contracts": "workspace:*",
     "@repo/ui": "workspace:*",
+    "@tanstack/react-query": "catalog:",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "zod": "catalog:",
-    "@repo/contracts": "workspace:*",
-    "@hono/zod-validator": "catalog:",
-    "@tanstack/react-query": "catalog:",
-    "uuidv7": "catalog:"
+    "uuidv7": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "1.20.19",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@tailwindcss/postcss": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:",
     "tailwindcss": "catalog:",
-    "@tailwindcss/postcss": "catalog:"
+    "typescript": "catalog:",
+    "wrangler": "4.152.0"
   }
 }

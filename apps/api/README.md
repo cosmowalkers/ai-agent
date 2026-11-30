@@ -12,7 +12,7 @@ Create apps/api/.dev.vars with JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, ACCESS_TOK
 
 ## Web sessions and deployment
 
-Web login/refresh set host-only HttpOnly cookies. Production cookies are Secure and SameSite=Lax. Refresh and logout read the refresh cookie, with no token body. Login/refresh responses expose only session metadata and TTLs. Cookie-authenticated write requests and Web auth POSTs require an exact WEB_ORIGIN match. CORS permits credentials only for configured origins.
+Web login/refresh set host-only HttpOnly cookies. Production cookies are Secure and SameSite=Lax. Refresh and logout read the refresh cookie, with no token body. Login/refresh responses expose only session metadata and TTLs. Cookie-authenticated write requests and Web auth POSTs require an exact match against WEB_ORIGIN or the optional comma-separated WEB_ADDITIONAL_ORIGINS. Production explicitly allows the Web project's stable Pages domain as a fallback; arbitrary preview domains are excluded. CORS permits credentials only for configured origins.
 
 The production static Web includes a Cloudflare Pages advanced-mode Worker in out/_worker.js and routing in out/_routes.json. It forwards /api/* to this API, preserves Set-Cookie and streaming, and prevents reliance on third-party cookies between cosmowalkers.top and workers.dev. Deploy the complete out directory, including those two files; a plain static-only host needs an equivalent same-origin reverse proxy. Pages API_BASE_URL can override the existing production API origin. Deploy Web and API together; existing Web sessions saved in localStorage must log in again, and the new client removes the old storage entry.
 

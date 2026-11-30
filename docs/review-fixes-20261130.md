@@ -29,3 +29,5 @@ Standards review: three correctness findings and one possible duplicated-rule sm
 Spec review: three findings were addressed (two overlap with Standards). Failed assistant output remains stored when a retry cannot reach the model, and a successful retry replaces it once. Regression coverage also verifies that length-limited responses retain failed status and available partial text. No outstanding findings remain from these two reviews.
 
 Deployment requirements: ship Web with its Pages Worker and API together; users log in again after migration. Admin now needs a Next runtime and cannot be deployed as only static Pages assets. Reconcile legacy raw-SQL databases' verified migration history before using the tracked runner. No SQL schema migration was added by this repair.
+
+Deployment follow-up: the API, Web and Admin were subsequently published on 2026-11-30, and the previously pending production migrations were applied. See [the deployment record](deployment-20261130.md) for versions, verification, runtime configuration and the custom-domain DNS issue. The scope and validation statements above describe the original repair commit.

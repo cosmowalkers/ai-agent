@@ -1,0 +1,16 @@
+diff --git a/dist/build/copyTracedFiles.js b/dist/build/copyTracedFiles.js
+index 9090f0ffc9c7346950fbf6e0bcabb10944f7ba8f..66775c802e523d6026ca711477f7f4e9dd96a2d6 100644
+--- a/dist/build/copyTracedFiles.js
++++ b/dist/build/copyTracedFiles.js
+@@ -234,7 +234,10 @@ File ${serverPath} does not exist
+         }
+         if (symlink) {
+             try {
+-                symlinkSync(symlink, to);
++                // Windows cannot infer a directory link before its target is copied.
++                // pnpm links can appear before their package in the trace.
++                const directoryJunction = process.platform === "win32" && statSync(from).isDirectory();
++                symlinkSync(directoryJunction ? path.resolve(path.dirname(to), symlink) : symlink, to, directoryJunction ? "junction" : undefined);
+             }
+             catch (e) {
+                 if (e.code !== "EEXIST") {

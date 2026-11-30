@@ -29,7 +29,7 @@ This inventory follows src/routes/index.ts. OAuth and account session-management
 | GET, DELETE | /rpc/chat/memories | List or clear current Cow memories |
 | PATCH, DELETE | /rpc/chat/memories/:id | Update or delete an owned Cow memory |
 
-Web login and all cookie-authenticated mutations require an Origin matching WEB_ORIGIN. Browser requests include credentials. Production Web uses its Pages /api proxy, so auth cookies remain first-party. Web login/refresh JSON includes session metadata and expiry durations, never credentials. Admin Bearer authentication remains separate.
+Web login and all cookie-authenticated mutations require an Origin matching WEB_ORIGIN or an exact entry in WEB_ADDITIONAL_ORIGINS. Browser requests include credentials. Production Web uses its Pages /api proxy, so auth cookies remain first-party. Web login/refresh JSON includes session metadata and expiry durations, never credentials. Admin Bearer authentication remains separate.
 
 Refresh failures use HTTP 401 with AUTH.REFRESH_EXPIRED, AUTH.REFRESH_REUSED or AUTH.SESSION_REVOKED; missing Web role uses HTTP 403 / AUTH.FORBIDDEN_APP. Refresh token reuse revokes the entire session. Transient model failures use 502; a model connection timeout uses 504 / SYSTEM.UPSTREAM_TIMEOUT.
 

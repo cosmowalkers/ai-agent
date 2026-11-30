@@ -8,3 +8,4 @@ export * from "./order/detail.contract";
 export * from "./auth/auth.contract";
 export * from "./role/role.contract";
 export * from "./chat/inbox-chat.contract";
+export * from "./agent/memory.contract";

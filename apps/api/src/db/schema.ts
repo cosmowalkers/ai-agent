@@ -202,6 +202,153 @@ export const refreshTokens = sqliteTable(
   ],
 );
 
+export const userAgentCompanions = sqliteTable(
+  "user_agent_companions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    handle: text("handle").notNull(),
+    headline: text("headline").notNull(),
+    lastActiveAtMs: integer("last_active_at_ms"),
+    status: text("status").notNull().default("active"),
+    relationship: text("relationship").notNull(),
+    topic: text("topic").notNull(),
+    chemistry: text("chemistry").notNull(),
+    chemistryLabel: text("chemistry_label").notNull(),
+    rhythm: text("rhythm").notNull(),
+    profileNote: text("profile_note").notNull(),
+    imageKey: text("image_key"),
+    lastAssistantMessage: text("last_assistant_message"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_user_agent_companions_user_handle_unique").on(
+      table.userId,
+      table.handle,
+    ),
+    index("idx_user_agent_companions_user_status_updated").on(
+      table.userId,
+      table.status,
+      table.updatedAtMs,
+    ),
+    index("idx_user_agent_companions_user_last_active").on(
+      table.userId,
+      table.lastActiveAtMs,
+    ),
+  ],
+);
+
+export const agentConversations = sqliteTable(
+  "agent_conversations",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    title: text("title"),
+    summary: text("summary"),
+    messageCount: integer("message_count").notNull().default(0),
+    lastMessageAtMs: integer("last_message_at_ms"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_agent_conversations_user_agent_unique").on(
+      table.userId,
+      table.agentId,
+    ),
+    index("idx_agent_conversations_user_updated").on(
+      table.userId,
+      table.updatedAtMs,
+    ),
+    index("idx_agent_conversations_agent_last_message").on(
+      table.agentId,
+      table.lastMessageAtMs,
+    ),
+  ],
+);
+
+export const agentConversationMessages = sqliteTable(
+  "agent_conversation_messages",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => agentConversations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    content: text("content").notNull(),
+    status: text("status").notNull().default("completed"),
+    clientMessageId: text("client_message_id"),
+    metadataJson: text("metadata_json"),
+    createdAtMs: integer("created_at_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_agent_messages_conversation_client_id_unique")
+      .on(table.conversationId, table.clientMessageId)
+      .where(sql`${table.clientMessageId} IS NOT NULL`),
+    index("idx_agent_messages_conversation_created").on(
+      table.conversationId,
+      table.createdAtMs,
+      table.id,
+    ),
+    index("idx_agent_messages_user_agent_created").on(
+      table.userId,
+      table.agentId,
+      table.createdAtMs,
+      table.id,
+    ),
+  ],
+);
+
+export const agentMemories = sqliteTable(
+  "agent_memories",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    content: text("content").notNull(),
+    importance: integer("importance").notNull().default(3),
+    status: text("status").notNull().default("active"),
+    sourceMessageId: text("source_message_id").references(
+      () => agentConversationMessages.id,
+      { onDelete: "set null" },
+    ),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    index("idx_agent_memories_user_agent_status_importance").on(
+      table.userId,
+      table.agentId,
+      table.status,
+      table.importance,
+      table.updatedAtMs,
+    ),
+    index("idx_agent_memories_agent_source_message").on(
+      table.agentId,
+      table.sourceMessageId,
+    ),
+  ],
+);
+
 export const subscriptionPlans = sqliteTable(
   "subscription_plans",
   {

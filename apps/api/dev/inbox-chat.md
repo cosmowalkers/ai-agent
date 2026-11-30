@@ -15,8 +15,9 @@ to a UTF-8 plain text stream.
 3. In a second terminal, run `pnpm --filter web dev`. Wrangler listens on
    `http://127.0.0.1:8787` by default, and the Web environment points there.
 4. Open `http://localhost:3000/login` and sign in using the local Web-enabled
-   account `staff@example.com` with the development password `Admin123456!`.
-   The admin seed account has an admin role and cannot log into Web.
+   account `mengpangyu@foxmail.com` with the local shared password configured in
+   `dev/seed-admin.sql`. The admin account is
+   `cosmo@foxmail.com`; it has an admin role and cannot log into Web.
 5. Select a sample conversation, submit a question, and check that the reply
    appears progressively. The stop button aborts the request and the model stream.
 

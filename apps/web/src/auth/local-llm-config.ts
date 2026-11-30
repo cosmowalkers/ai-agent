@@ -1,5 +1,7 @@
 "use client";
 
+import type { ChatLlmConfig } from "@repo/contracts";
+
 const storageKey = "web:local-llm-config";
 const localLlmConfigChangedEventName = "web-local-llm-config-changed";
 
@@ -9,6 +11,8 @@ export type LocalLlmConfig = {
   baseURL: string;
   apiKey: string;
   model: string;
+  wireApi?: ChatLlmConfig["wireApi"];
+  reasoningEffort?: ChatLlmConfig["reasoningEffort"];
 };
 
 export type EnabledLocalLlmConfig = Omit<LocalLlmConfig, "enabled">;
@@ -40,6 +44,8 @@ function normalizeConfig(input: LocalLlmConfig): LocalLlmConfig {
     baseURL: input.baseURL.trim().replace(/\/+$/, ""),
     model: input.model.trim(),
     apiKey: input.apiKey.trim(),
+    wireApi: input.wireApi ?? "chat_completions",
+    reasoningEffort: input.reasoningEffort,
   };
 }
 
@@ -59,7 +65,9 @@ function isLocalLlmConfig(value: unknown): value is LocalLlmConfig {
     typeof config.apiKey === "string" &&
     config.apiKey.trim().length > 0 &&
     typeof config.model === "string" &&
-    config.model.trim().length > 0
+    config.model.trim().length > 0 &&
+    (config.wireApi === undefined || ["chat_completions", "responses"].includes(config.wireApi)) &&
+    (config.reasoningEffort === undefined || ["none", "minimal", "low", "medium", "high", "xhigh"].includes(config.reasoningEffort))
   );
 }
 
@@ -114,6 +122,8 @@ export function readEnabledLocalLlmConfig(): EnabledLocalLlmConfig | null {
     baseURL: config.baseURL,
     model: config.model,
     apiKey: config.apiKey,
+    wireApi: config.wireApi,
+    reasoningEffort: config.reasoningEffort,
   };
 }
 

@@ -220,6 +220,8 @@ export const userAgentCompanions = sqliteTable(
     chemistryLabel: text("chemistry_label").notNull(),
     rhythm: text("rhythm").notNull(),
     profileNote: text("profile_note").notNull(),
+    defaultPrompt: text("default_prompt"),
+    guardrailsPrompt: text("guardrails_prompt"),
     imageKey: text("image_key"),
     lastAssistantMessage: text("last_assistant_message"),
     memoryEnabled: integer("memory_enabled", { mode: "boolean" }).notNull().default(true),

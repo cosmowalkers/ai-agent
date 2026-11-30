@@ -20,6 +20,12 @@ import {
 } from "@/modules/agent/prompt";
 import { buildConversationSummary } from "@/modules/agent/summary";
 import { createModelGateway } from "@/modules/agent/provider-gateway";
+import {
+  analyzeConversationSafety,
+  buildBoundaryResponse,
+  toSafetyMetadata,
+  type ConversationSafety,
+} from "@/modules/agent/conversation-safety";
 
 export async function runChatTurn(params: {
   db: ApiDb;
@@ -80,6 +86,9 @@ export async function runChatTurn(params: {
   let previousAssistantId: string | undefined;
   let recentMessages: Array<{ role: "user" | "assistant"; content: string }> =
     [];
+  let summaryMessages: typeof recentMessages = [];
+  let safety: ConversationSafety;
+  let responsesProtocol = false;
   let upstream: Response;
   try {
     const previousAssistant = await db
@@ -120,6 +129,55 @@ export async function runChatTurn(params: {
       customConfig: payload.llmConfig,
       env,
     });
+    const existingUser = await db
+      .select()
+      .from(agentConversationMessages)
+      .where(and(
+        eq(agentConversationMessages.conversationId, conversation.id),
+        eq(agentConversationMessages.clientMessageId, lastMessage.id),
+      ))
+      .get();
+    if (existingUser && (existingUser.content !== userText || existingUser.role !== "user")) {
+      throw new HTTPException(409, { message: "同一消息标识不能用于不同内容" });
+    }
+    const [history, memories] = await Promise.all([
+      listAgentConversationMessages({
+        db, userId, agentId: agent.id, conversationId: conversation.id,
+        completedOnly: true, limit: 18,
+      }),
+      agent.memoryEnabled
+        ? listActiveAgentMemories({ db, userId, agentId: agent.id, limit: 8 })
+        : [],
+    ]);
+    const priorMessages = history.filter(
+      (message) => message.clientMessageId !== lastMessage.id,
+    );
+    recentMessages = priorMessages.map((message) => ({
+      role: message.role as "user" | "assistant", content: message.content,
+    }));
+    // A subsequent safe turn must not copy an earlier blocked turn into memory.
+    summaryMessages = priorMessages.filter((message) => {
+      if (!message.metadataJson) return true; // Preserve pre-analysis history.
+      try {
+        const metadata = JSON.parse(message.metadataJson);
+        return metadata.analysisVersion === "conversation-safety-v1" &&
+          metadata.safety?.allowMemoryExtraction === true;
+      } catch {
+        return false;
+      }
+    }).map((message) => ({
+      role: message.role as "user" | "assistant", content: message.content,
+    }));
+    safety = await analyzeConversationSafety({
+      providerConfig: modelGateway.providerConfig,
+      agentName: agent.name,
+      agentGuardrails: agent.guardrailsPrompt,
+      activeMemories: memories,
+      recentMessages,
+      userText,
+      signal: abort.signal,
+    });
+    abort.signal.throwIfAborted();
     const persistedUser = await insertAgentConversationMessage({
       db,
       id: crypto.randomUUID(),
@@ -130,6 +188,7 @@ export async function runChatTurn(params: {
       content: userText,
       status: "completed",
       clientMessageId: lastMessage.id,
+      metadataJson: toSafetyMetadata(safety),
       nowMs: Date.now(),
     });
     if (
@@ -139,6 +198,14 @@ export async function runChatTurn(params: {
       throw new HTTPException(409, { message: "同一消息标识不能用于不同内容" });
     }
     sourceMessageId = persistedUser.row.id;
+    if (!persistedUser.inserted) {
+      await db.update(agentConversationMessages)
+        .set({ metadataJson: toSafetyMetadata(safety) })
+        .where(and(
+          eq(agentConversationMessages.id, sourceMessageId),
+          eq(agentConversationMessages.userId, userId),
+        )).run();
+    }
     // The count is derived from stored messages, including interrupted/retried turns.
     await db
       .update(agentConversations)
@@ -152,29 +219,18 @@ export async function runChatTurn(params: {
       })
       .where(eq(agentConversations.id, conversation.id))
       .run();
-    const [history, memories] = await Promise.all([
-      listAgentConversationMessages({
-        db,
-        userId,
-        agentId: agent.id,
-        conversationId: conversation.id,
-        completedOnly: true,
-        limit: 18,
-      }),
-      agent.memoryEnabled
-        ? listActiveAgentMemories({ db, userId, agentId: agent.id, limit: 8 })
-        : [],
-    ]);
-    recentMessages = history
-      .filter((message) => message.id !== sourceMessageId)
-      .map((message) => ({
-        role: message.role as "user" | "assistant",
-        content: message.content,
-      }));
-    upstream = await modelGateway.streamChat({
+    const boundaryResponse = buildBoundaryResponse(safety);
+    responsesProtocol = !boundaryResponse && modelGateway.providerConfig.wireApi === "responses";
+    // Use the same stream/persistence lifecycle for fixed and generated replies.
+    upstream = boundaryResponse
+      ? new Response(`data: ${JSON.stringify({
+          choices: [{ delta: { content: boundaryResponse }, finish_reason: "stop" }],
+        })}\n\n`)
+      : await modelGateway.streamChat({
       messages: buildAgentChatPrompt({
         agent,
         memories,
+        safety,
         summary: conversation.summary,
         history: recentMessages,
         latestUserText: userText,
@@ -202,6 +258,7 @@ export async function runChatTurn(params: {
           content,
           status: completed ? "completed" : "failed",
           createdAtMs: Date.now(),
+          metadataJson: toSafetyMetadata(safety),
         })
         .where(
           and(
@@ -222,17 +279,18 @@ export async function runChatTurn(params: {
         content,
         status: completed ? "completed" : "failed",
         clientMessageId: assistantClientId,
+        metadataJson: toSafetyMetadata(safety),
         nowMs: Date.now(),
       });
     }
     await db
       .update(agentConversations)
       .set({
-        ...(completed
+        ...(completed && safety.allowMemoryExtraction
           ? {
               summary: buildConversationSummary({
                 previousSummary: conversation.summary,
-                recentMessages,
+                recentMessages: summaryMessages,
                 userText,
                 assistantText: content,
               }),
@@ -244,7 +302,7 @@ export async function runChatTurn(params: {
       })
       .where(eq(agentConversations.id, conversation.id))
       .run();
-    if (completed) {
+    if (completed && safety.allowMemoryExtraction) {
       // A memory write is supplementary; a failure must not change a successfully
       // stored assistant reply into a failed turn.
       try {
@@ -289,7 +347,7 @@ export async function runChatTurn(params: {
           const data = line.slice(5).trim();
           if (!data) return;
           if (data === "[DONE]") {
-            finished = true;
+            if (!responsesProtocol) finished = true;
             return;
           }
           const chunk = JSON.parse(data) as {
@@ -298,21 +356,38 @@ export async function runChatTurn(params: {
               finish_reason?: string | null;
             }>;
             error?: unknown;
+            type?: string;
+            delta?: string;
+            response?: { status?: string };
           };
           if (chunk.error) throw new Error("模型返回错误，请重试");
+          if (responsesProtocol && (
+            chunk.type === "response.failed" ||
+            chunk.type === "response.incomplete" ||
+            chunk.type === "error"
+          )) throw new Error("回复未完整生成，请重试");
           const choice = chunk.choices?.[0];
-          if (typeof choice?.delta?.content === "string") {
-            if (assistantText.length + choice.delta.content.length > 64_000) {
+          const delta = responsesProtocol
+            ? (chunk.type === "response.output_text.delta" || chunk.type === "response.refusal.delta"
+              ? chunk.delta : undefined)
+            : choice?.delta?.content;
+          if (typeof delta === "string") {
+            if (assistantText.length + delta.length > 64_000) {
               throw new Error("模型回复过长，请缩短问题后重试");
             }
-            assistantText += choice.delta.content;
+            assistantText += delta;
             if (!canceled)
-              controller.enqueue(encoder.encode(choice.delta.content));
+              controller.enqueue(encoder.encode(delta));
           }
-          if (choice?.finish_reason && choice.finish_reason !== "stop") {
+          if (!responsesProtocol && choice?.finish_reason && choice.finish_reason !== "stop") {
             throw new Error("回复未完整生成，请重试");
           }
-          if (choice?.finish_reason === "stop") finished = true;
+          if (!responsesProtocol && choice?.finish_reason === "stop") finished = true;
+          if (responsesProtocol && chunk.type === "response.completed") {
+            if (chunk.response?.status !== "completed")
+              throw new Error("回复未完整生成，请重试");
+            finished = true;
+          }
         };
         let streamError: unknown;
         try {

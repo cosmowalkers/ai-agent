@@ -174,6 +174,7 @@ export async function insertAgentConversationMessage(params: {
   content: string;
   status: "completed" | "failed";
   clientMessageId?: string;
+  metadataJson?: string;
   nowMs: number;
 }) {
   const clientMessageId = params.clientMessageId?.trim() || undefined;
@@ -207,7 +208,7 @@ export async function insertAgentConversationMessage(params: {
       content: params.content,
       status: params.status,
       clientMessageId,
-      metadataJson: null,
+      metadataJson: params.metadataJson ?? null,
       createdAtMs: params.nowMs,
     })
     .onConflictDoNothing();

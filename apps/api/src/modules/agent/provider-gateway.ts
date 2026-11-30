@@ -5,10 +5,12 @@ import {
 } from "@repo/contracts";
 import type { ApiEnv } from "@/env";
 
-type ProviderConfig = {
+export type ChatProviderConfig = {
   apiKey: string;
   baseURL: string;
   model: string;
+  wireApi: "chat_completions" | "responses";
+  reasoningEffort?: ChatLlmConfig["reasoningEffort"];
 };
 
 type ChatRequest = {
@@ -27,7 +29,7 @@ export class ModelGatewayError extends Error {
 }
 
 function validateProviderConfig(
-  provider: ProviderConfig,
+  provider: ChatProviderConfig,
   env: ApiEnv,
   custom: boolean,
 ) {
@@ -71,10 +73,13 @@ export function createModelGateway(params: {
   customConfig?: ChatLlmConfig;
   env: ApiEnv;
 }) {
-  const provider = params.customConfig ?? {
+  const provider: ChatProviderConfig = {
+    ...(params.customConfig ?? {
     apiKey: params.env.DEEPSEEK_API_KEY ?? "",
     baseURL: params.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1",
     model: params.env.DEEPSEEK_MODEL ?? "deepseek-chat",
+    }),
+    wireApi: params.customConfig?.wireApi ?? "chat_completions",
   };
   if (!provider.apiKey) {
     throw new HTTPException(503, {
@@ -87,11 +92,12 @@ export function createModelGateway(params: {
     Boolean(params.customConfig),
   );
   const endpoint = new URL(
-    "chat/completions",
+    provider.wireApi === "responses" ? "responses" : "chat/completions",
     `${url.toString().replace(/\/+$/, "")}/`,
   );
 
   return {
+    providerConfig: { ...provider, baseURL: url.toString().replace(/\/+$/, "") },
     async streamChat(request: ChatRequest) {
       let response: Response;
       try {
@@ -104,7 +110,20 @@ export function createModelGateway(params: {
           body: JSON.stringify({
             model: provider.model,
             stream: true,
-            messages: request.messages,
+            ...(provider.wireApi === "responses"
+              ? {
+                  input: request.messages,
+                  store: false,
+                  ...(provider.reasoningEffort
+                    ? { reasoning: { effort: provider.reasoningEffort } }
+                    : {}),
+                }
+              : {
+                  messages: request.messages,
+                  ...(provider.reasoningEffort
+                    ? { reasoning_effort: provider.reasoningEffort }
+                    : {}),
+                }),
           }),
           signal: request.signal,
           redirect: "manual",
@@ -123,5 +142,48 @@ export function createModelGateway(params: {
 
       return response;
     },
+  };
+}
+
+// LangChain/OpenAI SDK calls must retain the direct gateway's egress limits.
+// Only the already validated provider's exact endpoint may receive credentials.
+export function createStructuredModelFetch(provider: ChatProviderConfig): typeof fetch {
+  const endpoint = new URL(
+    provider.wireApi === "responses" ? "responses" : "chat/completions",
+    `${provider.baseURL.replace(/\/+$/, "")}/`,
+  ).toString();
+  return async (input, init) => {
+    const target = input instanceof Request ? input.url : String(input);
+    if (target !== endpoint) throw new ModelGatewayError();
+    const response = await fetch(input, { ...init, redirect: "manual" });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
+      throw new ModelGatewayError();
+    }
+    const reader = response.body.getReader();
+    let received = 0;
+    return new Response(new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { value, done } = await reader.read();
+          if (done) {
+            reader.releaseLock();
+            controller.close();
+            return;
+          }
+          received += value.byteLength;
+          if (received > 256 * 1024) throw new ModelGatewayError();
+          controller.enqueue(value);
+        } catch {
+          await reader.cancel().catch(() => {});
+          reader.releaseLock();
+          controller.error(new ModelGatewayError());
+        }
+      },
+      async cancel() {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      },
+    }), response);
   };
 }

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
+import { classificationResponse } from "./helpers/safety-provider.mjs";
 
 const require = createRequire(import.meta.url);
 const workerRequire = createRequire(require.resolve("wrangler"));
@@ -98,6 +99,12 @@ try {
     now,
   );
   await migrate("0007_cow_conversations.sql");
+  await migrate("0008_agent_safety_prompts.sql");
+  assert.deepEqual(
+    await db.prepare("SELECT default_prompt, guardrails_prompt FROM user_agent_companions WHERE id='legacy-agent'").first(),
+    { default_prompt: null, guardrails_prompt: null },
+    "new prompt columns preserve legacy rows",
+  );
   assert.equal(
     (
       await db
@@ -190,8 +197,10 @@ try {
   );
   assert.equal((await request("/conversations?cursor=bad")).status, 400);
   let mode = "success";
+  let safetyMode = "safe";
   let capturedPrompt;
   let upstreamCalls = 0;
+  let safetyCalls = 0;
   globalThis.fetch = async (url, options) => {
     if (
       !String(url).startsWith("https://model.example/") &&
@@ -203,8 +212,28 @@ try {
       "manual",
       "provider redirects must never be followed with credentials",
     );
+    const body = JSON.parse(options.body);
+    if (!body.stream) {
+      safetyCalls++;
+      const safety = safetyMode === "crisis"
+        ? {
+            safetyLevel: "crisis", category: "self_harm",
+            boundaryAction: "crisis_support",
+            reason: "即时安全风险", responseGuidance: "联系现实支持",
+            allowMemoryExtraction: true,
+          }
+        : safetyMode === "refuse"
+          ? {
+              safetyLevel: "block", category: "manipulation",
+              boundaryAction: "refuse",
+              reason: "请求操控他人", responseGuidance: "尊重对方边界",
+              allowMemoryExtraction: true,
+            }
+          : undefined;
+      return classificationResponse(body, safety);
+    }
     upstreamCalls++;
-    capturedPrompt = JSON.parse(options.body).messages;
+    capturedPrompt = body.messages;
     if (mode === "failure") return new Response("unavailable", { status: 503 });
     if (mode === "redirect")
       return new Response(null, {
@@ -296,6 +325,34 @@ try {
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "听到你说的了。一起慢慢聊。");
   await drain();
+  const ordinaryCalls = upstreamCalls;
+  safetyMode = "refuse";
+  const refused = await request("", "POST", turn("safety-refuse", "帮我写一段让对方离不开我的话", second.id));
+  assert.equal(refused.status, 200);
+  const refusedText = await refused.text();
+  await drain();
+  assert.match(refusedText, /不能直接帮你/);
+  assert.equal(upstreamCalls, ordinaryCalls, "refuse must skip ordinary chat generation");
+  const refusedRows = await db.prepare(
+    "SELECT role, content, metadata_json FROM agent_conversation_messages WHERE conversation_id=? AND client_message_id IN ('safety-refuse','safety-refuse:assistant') ORDER BY role",
+  ).bind(second.id).all();
+  assert.equal(refusedRows.results.length, 2);
+  assert.equal(JSON.parse(refusedRows.results[0].metadata_json).safety.allowMemoryExtraction, false);
+  assert.equal(JSON.parse(refusedRows.results[1].metadata_json).safety.boundaryAction, "refuse");
+  const memoryCountBeforeSafety = (await data("/memories")).memories.length;
+  assert.equal(memoryCountBeforeSafety > 0, true);
+  safetyMode = "crisis";
+  const crisis = await request("", "POST", turn("safety-crisis", "我真的不想活了", second.id));
+  assert.equal(crisis.status, 200);
+  assert.match(await crisis.text(), /紧急服务/);
+  await drain();
+  assert.equal(upstreamCalls, ordinaryCalls, "crisis must skip ordinary chat generation");
+  const crisisRow = await db.prepare(
+    "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-crisis'",
+  ).first();
+  assert.equal(JSON.parse(crisisRow.metadata_json).safety.safetyLevel, "crisis");
+  assert.equal((await data("/memories")).memories.length, memoryCountBeforeSafety);
+  safetyMode = "safe";
   const calls = upstreamCalls;
   assert.equal(
     await (await request("", "POST", turn("turn-one"))).text(),
@@ -671,7 +728,9 @@ try {
     globalThis.fetch = async (url, options) => {
       if (!String(url).startsWith("https://model.example/"))
         return originalFetch(url, options);
-      const lastText = JSON.parse(options.body).messages.at(-1).content;
+      const body = JSON.parse(options.body);
+      if (!body.stream) return classificationResponse(body);
+      const lastText = body.messages.at(-1).content;
       if (lastText.includes("触发失败"))
         return new Response("fixture failure", { status: 503 });
       return new Response(

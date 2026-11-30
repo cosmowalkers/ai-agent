@@ -15,13 +15,15 @@
     "db:migrate:cow:local": "node scripts/migrate-local.mjs",
     "db:setup:local": "pnpm run db:migrate:local && pnpm run db:seed:local",
     "check-types": "tsc --noEmit",
-    "test:chat": "node tests/chat.integration.mjs && node tests/chat.streaming.mjs",
+    "test:chat": "node tests/chat.safety.mjs && node tests/chat.integration.mjs && node tests/chat.streaming.mjs",
     "test:auth": "node tests/auth.integration.mjs && node tests/admin-proxy.mjs && node tests/admin-pages-proxy.mjs && node tests/web-session.mjs",
     "test:migrations": "node tests/migrations.mjs",
     "test": "pnpm test:auth && pnpm test:chat && pnpm test:migrations"
   },
   "dependencies": {
     "@hono/zod-validator": "catalog:",
+    "@langchain/core": "1.5.1",
+    "@langchain/openai": "1.8.5",
     "@repo/contracts": "workspace:*",
     "bcryptjs": "catalog:",
     "drizzle-orm": "catalog:",

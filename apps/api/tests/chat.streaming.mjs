@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { classificationResponse } from "./helpers/safety-provider.mjs";
 
 const require = createRequire(import.meta.url);
 const workerRequire = createRequire(require.resolve("wrangler"));
@@ -14,8 +15,18 @@ const root = resolve(import.meta.dirname, "..");
 const secret = "cow-stream-test-only-access-secret";
 const tail = Promise.withResolvers();
 let upstreamRequests = 0;
+let safetyRequests = 0;
 const model = createServer(async (request, response) => {
-  for await (const chunk of request) { /* Consume the model request. */ }
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  if (!body.stream) {
+    safetyRequests++;
+    const classification = classificationResponse(body);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(await classification.text());
+    return;
+  }
   upstreamRequests++;
   response.writeHead(200, { "content-type": "text/event-stream" });
   const write = (content) => response.write(`data: ${JSON.stringify({
@@ -58,7 +69,7 @@ try {
     "0001_admin_auth.sql", "0002_default_avatar_versions.sql",
     "0003_manageable_roles.sql", "0004_subscriptions.sql",
     "0005_agent_companions.sql", "0006_agent_chat_memory.sql",
-    "0007_cow_conversations.sql",
+    "0007_cow_conversations.sql", "0008_agent_safety_prompts.sql",
   ]) {
     const migration = await readFile(join(root, "migrations", name), "utf8");
     for (const statement of migration.split(";").filter((part) => part.trim())) {
@@ -123,6 +134,9 @@ try {
   assert.equal(replay.status, 200);
   assert.equal(await replay.text(), "先说一点。再慢慢聊。");
   assert.equal(upstreamRequests, 1, "completed retries must replay stored text");
+  assert.equal(safetyRequests, 1, "Worker executes LangChain once and replays without reclassification");
+  const metadata = await db.prepare("SELECT metadata_json FROM agent_conversation_messages WHERE role='user'").first();
+  assert.equal(JSON.parse(metadata.metadata_json).safety.safetyLevel, "safe", "Worker must parse structured output, not silently fall back");
   console.log("PASS: HTTP client receives partial text before generation finishes, with browser compression negotiation; completed retries still replay.");
 } finally {
   tail.resolve();

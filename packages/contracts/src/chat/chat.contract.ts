@@ -23,6 +23,8 @@ export const ChatLlmConfigSchema = z.object({
   baseURL: z.url().max(300),
   apiKey: z.string().trim().min(1).max(400),
   model: z.string().trim().min(1).max(120),
+  wireApi: z.enum(["chat_completions", "responses"]).optional(),
+  reasoningEffort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh"]).optional(),
 });
 
 export const ChatRequestSchema = z.object({

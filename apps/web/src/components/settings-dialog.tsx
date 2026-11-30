@@ -11,7 +11,7 @@ import { deleteMemory, getMemories, getWorkspace, updateMemoryEnabled } from "@/
 
 const defaultConfig: LocalLlmConfig = {
   enabled: false, providerName: "自定义服务", baseURL: "https://api.deepseek.com/v1",
-  model: "deepseek-chat", apiKey: "",
+  model: "deepseek-chat", apiKey: "", wireApi: "chat_completions",
 };
 type Notice = { error?: boolean; text: string };
 
@@ -49,7 +49,7 @@ function SettingsPanel() {
     return () => { mounted = false; };
   }, [reload]);
 
-  function updateConfig(key: keyof LocalLlmConfig, value: string | boolean) {
+  function updateConfig<K extends keyof LocalLlmConfig>(key: K, value: LocalLlmConfig[K]) {
     setConfig((current) => ({ ...current, [key]: value })); setModelNotice(null);
   }
 
@@ -125,6 +125,12 @@ function SettingsPanel() {
           <div className="model-fields">
             <label className="field">服务名称<input value={config.providerName ?? ""} onChange={(event) => updateConfig("providerName", event.target.value)} maxLength={80} placeholder="自定义服务" /></label>
             <label className="field">模型名称<input value={config.model} onChange={(event) => updateConfig("model", event.target.value)} maxLength={120} placeholder="deepseek-chat" required spellCheck={false} /></label>
+            <label className="field">接口协议<select value={config.wireApi ?? "chat_completions"} onChange={(event) => updateConfig("wireApi", event.target.value as LocalLlmConfig["wireApi"])}>
+              <option value="chat_completions">Chat Completions</option><option value="responses">Responses</option>
+            </select></label>
+            <label className="field">推理强度<select value={config.reasoningEffort ?? ""} onChange={(event) => updateConfig("reasoningEffort", (event.target.value || undefined) as LocalLlmConfig["reasoningEffort"])}>
+              <option value="">模型默认</option><option value="none">None</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Xhigh</option>
+            </select><span className="field-hint">仅在模型支持时选择，安全判断和聊天共用此配置。</span></label>
             <label className="field full-field">服务地址<input value={config.baseURL} onChange={(event) => updateConfig("baseURL", event.target.value)} maxLength={300} placeholder="https://api.deepseek.com/v1" type="url" required spellCheck={false} /><span className="field-hint">填写 HTTPS API 根地址，无需附加 /chat/completions。默认支持 DeepSeek、OpenAI、OpenRouter、Moonshot 和阿里云百炼；其他服务需管理员允许。</span></label>
             <label className="field full-field">API Key<input value={config.apiKey} onChange={(event) => updateConfig("apiKey", event.target.value)} maxLength={400} placeholder="输入你的 API Key" type="password" required autoComplete="off" spellCheck={false} /><span className="field-hint">配置保存在当前浏览器，聊天时经 Cow 服务转发至你指定的模型服务，不同步保存到账户。</span></label>
           </div>

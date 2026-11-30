@@ -9,11 +9,16 @@ import {
   findUserAgentCompanionOwner,
   getOrCreateDefaultAgentConversation,
   insertAgentConversationMessage,
+  insertAgentMemory,
   listActiveAgentMemories,
   listAgentConversationMessages,
+  saveLatestAgentAssistantMessage,
   updateAgentConversationAfterMessage,
 } from "@/modules/agent/repository";
+import { extractCandidateMemories } from "@/modules/agent/memory";
 import { buildAgentChatPrompt } from "@/modules/agent/prompt";
+import { normalizeStoredMessage } from "@/modules/agent/prompt";
+import { buildConversationSummary } from "@/modules/agent/summary";
 import type { ApiBindings } from "@/types";
 import { createMeta } from "@/utils";
 import { buildFailure } from "@repo/contracts";
@@ -27,6 +32,18 @@ inboxChatRoute.use("*", requireAuth({ application: "web" }));
 
 const recentMessageLimit = 18;
 const memoryInjectionLimit = 8;
+
+type AgentTurnContext = {
+  db: ReturnType<typeof getDb>;
+  userId: string;
+  agentId: string;
+  conversationId: string;
+  sourceUserMessageId: string | null;
+  latestUserText: string;
+  previousSummary: string | null;
+  messageCountAfterUser: number;
+  recentMessages: Array<{ role: "user" | "assistant"; content: string }>;
+};
 
 function extractText(message: {
   parts: Array<{ type: string; text?: unknown }>;
@@ -82,6 +99,103 @@ function resolveChatProviderConfig(params: {
     baseURL: params.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1",
     model: params.env.DEEPSEEK_MODEL ?? "deepseek-chat",
   };
+}
+
+async function saveAssistantTurn(params: {
+  turn: AgentTurnContext | null;
+  assistantText: string;
+}) {
+  const message = normalizeStoredMessage(params.assistantText);
+  if (!params.turn || !message) return;
+
+  const nowMs = Date.now();
+  const assistantMessageId = crypto.randomUUID();
+  const persistedAssistantMessage = await insertAgentConversationMessage({
+    db: params.turn.db,
+    id: assistantMessageId,
+    conversationId: params.turn.conversationId,
+    userId: params.turn.userId,
+    agentId: params.turn.agentId,
+    role: "assistant",
+    content: message,
+    status: "completed",
+    clientMessageId: params.turn.sourceUserMessageId
+      ? `${params.turn.sourceUserMessageId}:assistant`
+      : undefined,
+    nowMs,
+  });
+
+  if (!persistedAssistantMessage.inserted) return;
+
+  const nextSummary = buildConversationSummary({
+    previousSummary: params.turn.previousSummary,
+    recentMessages: params.turn.recentMessages,
+    userText: params.turn.latestUserText,
+    assistantText: message,
+  });
+
+  try {
+    await updateAgentConversationAfterMessage({
+      db: params.turn.db,
+      userId: params.turn.userId,
+      agentId: params.turn.agentId,
+      conversationId: params.turn.conversationId,
+      summary: nextSummary,
+      messageCount: params.turn.messageCountAfterUser + 1,
+      lastMessageAtMs: nowMs,
+      nowMs,
+    });
+  } catch (error) {
+    console.error("Failed to update agent conversation summary", error);
+  }
+
+  try {
+    await saveLatestAgentAssistantMessage({
+      db: params.turn.db,
+      userId: params.turn.userId,
+      agentId: params.turn.agentId,
+      text: message,
+      nowMs,
+    });
+  } catch (error) {
+    console.error("Failed to update latest agent assistant message", error);
+  }
+
+  try {
+    const existingMemories = await listActiveAgentMemories({
+      db: params.turn.db,
+      userId: params.turn.userId,
+      agentId: params.turn.agentId,
+      limit: 50,
+    });
+    const existingMemoryContents = new Set(
+      existingMemories.map((memory) => memory.content),
+    );
+    const candidateMemories = extractCandidateMemories({
+      userText: params.turn.latestUserText,
+      assistantText: message,
+    });
+
+    for (const memory of candidateMemories.slice(0, 2)) {
+      if (existingMemoryContents.has(memory.content)) continue;
+
+      await insertAgentMemory({
+        db: params.turn.db,
+        id: crypto.randomUUID(),
+        userId: params.turn.userId,
+        agentId: params.turn.agentId,
+        type: memory.type,
+        content: memory.content,
+        importance: memory.importance,
+        sourceMessageId:
+          params.turn.sourceUserMessageId ?? persistedAssistantMessage.row.id,
+        nowMs: Date.now(),
+      });
+      existingMemoryContents.add(memory.content);
+    }
+  } catch (error) {
+    console.error("Failed to extract agent memories", error);
+  }
 }
 
 inboxChatRoute.post(
@@ -148,6 +262,7 @@ inboxChatRoute.post(
     }
 
     let messages: OpenAIChatMessage[];
+    let agentTurn: AgentTurnContext | null = null;
     if (agentId && conversationId) {
       const db = getDb(c.env.DB);
       const userId = c.get("auth").userId;
@@ -189,6 +304,9 @@ inboxChatRoute.post(
         nowMs: Date.now(),
       });
 
+      const messageCountAfterUser =
+        conversation.messageCount + (persistedUserMessage.inserted ? 1 : 0);
+
       if (persistedUserMessage.inserted) {
         await updateAgentConversationAfterMessage({
           db,
@@ -228,6 +346,22 @@ inboxChatRoute.post(
         })),
         latestUserText,
       });
+      agentTurn = {
+        db,
+        userId,
+        agentId,
+        conversationId,
+        sourceUserMessageId: persistedUserMessage.row.id,
+        latestUserText,
+        previousSummary: conversation.summary,
+        messageCountAfterUser,
+        recentMessages: storedRecentMessages
+          .filter((message) => message.id !== persistedUserMessage.row.id)
+          .map((message) => ({
+            role: message.role === "assistant" ? "assistant" : "user",
+            content: message.content,
+          })),
+      };
     } else {
       messages = [
         {
@@ -310,6 +444,7 @@ inboxChatRoute.post(
         const decoder = new TextDecoder();
         let buffer = "";
         let closed = false;
+        let assistantMessageText = "";
 
         try {
           while (!closed) {
@@ -328,7 +463,6 @@ inboxChatRoute.post(
               if (!data) continue;
               if (data === "[DONE]") {
                 closed = true;
-                controller.close();
                 break;
               }
 
@@ -340,12 +474,22 @@ inboxChatRoute.post(
               }
               const content = parsed.choices?.[0]?.delta?.content;
               if (typeof content === "string" && content) {
+                assistantMessageText += content;
                 controller.enqueue(encoder.encode(content));
               }
             }
           }
 
-          if (!closed) controller.close();
+          try {
+            await saveAssistantTurn({
+              turn: agentTurn,
+              assistantText: assistantMessageText,
+            });
+          } catch (error) {
+            console.error("Failed to persist completed assistant turn", error);
+          }
+
+          controller.close();
         } catch (error) {
           controller.error(error);
         } finally {

@@ -15,8 +15,8 @@ export const AdminLogoutRequestSchema = z.object({
 });
 
 export const WebPasswordLoginRequestSchema = passwordLoginRequestSchema;
-export const WebTokenRefreshRequestSchema = AdminTokenRefreshRequestSchema;
-export const WebLogoutRequestSchema = AdminLogoutRequestSchema;
+export const WebTokenRefreshRequestSchema = z.object({});
+export const WebLogoutRequestSchema = z.object({});
 
 export const authenticatedUserSchema = z.object({
   id: z.string(),
@@ -66,14 +66,13 @@ const webSessionSchema = z.object({
 });
 
 export const webPasswordLoginResponseSchema = z.object({
-  accessToken: z.string(),
-  refreshToken: z.string(),
   tokenType: z.literal("Bearer"),
   expiresInSec: z.number().int(),
   refreshExpiresInSec: z.number().int(),
   session: webSessionSchema,
 });
 
+export const webClientAuthResponseSchema = webPasswordLoginResponseSchema;
 export const webTokenRefreshResponseSchema = webPasswordLoginResponseSchema;
 
 export type PasswordLoginRequest = z.infer<typeof passwordLoginRequestSchema>;
@@ -103,4 +102,7 @@ export type WebPasswordLoginResponse = z.infer<
 >;
 export type WebTokenRefreshResponse = z.infer<
   typeof webTokenRefreshResponseSchema
+>;
+export type WebClientAuthResponse = z.infer<
+  typeof webClientAuthResponseSchema
 >;

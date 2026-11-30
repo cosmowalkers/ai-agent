@@ -25,6 +25,8 @@ export const UpdateAgentMemoryRequestSchema = z.object({
   content: z.string().trim().min(1).max(2000).optional(),
   importance: z.number().int().min(1).max(5).optional(),
   status: z.enum(["active", "disabled"]).optional(),
+}).refine((value) => Object.values(value).some((field) => field !== undefined), {
+  message: "至少提供一个待更新字段",
 });
 
 export type AgentMemory = z.infer<typeof AgentMemorySchema>;

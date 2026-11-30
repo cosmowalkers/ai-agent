@@ -1,22 +1,24 @@
 import {
   BizCode,
-  WebLogoutRequestSchema,
   WebPasswordLoginRequestSchema,
-  WebTokenRefreshRequestSchema,
   buildFailure,
   buildSuccess,
+  webClientAuthResponseSchema,
 } from "@repo/contracts";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { createMeta } from "@/utils";
 import type { ApiBindings } from "@/types";
 import { handleWebLogout } from "@/modules/auth/web-logout";
 import { handleWebPasswordLogin } from "@/modules/auth/web-password-login";
 import { handleWebTokenRefresh } from "@/modules/auth/web-token-refresh";
+import { clearWebAuthCookies, setWebAuthCookies } from "@/modules/auth/web-cookies";
+import { AuthError } from "@/modules/auth/errors";
 
 const invalidPayload = (
   result: { error: { issues: readonly unknown[] } },
-  c: { json: (body: unknown, status: 400) => Response },
+  c: Context,
 ) =>
   c.json(
     buildFailure(
@@ -42,35 +44,34 @@ webRoute.post(
       c,
       payload: c.req.valid("json"),
     });
-    return c.json(buildSuccess(data, createMeta()));
+    setWebAuthCookies(c, data);
+    return c.json(buildSuccess(webClientAuthResponseSchema.parse(data), createMeta()));
   },
 );
 
 webRoute.post(
   "/token/refresh",
-  zValidator("json", WebTokenRefreshRequestSchema, (result, c) =>
-    result.success ? undefined : invalidPayload(result, c),
-  ),
   async (c) => {
-    const data = await handleWebTokenRefresh({
-      c,
-      payload: c.req.valid("json"),
-    });
-    return c.json(buildSuccess(data, createMeta()));
+    try {
+      const data = await handleWebTokenRefresh({ c });
+      setWebAuthCookies(c, data);
+      return c.json(buildSuccess(webClientAuthResponseSchema.parse(data), createMeta()));
+    } catch (error) {
+      if (error instanceof AuthError) clearWebAuthCookies(c);
+      throw error;
+    }
   },
 );
 
 webRoute.post(
   "/logout",
-  zValidator("json", WebLogoutRequestSchema, (result, c) =>
-    result.success ? undefined : invalidPayload(result, c),
-  ),
   async (c) => {
-    const data = await handleWebLogout({
-      c,
-      payload: c.req.valid("json"),
-    });
-    return c.json(buildSuccess(data, createMeta()));
+    try {
+      const data = await handleWebLogout({ c });
+      return c.json(buildSuccess(data, createMeta()));
+    } finally {
+      clearWebAuthCookies(c);
+    }
   },
 );
 

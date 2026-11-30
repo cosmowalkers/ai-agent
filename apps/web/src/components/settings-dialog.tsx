@@ -117,15 +117,15 @@ function SettingsPanel() {
           if (!next.baseURL || !next.model || !next.apiKey) { setModelNotice({ error: true, text: "请完整填写服务地址、模型名称和 API Key。" }); return; }
           try {
             const url = new URL(next.baseURL);
-            if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error();
-          } catch { setModelNotice({ error: true, text: "服务地址需要是有效的 HTTP 或 HTTPS 地址。" }); return; }
+            if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash) throw new Error();
+          } catch { setModelNotice({ error: true, text: "服务地址需要使用 HTTPS，且不含端口、凭据、查询参数或片段。" }); return; }
           if (!saveLocalLlmConfig(next)) { setModelNotice({ error: true, text: "浏览器不允许保存配置，请检查存储权限。" }); return; }
           setConfig(next); setModelNotice({ text: next.enabled ? "配置已保存，下一条消息开始使用自定义模型。" : "配置已保存。开启并保存后，聊天会使用自定义模型。" });
         }}>
           <div className="model-fields">
             <label className="field">服务名称<input value={config.providerName ?? ""} onChange={(event) => updateConfig("providerName", event.target.value)} maxLength={80} placeholder="自定义服务" /></label>
             <label className="field">模型名称<input value={config.model} onChange={(event) => updateConfig("model", event.target.value)} maxLength={120} placeholder="deepseek-chat" required spellCheck={false} /></label>
-            <label className="field full-field">服务地址<input value={config.baseURL} onChange={(event) => updateConfig("baseURL", event.target.value)} maxLength={300} placeholder="https://api.deepseek.com/v1" type="url" required spellCheck={false} /><span className="field-hint">填写 API 根地址，无需附加 /chat/completions。</span></label>
+            <label className="field full-field">服务地址<input value={config.baseURL} onChange={(event) => updateConfig("baseURL", event.target.value)} maxLength={300} placeholder="https://api.deepseek.com/v1" type="url" required spellCheck={false} /><span className="field-hint">填写 HTTPS API 根地址，无需附加 /chat/completions。默认支持 DeepSeek、OpenAI、OpenRouter、Moonshot 和阿里云百炼；其他服务需管理员允许。</span></label>
             <label className="field full-field">API Key<input value={config.apiKey} onChange={(event) => updateConfig("apiKey", event.target.value)} maxLength={400} placeholder="输入你的 API Key" type="password" required autoComplete="off" spellCheck={false} /><span className="field-hint">配置保存在当前浏览器，聊天时经 Cow 服务转发至你指定的模型服务，不同步保存到账户。</span></label>
           </div>
           {modelNotice && <p role={modelNotice.error ? "alert" : "status"} className={modelNotice.error ? "error-notice" : "success-notice"}>{!modelNotice.error && <Check size={16} />}{modelNotice.text}</p>}

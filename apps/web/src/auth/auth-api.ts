@@ -1,51 +1,41 @@
 import type {
   ApiResponse,
-  WebPasswordLoginResponse,
-  WebTokenRefreshResponse,
+  WebClientAuthResponse,
 } from "@repo/contracts";
-import { getWebClientEnv } from "@/env.client";
+import { webApiUrl } from "@/lib/api-url";
 import {
   clearClientSession,
-  readClientSession,
-  saveClientRefreshSession,
-  saveClientSession,
+  saveClientSessionMetadata,
 } from "@/auth/client-session";
 
-function apiUrl(path: string) {
-  return new URL(path, getWebClientEnv().NEXT_PUBLIC_API_BASE_URL);
-}
-
 export async function refreshAccessToken() {
-  const storedSession = readClientSession();
-  if (!storedSession) throw new Error("Session refresh failed");
-
-  const response = await fetch(apiUrl("/auth/web/token/refresh"), {
+  const response = await fetch(webApiUrl("/auth/web/token/refresh"), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ refreshToken: storedSession.refreshToken }),
+    credentials: "include",
   });
-  const payload =
-    (await response.json()) as ApiResponse<WebTokenRefreshResponse>;
+  const payload = (await response.json()) as ApiResponse<WebClientAuthResponse>;
 
-  if (!payload.ok) {
-    clearClientSession();
+  if (!response.ok || !payload.ok) {
+    if (response.status === 401 || response.status === 403) clearClientSession();
+    if (payload.ok) throw new Error("Session refresh failed");
     throw new Error(payload.error.message);
   }
 
-  saveClientRefreshSession(payload.data);
-  return payload.data.accessToken;
+  saveClientSessionMetadata(payload.data.session);
+  return payload.data;
 }
 
 export async function loginByPassword(email: string, password: string) {
-  const response = await fetch(apiUrl("/auth/web/password/login"), {
+  const response = await fetch(webApiUrl("/auth/web/password/login"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, password }),
+    credentials: "include",
   });
-  const payload =
-    (await response.json()) as ApiResponse<WebPasswordLoginResponse>;
+  const payload = (await response.json()) as ApiResponse<WebClientAuthResponse>;
 
-  if (!payload.ok) throw new Error(payload.error.message);
-  saveClientSession(payload.data);
+  if (!response.ok || !payload.ok) throw new Error(!payload.ok ? payload.error.message : "登录失败，请重试");
+  saveClientSessionMetadata(payload.data.session);
   return payload.data;
 }

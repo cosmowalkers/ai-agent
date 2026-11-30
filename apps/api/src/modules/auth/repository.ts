@@ -509,6 +509,7 @@ export async function updateRefreshRotation(params: {
   newTokenId: string;
   sessionId: string;
   lastSeenAtMs: number;
+  expiresAtMs: number;
 }): Promise<void> {
   await params.db.batch([
     params.db
@@ -517,7 +518,7 @@ export async function updateRefreshRotation(params: {
       .where(eq(refreshTokens.id, params.oldTokenId)),
     params.db
       .update(authSessions)
-      .set({ lastSeenAtMs: params.lastSeenAtMs })
+      .set({ lastSeenAtMs: params.lastSeenAtMs, expiresAtMs: params.expiresAtMs })
       .where(eq(authSessions.id, params.sessionId)),
   ]);
 }

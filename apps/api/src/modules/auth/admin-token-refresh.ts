@@ -48,7 +48,7 @@ export async function handleAdminTokenRefresh(params: {
     sessionId: claims.sid,
   });
 
-  if (!currentToken || currentToken.applicationCode !== "admin") {
+  if (!currentToken || currentToken.applicationCode !== "admin" || currentToken.userId !== claims.sub) {
     throw refreshTokenInvalidError();
   }
 
@@ -129,6 +129,7 @@ export async function handleAdminTokenRefresh(params: {
     newTokenId: tokenPair.refreshJti,
     sessionId: currentToken.sessionId,
     lastSeenAtMs: nowMs,
+    expiresAtMs: refreshExpiresAtMs,
   });
 
   return adminTokenRefreshResponseSchema.parse({

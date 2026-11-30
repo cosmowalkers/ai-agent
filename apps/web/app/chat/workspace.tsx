@@ -10,7 +10,6 @@ import { SettingsDialog } from "@/src/components/settings-dialog";
 import { ThemeToggle } from "@/providers/theme-provider";
 import { createConversation, deleteConversation, getConversation, getConversations, renameConversation } from "@/api/chat/chat.api";
 import { logout } from "@/auth/logout";
-import { clearClientSession } from "@/auth/client-session";
 import { ChatThread } from "./thread";
 import { SearchDialog } from "./search-dialog";
 
@@ -204,7 +203,9 @@ export function ChatWorkspace() {
       <div className="sidebar-account"><span className="account-avatar">你</span><span className="account-name">我的 Cow<span>日常，有话可聊</span></span>
         <DropdownMenu><DropdownMenuTrigger asChild><button className="icon-button" aria-label="账号与设置"><Settings2 size={18} /></button></DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" className="cow-dropdown" onCloseAutoFocus={(event) => { if (workspaceDialog) event.preventDefault(); }}><DropdownMenuItem onSelect={() => openWorkspaceDialog("settings")}><Settings2 />设置与记忆</DropdownMenuItem><DropdownMenuItem disabled={busy} onSelect={() => {
-            void logout().catch(() => { clearClientSession(); });
+            void logout().catch((error) => {
+              setError(error instanceof Error ? error.message : "退出失败，请重试");
+            });
           }}><LogOut />退出登录</DropdownMenuItem></DropdownMenuContent>
         </DropdownMenu>
       </div>

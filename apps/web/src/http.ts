@@ -1,18 +1,11 @@
 import type { ApiResponse } from "@repo/contracts";
 import { BizCode } from "@repo/contracts";
-import { getWebClientEnv } from "@/env.client";
-import { getWebServerEnv } from "@/env.server";
+import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 
 export type HttpQuery = Record<string, string | number | boolean | undefined>;
 export type HttpGetOptions = { query?: HttpQuery; init?: RequestInit };
 export type HttpPostOptions = { init?: RequestInit };
-
-function resolveBaseURL() {
-  return typeof window === "undefined"
-    ? getWebServerEnv().API_BASE_URL
-    : getWebClientEnv().NEXT_PUBLIC_API_BASE_URL;
-}
 
 function buildSearchParams(query?: HttpQuery) {
   if (!query) return "";
@@ -44,10 +37,7 @@ async function request<TData>(
   options?: { payload?: unknown; query?: HttpQuery; init?: RequestInit },
 ): Promise<ApiResponse<TData>> {
   try {
-    const url = new URL(
-      `${path}${buildSearchParams(options?.query)}`,
-      resolveBaseURL(),
-    ).toString();
+    const url = webApiUrl(`${path}${buildSearchParams(options?.query)}`);
     const response = await authFetch(
       url,
       createRequestInit(method, options?.payload, options?.init),

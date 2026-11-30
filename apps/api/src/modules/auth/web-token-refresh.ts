@@ -1,7 +1,3 @@
-import {
-  type WebTokenRefreshRequest,
-  webTokenRefreshResponseSchema,
-} from "@repo/contracts";
 import type { Context } from "hono";
 import { getDb } from "@/db/client";
 import { getApiEnv } from "@/env";
@@ -22,19 +18,22 @@ import {
   updateRefreshRotation,
 } from "./repository";
 import { hashTokenJti } from "./token-hash";
+import { getRequestCookie, WEB_REFRESH_TOKEN_COOKIE } from "./web-cookies";
 
 export async function handleWebTokenRefresh(params: {
   c: Context<{ Bindings: ApiBindings }>;
-  payload: WebTokenRefreshRequest;
 }) {
-  const { c, payload } = params;
+  const { c } = params;
   const db = getDb(c.env.DB);
   const env = getApiEnv(c.env);
+
+  const refreshToken = getRequestCookie(c, WEB_REFRESH_TOKEN_COOKIE);
+  if (!refreshToken) throw refreshTokenInvalidError();
 
   let claims;
   try {
     claims = await verifyRefreshToken({
-      token: payload.refreshToken,
+      token: refreshToken,
       secret: env.JWT_REFRESH_SECRET,
       expectedApp: "web",
     });
@@ -49,7 +48,7 @@ export async function handleWebTokenRefresh(params: {
     sessionId: claims.sid,
   });
 
-  if (!currentToken || currentToken.applicationCode !== "web") {
+  if (!currentToken || currentToken.applicationCode !== "web" || currentToken.userId !== claims.sub) {
     throw refreshTokenInvalidError();
   }
   if (currentToken.sessionRevokedAtMs !== null) {
@@ -125,14 +124,15 @@ export async function handleWebTokenRefresh(params: {
     newTokenId: tokenPair.refreshJti,
     sessionId: currentToken.sessionId,
     lastSeenAtMs: nowMs,
+    expiresAtMs: refreshExpiresAtMs,
   });
 
-  return webTokenRefreshResponseSchema.parse({
+  return {
     accessToken: tokenPair.accessToken,
     refreshToken: tokenPair.refreshToken,
-    tokenType: "Bearer",
+    tokenType: "Bearer" as const,
     expiresInSec: env.ACCESS_TOKEN_TTL_SEC,
     refreshExpiresInSec: env.REFRESH_TOKEN_TTL_SEC,
     session,
-  });
+  };
 }

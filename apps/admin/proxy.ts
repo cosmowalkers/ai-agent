@@ -31,7 +31,7 @@ function buildCookieOptions(maxAge: number) {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: false,
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge,
   };
@@ -58,7 +58,7 @@ async function fetchUserProfileStatus(accessToken: string, apiBaseUrl: string) {
   };
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (!isProtectedPath(pathname)) {
@@ -69,15 +69,19 @@ export async function middleware(request: NextRequest) {
   const refreshToken = request.cookies.get(REFRESH_TOKEN_COOKIE)?.value;
   const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
 
-  if (!accessToken || !refreshToken || !sessionCookie) {
+  if (!refreshToken) {
     return NextResponse.next();
   }
 
   const env = getAdminServerEnv();
-  const initial = await fetchUserProfileStatus(accessToken, env.API_BASE_URL);
-
-  if (!shouldTryRefresh(initial.payload, initial.status)) {
-    return NextResponse.next();
+  if (accessToken && sessionCookie) {
+    const initial = await fetchUserProfileStatus(
+      accessToken,
+      env.API_BASE_URL,
+    ).catch(() => null);
+    if (!initial || !shouldTryRefresh(initial.payload, initial.status)) {
+      return NextResponse.next();
+    }
   }
 
   const refreshResponse = await fetch(
@@ -90,7 +94,8 @@ export async function middleware(request: NextRequest) {
       body: JSON.stringify({ refreshToken }),
       cache: "no-store",
     },
-  );
+  ).catch(() => null);
+  if (!refreshResponse) return NextResponse.next();
 
   let refreshPayload: ApiResponse<AdminTokenRefreshResponse> | null = null;
   try {
@@ -100,8 +105,10 @@ export async function middleware(request: NextRequest) {
     refreshPayload = null;
   }
 
-  if (!refreshPayload?.ok) {
+  if (!refreshResponse.ok || !refreshPayload?.ok) {
     const response = NextResponse.next();
+    if (refreshResponse.status !== 401 && refreshResponse.status !== 403)
+      return response;
     response.cookies.delete(ACCESS_TOKEN_COOKIE);
     response.cookies.delete(REFRESH_TOKEN_COOKIE);
     response.cookies.delete(SESSION_COOKIE);
@@ -114,17 +121,17 @@ export async function middleware(request: NextRequest) {
   response.cookies.set(
     ACCESS_TOKEN_COOKIE,
     refreshed.accessToken,
-    buildCookieOptions(60 * 15),
+    buildCookieOptions(refreshed.expiresInSec),
   );
   response.cookies.set(
     REFRESH_TOKEN_COOKIE,
     refreshed.refreshToken,
-    buildCookieOptions(60 * 60 * 24 * 30),
+    buildCookieOptions(refreshed.refreshExpiresInSec),
   );
   response.cookies.set(
     SESSION_COOKIE,
     JSON.stringify(refreshed.session),
-    buildCookieOptions(60 * 60 * 24 * 30),
+    buildCookieOptions(refreshed.refreshExpiresInSec),
   );
 
   return response;

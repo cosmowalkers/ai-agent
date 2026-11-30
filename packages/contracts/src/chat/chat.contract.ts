@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+export const DEFAULT_CUSTOM_MODEL_HOSTS = [
+  "api.deepseek.com",
+  "api.openai.com",
+  "openrouter.ai",
+  "api.moonshot.cn",
+  "api.moonshot.ai",
+  "dashscope.aliyuncs.com",
+] as const;
+
 export const ChatMessageSchema = z.object({
   id: z.string().min(1).max(160),
   role: z.enum(["user", "assistant"]),

@@ -11,14 +11,19 @@ The web app calls the authenticated Hono API at `/rpc/chat`.
 - `POST /`: stream a reply with `conversationId`, UI `messages`, and optional `llmConfig`.
 - `PATCH /preferences`: set `{ "memoryEnabled": false }` to stop memory retrieval and extraction.
 - `GET /memories?cursor=`: list stored memories, 40 per page.
+- `PATCH /memories/:id`: update non-empty content/type/importance/status fields.
 - `DELETE /memories/:id`, `DELETE /memories`: remove one or all Cow memories.
 
 Every resource is scoped to the authenticated user. Pagination uses a timestamp plus ID so messages with identical timestamps are not skipped. Reusing a client message ID retries the same user turn; a completed reply is replayed.
 
 Apply migration `0007_cow_conversations.sql` before running the updated API. It preserves existing conversation and memory rows, removes the single-conversation constraint, and adds memory preferences and a conversation turn lease.
 
-For an existing local database already at 0006, run `pnpm --filter @repo/api db:migrate:cow:local` **once**. The legacy migration scripts execute SQL files directly and are not idempotent. Do not rerun the entire setup on an existing database. A fresh local database can use `db:setup:local`. For production, inspect the D1 migration history first: installations using `d1 migrations apply` should apply pending migrations; installations previously migrated with raw SQL should execute only 0007 once after a backup. Do not replay 0003 or 0007.
+Local setup now uses D1's migration history. A fresh database can use `db:setup:local`; subsequent runs of `db:migrate:local` apply pending files only. Databases initialized with raw SQL require a verified migration baseline first; the runner refuses to replay them automatically. See `apps/api/README.md`. Production migration history and backups must be inspected separately before applying pending migrations.
 
-The memory preference and memory management cover the user's legacy companions too. All Cow conversations share the user's active memories. The old `/rpc/chat/inbox` endpoints have been removed; email/password remains solely for account authentication.
+Memory preference and management apply to the current Cow. Chat retrieval and extraction always use the conversation's Agent ID, so other companions' information is isolated. Conversations with the same Agent share its active memories. Memories contain individual user assertions with normalized duplicate detection; questions and requests not to remember are skipped. The list includes source-message details while the source exists, then null after source deletion. PATCH returns `{ updated: true }`; GET reflects the new values. The old `/rpc/chat/inbox` endpoints have been removed; email/password remains solely for account authentication.
 
-The production web origin is `https://cow.cosmowalkers.top`. Deploy the static `apps/web/out` output and apply pending D1 migrations before deploying the Worker. DNS and deployment are separate operational steps.
+Failed and canceled replies remain visible and retryable in history. Only completed messages enter subsequent model prompts. A length-limited or broken upstream response is failed, not replayed as complete. A completed retry replays the stored answer; using the same message ID with different text returns 409. The turn module owns a single finalization path and releases its lease after persistence on completion, failure and cancellation.
+
+Custom providers are restricted to administrator-approved HTTPS hosts; redirects are rejected. Request/stream limits and timeout are documented in `apps/api/README.md`.
+
+The production web origin is `https://cow.cosmowalkers.top`. Deploy the complete static `apps/web/out` output, including `_worker.js` and `_routes.json` for the same-origin `/api` proxy. Coordinate API and Web updates and re-login after upgrading from localStorage sessions. DNS and deployment are separate operational steps.

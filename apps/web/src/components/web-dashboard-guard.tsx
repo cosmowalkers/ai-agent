@@ -12,20 +12,23 @@ import {
 export function WebDashboardGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let mounted = true;
 
     async function loadProfile() {
-      if (!readClientSession()) {
-        router.replace("/login");
-        return;
-      }
-
+      setError("");
       const response = await getUserProfile();
+      if (!mounted) return;
       if (!response.ok) {
-        clearClientSession();
-        router.replace("/login");
+        if (response.error.code.startsWith("AUTH.")) {
+          clearClientSession();
+          router.replace("/login");
+        } else {
+          setError("暂时无法连接服务，请检查网络后重试。");
+        }
         return;
       }
 
@@ -33,21 +36,25 @@ export function WebDashboardGuard({ children }: { children: React.ReactNode }) {
     }
 
     void loadProfile().catch(() => {
-      clearClientSession();
-      router.replace("/login");
+      if (mounted) setError("暂时无法连接服务，请检查网络后重试。");
     });
 
     return () => {
       mounted = false;
     };
-  }, [router]);
+  }, [router, attempt]);
 
   useEffect(() => {
     return subscribeClientSession(() => {
-      if (!readClientSession()) router.replace("/login");
+      if (!readClientSession()) {
+        setReady(false);
+        router.replace("/login");
+      }
     });
   }, [router]);
 
-  if (!ready) return null;
+  if (!ready) return error ? <div className="error-notice" role="alert">
+    {error}<button className="text-link" onClick={() => setAttempt((current) => current + 1)}>重试</button>
+  </div> : null;
   return children;
 }

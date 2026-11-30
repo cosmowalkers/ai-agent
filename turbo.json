@@ -3,7 +3,7 @@
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": [".next/**", "!.next/cache/**"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**", "out/**", "dist/**"],
       "env": ["APP_ENV", "API_BASE_URL", "NEXT_PUBLIC_APP_ENV", "NEXT_PUBLIC_API_BASE_URL"]
     },
     "lint": {
@@ -13,6 +13,10 @@
     "check-types": {
       "dependsOn": ["^check-types"],
       "env": ["APP_ENV", "API_BASE_URL", "NEXT_PUBLIC_APP_ENV", "NEXT_PUBLIC_API_BASE_URL"]
+    },
+    "test": {
+      "dependsOn": ["^test"],
+      "cache": false
     },
     "dev": {
       "cache": false,

@@ -6,15 +6,19 @@
   },
   "scripts": {
     "dev": "wrangler dev",
+    "build": "wrangler deploy --env production --dry-run --outdir dist",
     "deploy": "wrangler deploy --minify",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
-    "db:init:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0001_admin_auth.sql",
-    "db:migrate:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0002_default_avatar_versions.sql && wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0003_manageable_roles.sql && wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0004_subscriptions.sql && wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0005_agent_companions.sql && wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0006_agent_chat_memory.sql",
+    "db:init:local": "node scripts/migrate-local.mjs",
+    "db:migrate:local": "node scripts/migrate-local.mjs",
     "db:seed:local": "wrangler d1 execute ai-agent-local-auth --local --file=./dev/seed-admin.sql",
-    "db:migrate:cow:local": "wrangler d1 execute ai-agent-local-auth --local --file=./migrations/0007_cow_conversations.sql",
-    "db:setup:local": "pnpm run db:init:local && pnpm run db:migrate:local && pnpm run db:migrate:cow:local && pnpm run db:seed:local",
+    "db:migrate:cow:local": "node scripts/migrate-local.mjs",
+    "db:setup:local": "pnpm run db:migrate:local && pnpm run db:seed:local",
     "check-types": "tsc --noEmit",
-    "test:chat": "node tests/chat.integration.mjs && node tests/chat.streaming.mjs"
+    "test:chat": "node tests/chat.integration.mjs && node tests/chat.streaming.mjs",
+    "test:auth": "node tests/auth.integration.mjs && node tests/admin-proxy.mjs && node tests/web-session.mjs",
+    "test:migrations": "node tests/migrations.mjs",
+    "test": "pnpm test:auth && pnpm test:chat && pnpm test:migrations"
   },
   "dependencies": {
     "@hono/zod-validator": "catalog:",

@@ -8,6 +8,7 @@
       "binding": "DB",
       "database_name": "ai-agent-local-auth",
       "database_id": "22db6996-583b-4ab3-8807-ca961d65c358",
+      "migrations_dir": "migrations",
     },
   ],
   "r2_buckets": [

@@ -1,4 +1,3 @@
-import { webPasswordLoginResponseSchema } from "@repo/contracts";
 import type { WebPasswordLoginRequest } from "@repo/contracts";
 import type { Context } from "hono";
 import { getDb } from "@/db/client";
@@ -86,12 +85,12 @@ export async function handleWebPasswordLogin(params: {
     expiresAtMs: refreshExpiresAtMs,
   });
 
-  return webPasswordLoginResponseSchema.parse({
+  return {
     accessToken: tokenPair.accessToken,
     refreshToken: tokenPair.refreshToken,
-    tokenType: "Bearer",
+    tokenType: "Bearer" as const,
     expiresInSec: env.ACCESS_TOKEN_TTL_SEC,
     refreshExpiresInSec: env.REFRESH_TOKEN_TTL_SEC,
     session,
-  });
+  };
 }

@@ -1,9 +1,9 @@
 import type { AgentMemory, ApiResponse, ChatWorkspace, ConversationHistory, ConversationItem, ConversationList } from "@repo/contracts";
-import { getWebClientEnv } from "@/env.client";
+import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 
 export async function chatRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await authFetch(new URL(`/rpc/chat${path}`, getWebClientEnv().NEXT_PUBLIC_API_BASE_URL), {
+  const response = await authFetch(webApiUrl(`/rpc/chat${path}`), {
     ...init,
     headers: { "content-type": "application/json", ...init?.headers },
   });

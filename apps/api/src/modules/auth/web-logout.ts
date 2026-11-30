@@ -1,4 +1,3 @@
-import type { WebLogoutRequest } from "@repo/contracts";
 import type { Context } from "hono";
 import { getDb } from "@/db/client";
 import { getApiEnv } from "@/env";
@@ -7,19 +6,22 @@ import { refreshTokenInvalidError } from "./errors";
 import { verifyRefreshToken } from "./jwt";
 import { findRefreshTokenForSession, revokeSession } from "./repository";
 import { hashTokenJti } from "./token-hash";
+import { getRequestCookie, WEB_REFRESH_TOKEN_COOKIE } from "./web-cookies";
 
 export async function handleWebLogout(params: {
   c: Context<{ Bindings: ApiBindings }>;
-  payload: WebLogoutRequest;
 }) {
-  const { c, payload } = params;
+  const { c } = params;
   const db = getDb(c.env.DB);
   const env = getApiEnv(c.env);
+
+  const refreshToken = getRequestCookie(c, WEB_REFRESH_TOKEN_COOKIE);
+  if (!refreshToken) return { success: true as const };
 
   let claims;
   try {
     claims = await verifyRefreshToken({
-      token: payload.refreshToken,
+      token: refreshToken,
       secret: env.JWT_REFRESH_SECRET,
       expectedApp: "web",
     });
@@ -32,7 +34,7 @@ export async function handleWebLogout(params: {
     jtiHash: await hashTokenJti(claims.jti),
     sessionId: claims.sid,
   });
-  if (!currentToken || currentToken.applicationCode !== "web") {
+  if (!currentToken || currentToken.applicationCode !== "web" || currentToken.userId !== claims.sub) {
     throw refreshTokenInvalidError();
   }
 

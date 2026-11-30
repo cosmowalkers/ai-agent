@@ -8,6 +8,7 @@ import {
   hasActiveSessionForApplication,
 } from "@/modules/auth/repository";
 import type { AuthApplication, AuthContext } from "@/modules/auth/types";
+import { getRequestCookie, WEB_ACCESS_TOKEN_COOKIE } from "@/modules/auth/web-cookies";
 
 export type AuthVariables = {
   auth: AuthContext;
@@ -24,23 +25,27 @@ export function requireAuth(
   }>(async (c, next) => {
     const authorization = c.req.header("authorization");
     const match = authorization?.match(/^Bearer\s+(.+)$/i);
+    const allowedApplications = options.application
+      ? Array.isArray(options.application)
+        ? options.application
+        : [options.application]
+      : ["admin", "web"];
+    const cookieToken = allowedApplications.includes("web")
+      ? getRequestCookie(c, WEB_ACCESS_TOKEN_COOKIE)
+      : null;
+    const token = match?.[1] ?? cookieToken;
 
-    if (!match) {
+    if (!token) {
       throw accessTokenInvalidError();
     }
 
     try {
       const claims = await verifyAccessToken({
-        token: match[1],
+        token,
         secret: c.env.JWT_ACCESS_SECRET,
       });
 
-      const allowedApplications = options.application
-        ? Array.isArray(options.application)
-          ? options.application
-          : [options.application]
-        : ["admin", "web"];
-
+      if (!match && claims.app !== "web") throw accessTokenInvalidError();
       if (!allowedApplications.includes(claims.app)) {
         throw accessTokenInvalidError();
       }

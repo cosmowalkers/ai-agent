@@ -32,7 +32,7 @@ export async function handleAdminLogout(params: {
     sessionId: claims.sid,
   });
 
-  if (!currentToken) {
+  if (!currentToken || currentToken.applicationCode !== "admin" || currentToken.userId !== claims.sub) {
     throw refreshTokenInvalidError();
   }
 

@@ -1,36 +1,13 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/create-next-app).
+# Cow Web
 
-## Getting Started
+Next static export for the Cow chat UI. Run pnpm --filter web dev locally, with NEXT_PUBLIC_APP_ENV, NEXT_PUBLIC_API_BASE_URL, APP_ENV and API_BASE_URL in a local environment file. The local API normally runs on port 8787 and WEB_ORIGIN must exactly match the browser origin, normally http://localhost:3000.
 
-First, run the development server:
+Run pnpm --filter web build to export out/, normalize Next prefetch filenames and validate deployment artifacts. Production browser calls use same-origin /api/*; development/test calls use NEXT_PUBLIC_API_BASE_URL.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Deploy the complete apps/web/out directory to Cloudflare Pages, including _worker.js and _routes.json. The advanced-mode Worker forwards API traffic and streams to the existing production API origin, overridable by a Pages API_BASE_URL variable. It preserves host-only HttpOnly auth cookies, filters unrelated site cookies, excludes Admin auth, rejects redirects and disables API caching. Pages must run this Worker; uploading HTML/assets to a host that ignores _worker.js requires a matching same-origin /api reverse proxy.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Login and refresh responses contain no tokens. The browser sends credentials on API calls and coordinates refresh using an in-tab promise and Web Locks across tabs where supported. Reloads authenticate through the API, rather than localStorage. Older web:client-session credentials are removed at bootstrap. Deploy Web and API together and log in again after upgrading.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Platform model credentials live in the Worker. Optional user-provided model configuration stays in the current browser and is forwarded through the API only for chat. Custom endpoints require HTTPS and an administrator-approved provider host. Theme selection remains local.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load Inter, a custom Google Font.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Long-term memories are isolated by Cow/Agent and shared across that Cow's conversations. Settings can disable retrieval/extraction or remove memories; deleting a conversation retains independent memories and detaches deleted source messages. See apps/api/dev/cow-chat.md for the HTTP contract and apps/api/README.md for API configuration.

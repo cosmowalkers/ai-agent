@@ -5,6 +5,9 @@ import routes from "@/routes";
 import type { ApiBindings } from "@/types";
 import { AuthError } from "@/modules/auth/errors";
 import { cors } from "hono/cors";
+import { bodyLimit } from "hono/body-limit";
+import { cookieOrigin } from "@/middleware/cookie-origin";
+import { ModelGatewayError } from "@/modules/agent/provider-gateway";
 
 type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 504;
 
@@ -30,8 +33,17 @@ app.use(
         : undefined,
     allowHeaders: ["Content-Type", "Authorization"],
     allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    credentials: true,
   }),
 );
+
+app.use("*", cookieOrigin);
+app.use("/rpc/chat/*", bodyLimit({ maxSize: 256 * 1024 }));
+app.use("/auth/*", bodyLimit({ maxSize: 16 * 1024 }));
+app.use("/auth/*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  await next();
+});
 
 function createMeta(): ApiMeta {
   return {
@@ -42,6 +54,12 @@ function createMeta(): ApiMeta {
 
 app.onError((error, c) => {
   const meta = createMeta();
+  if (error instanceof ModelGatewayError) {
+    return c.json(buildFailure({
+      code: error.timedOut ? BizCode.SYSTEM_UPSTREAM_TIMEOUT : BizCode.SYSTEM_INTERNAL_ERROR,
+      message: error.message,
+    }, meta), error.timedOut ? 504 : 502);
+  }
   if (error instanceof AppError) {
     const errorMsg = {
       code: error.code,

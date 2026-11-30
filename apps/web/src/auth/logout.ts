@@ -1,18 +1,13 @@
-import { getWebClientEnv } from "@/env.client";
-import { clearClientSession, readClientSession } from "@/auth/client-session";
+import { webApiUrl } from "@/lib/api-url";
+import { clearClientSession } from "@/auth/client-session";
 
 export const logout = async () => {
-  const session = readClientSession();
-  if (session) {
-    await fetch(
-      new URL("/auth/web/logout", getWebClientEnv().NEXT_PUBLIC_API_BASE_URL),
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ refreshToken: session.refreshToken }),
-      },
+  const response = await fetch(
+      webApiUrl("/auth/web/logout"),
+      { method: "POST", credentials: "include" },
     );
+  if (!response.ok && response.status !== 401) {
+    throw new Error("退出失败，请检查网络后重试");
   }
-
   clearClientSession();
 };

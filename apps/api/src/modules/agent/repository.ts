@@ -133,12 +133,14 @@ export async function listAgentConversationMessages(params: {
   conversationId: string;
   beforeMs?: number;
   beforeId?: string;
+  completedOnly?: boolean;
   limit: number;
 }) {
   const conditions = [
     eq(agentConversationMessages.userId, params.userId),
     eq(agentConversationMessages.agentId, params.agentId),
     eq(agentConversationMessages.conversationId, params.conversationId),
+    params.completedOnly ? eq(agentConversationMessages.status, "completed") : undefined,
   ];
 
   if (params.beforeMs !== undefined) {
@@ -265,7 +267,7 @@ export async function updateAgentConversationAfterMessage(params: {
 export async function listActiveAgentMemories(params: {
   db: ApiDb;
   userId: string;
-  agentId?: string;
+  agentId: string;
   limit: number;
 }) {
   return params.db
@@ -274,7 +276,7 @@ export async function listActiveAgentMemories(params: {
     .where(
       and(
         eq(agentMemories.userId, params.userId),
-        params.agentId ? eq(agentMemories.agentId, params.agentId) : undefined,
+        eq(agentMemories.agentId, params.agentId),
         eq(agentMemories.status, "active"),
       ),
     )

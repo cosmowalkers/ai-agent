@@ -5,7 +5,7 @@ import { TextStreamChatTransport, type UIMessage } from "ai";
 import type { ConversationHistory } from "@repo/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Check, ChevronUp, Copy, Leaf, LoaderCircle, MessageCircle, RotateCcw, Square, Sunrise } from "lucide-react";
-import { getWebClientEnv } from "@/env.client";
+import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 import { readEnabledLocalLlmConfig } from "@/auth/local-llm-config";
 import { getConversation } from "@/api/chat/chat.api";
@@ -49,7 +49,7 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
   const initialMessageIds = useRef(new Set(history?.messages.map((message) => message.id)));
   const reducedMotion = useReducedMotion();
   const transport = useMemo(() => new TextStreamChatTransport({
-    api: new URL("/rpc/chat", getWebClientEnv().NEXT_PUBLIC_API_BASE_URL).toString(),
+    api: webApiUrl("/rpc/chat").toString(),
     fetch: async (input, init) => {
       const response = await authFetch(input, init);
       if (!response.ok) {

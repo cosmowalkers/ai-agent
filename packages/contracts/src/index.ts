@@ -9,3 +9,4 @@ export * from "./auth/auth.contract";
 export * from "./role/role.contract";
 export * from "./chat/chat.contract";
 export * from "./agent/memory.contract";
+export * from "./agent/care.contract";

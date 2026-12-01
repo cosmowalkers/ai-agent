@@ -28,6 +28,10 @@ This inventory follows src/routes/index.ts. OAuth and account session-management
 | POST | /rpc/chat | Owned conversation turn; streamed plain text |
 | GET, DELETE | /rpc/chat/memories | List or clear current Cow memories |
 | PATCH, DELETE | /rpc/chat/memories/:id | Update or delete an owned Cow memory |
+| GET | /rpc/agent/my/:agentId/care-plan | Read an Agent's proactive care plan |
+| PATCH | /rpc/agent/my/:agentId/care-plan | Save an Agent's proactive care plan |
+| GET | /rpc/agent/my/:agentId/care-events | List generated proactive care events |
+| POST | /rpc/agent/my/:agentId/care-events/generate | Manually generate a care message |
 
 Web login and all cookie-authenticated mutations require an Origin matching WEB_ORIGIN or an exact entry in WEB_ADDITIONAL_ORIGINS. Browser requests include credentials. Production Web uses its Pages /api proxy, so auth cookies remain first-party. Web login/refresh JSON includes session metadata and expiry durations, never credentials. Admin Bearer authentication remains separate.
 

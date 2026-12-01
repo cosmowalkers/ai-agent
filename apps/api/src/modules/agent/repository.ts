@@ -1,8 +1,9 @@
-import { and, desc, eq, lt, or, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, isNull, sql } from "drizzle-orm";
 import type { ApiDb } from "@/db/client";
 import {
   agentConversationMessages,
   agentConversations,
+  agentCareEvents,
   agentMessageFeedbacks,
   agentMemories,
   userAgentCompanions,
@@ -83,11 +84,16 @@ export function getInboxRelationshipStage(messageCount: number) {
   return "初识破冰";
 }
 
-export function toConversationItem(row: typeof agentConversations.$inferSelect) {
+export function toConversationItem(
+  row: typeof agentConversations.$inferSelect,
+  extras?: { lastMessage?: string | null; hasUnreadCareEvent?: boolean },
+) {
   return {
     id: row.id, agentId: row.agentId, title: row.title || "新对话",
     messageCount: row.messageCount, updatedAtMs: row.updatedAtMs,
     relationship: getInboxRelationshipStage(row.messageCount),
+    lastMessage: extras?.lastMessage ?? null,
+    hasUnreadCareEvent: extras?.hasUnreadCareEvent ?? false,
   };
 }
 
@@ -124,9 +130,61 @@ export async function listConversations(params: {
     .orderBy(desc(agentConversations.updatedAtMs), desc(agentConversations.id))
     .limit(params.limit + 1).all();
   const page = rows.slice(0, params.limit);
+  const latestMessages = await Promise.all(
+    page.map(async (conversation) =>
+      params.db
+        .select({ content: agentConversationMessages.content })
+        .from(agentConversationMessages)
+        .where(
+          and(
+            eq(agentConversationMessages.conversationId, conversation.id),
+            eq(agentConversationMessages.status, "completed"),
+          ),
+        )
+        .orderBy(
+          desc(agentConversationMessages.createdAtMs),
+          desc(agentConversationMessages.id),
+        )
+        .limit(1)
+        .get(),
+    ),
+  );
+  const unreadCareConversationIds = new Set<string>();
+  try {
+    if (page.length === 0) {
+      return {
+        conversations: [],
+        nextCursor: null,
+      };
+    }
+    const unreadRows = await params.db
+      .select({ conversationId: agentCareEvents.conversationId })
+      .from(agentCareEvents)
+      .where(
+        and(
+          eq(agentCareEvents.userId, params.userId),
+          inArray(
+            agentCareEvents.conversationId,
+            page.map((conversation) => conversation.id),
+          ),
+          eq(agentCareEvents.status, "generated"),
+          isNull(agentCareEvents.readAtMs),
+        ),
+      )
+      .groupBy(agentCareEvents.conversationId)
+      .all();
+    unreadRows.forEach((row) => unreadCareConversationIds.add(row.conversationId));
+  } catch (error) {
+    console.warn("Agent care unread state is unavailable", error);
+  }
   const last = page.at(-1);
   return {
-    conversations: page.map(toConversationItem),
+    conversations: page.map((conversation, index) =>
+      toConversationItem(conversation, {
+        lastMessage: latestMessages[index]?.content ?? null,
+        hasUnreadCareEvent: unreadCareConversationIds.has(conversation.id),
+      }),
+    ),
     nextCursor: rows.length > params.limit && last
       ? encodeCursor({ time: last.updatedAtMs, id: last.id }) : null,
   };

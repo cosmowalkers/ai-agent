@@ -18,6 +18,7 @@ import {
   listAgentConversationMessages, toConversationItem, upsertAgentMessageFeedback,
   type PageCursor,
 } from "@/modules/agent/repository";
+import { markAgentCareEventsRead } from "@/modules/agent/proactive-care";
 import type { ApiBindings } from "@/types";
 import { createMeta } from "@/utils";
 
@@ -35,7 +36,10 @@ function parseCursor(value?: string): PageCursor | undefined {
 
 route.get("/workspace", async (c) => {
   const agent = await ensureCowCompanion(getDb(c.env.DB), c.get("auth").userId);
-  return c.json(buildSuccess({ memoryEnabled: agent.memoryEnabled }, createMeta()));
+  return c.json(buildSuccess({
+    agentId: agent.id,
+    memoryEnabled: agent.memoryEnabled,
+  }, createMeta()));
 });
 
 route.patch("/preferences", zValidator("json", ChatPreferencesRequestSchema), async (c) => {
@@ -45,7 +49,10 @@ route.patch("/preferences", zValidator("json", ChatPreferencesRequestSchema), as
   const { memoryEnabled } = c.req.valid("json");
   await db.update(userAgentCompanions).set({ memoryEnabled, updatedAtMs: Date.now() })
     .where(and(eq(userAgentCompanions.userId, userId), eq(userAgentCompanions.id, agent.id))).run();
-  return c.json(buildSuccess({ memoryEnabled }, createMeta()));
+  return c.json(buildSuccess({
+    agentId: agent.id,
+    memoryEnabled,
+  }, createMeta()));
 });
 
 route.get("/conversations", async (c) => {
@@ -108,6 +115,13 @@ route.get("/conversations/:id", async (c) => {
   const userId = c.get("auth").userId;
   const conversation = await findOwnedConversation(db, userId, c.req.param("id"));
   if (!conversation) throw new HTTPException(404, { message: "对话不存在" });
+  await markAgentCareEventsRead({
+    db,
+    userId,
+    agentId: conversation.agentId,
+    conversationId: conversation.id,
+    nowMs: Date.now(),
+  });
   const cursor = parseCursor(c.req.query("cursor"));
   const rows = await listAgentConversationMessages({
     db, userId, agentId: conversation.agentId, conversationId: conversation.id,

@@ -78,10 +78,13 @@ export function ChatWorkspace() {
       const data = await getConversation(id, undefined, controller.signal);
       if (controller.signal.aborted) return;
       setHistory(data); setThreadKey((current) => current + 1);
+      refreshList();
     } catch (error) {
       if (!controller.signal.aborted) { setHistoryFailed(true); setError(error instanceof Error ? error.message : "读取对话失败"); }
-    } finally { if (!controller.signal.aborted) setLoadingHistory(false); }
-  }, []);
+    } finally {
+      if (!controller.signal.aborted) setLoadingHistory(false);
+    }
+  }, [refreshList]);
 
   const openWorkspaceDialog = useCallback((kind: "search" | "settings") => {
     const active = document.activeElement;
@@ -181,7 +184,10 @@ export function ChatWorkspace() {
         previousGroup = group;
         return <div key={conversation.id}>{heading && <p className="history-group">{heading}</p>}
           <div className={`history-row ${selectedId === conversation.id ? "active" : ""}`} data-conversation-id={conversation.id}>
-            <button className="history-select" disabled={busy} onClick={() => void selectConversation(conversation.id)} aria-current={selectedId === conversation.id ? "page" : undefined} title={conversation.title}><span>{conversation.title}</span><small>{conversation.relationship}</small></button>
+            <button className="history-select" disabled={busy} onClick={() => void selectConversation(conversation.id)} aria-current={selectedId === conversation.id ? "page" : undefined} title={conversation.title}>
+              <span>{conversation.title}</span>
+              <small>{conversation.hasUnreadCareEvent ? "有新的主动关怀 · " : ""}{conversation.lastMessage ?? conversation.relationship}</small>
+            </button>
             <DropdownMenu><DropdownMenuTrigger asChild><button className="icon-button history-more" aria-label={`${conversation.title}的操作`} disabled={busy}><MoreHorizontal size={17} /></button></DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="cow-dropdown"><DropdownMenuItem onSelect={() => openDialog("rename", conversation)}><Pencil />重命名</DropdownMenuItem><DropdownMenuItem variant="destructive" onSelect={() => openDialog("delete", conversation)}><Trash2 />删除对话</DropdownMenuItem></DropdownMenuContent>
             </DropdownMenu>
@@ -229,7 +235,7 @@ export function ChatWorkspace() {
     </main>
     <SearchDialog open={workspaceDialog === "search"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} busy={busy} selectedId={selectedId}
       onSelect={(id) => { if (!busy && id !== selectedId) void selectConversation(id); }} onCloseAutoFocus={restoreDialogFocus} />
-    <SettingsDialog open={workspaceDialog === "settings"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} onCloseAutoFocus={restoreDialogFocus} />
+    <SettingsDialog open={workspaceDialog === "settings"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} onCloseAutoFocus={restoreDialogFocus} onUpdated={refreshList} />
     <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!mutationPending) setEditDialogOpen(open); }}>
       <DialogContent className="cow-dialog" onCloseAutoFocus={restoreDialogFocus}>
         <DialogTitle>{dialog?.kind === "rename" ? "重命名对话" : "删除这段对话？"}</DialogTitle>

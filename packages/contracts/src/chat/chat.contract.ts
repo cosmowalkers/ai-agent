@@ -77,6 +77,8 @@ export const ConversationItemSchema = z.object({
   messageCount: z.number(),
   updatedAtMs: z.number(),
   relationship: z.string(),
+  lastMessage: z.string().nullable(),
+  hasUnreadCareEvent: z.boolean(),
 });
 
 export const ConversationListSchema = z.object({
@@ -103,6 +105,7 @@ export const ConversationHistorySchema = z.object({
 });
 
 export const ChatWorkspaceSchema = z.object({
+  agentId: z.string().min(1),
   memoryEnabled: z.boolean(),
 });
 

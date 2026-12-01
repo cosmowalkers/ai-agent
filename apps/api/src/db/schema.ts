@@ -353,6 +353,75 @@ export const agentMessageFeedbacks = sqliteTable(
   ],
 );
 
+export const agentCarePlans = sqliteTable(
+  "agent_care_plans",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    enabled: integer("enabled").notNull(),
+    frequency: text("frequency").notNull(),
+    preferredTime: text("preferred_time"),
+    scenesJson: text("scenes_json").notNull(),
+    tone: text("tone").notNull(),
+    customPrompt: text("custom_prompt"),
+    nextRunAtMs: integer("next_run_at_ms"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_agent_care_plans_user_agent_unique").on(
+      table.userId,
+      table.agentId,
+    ),
+    index("idx_agent_care_plans_next_run").on(
+      table.enabled,
+      table.nextRunAtMs,
+    ),
+  ],
+);
+
+export const agentCareEvents = sqliteTable(
+  "agent_care_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    carePlanId: text("care_plan_id").references(() => agentCarePlans.id, {
+      onDelete: "set null",
+    }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => agentConversations.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => agentConversationMessages.id, { onDelete: "cascade" }),
+    scene: text("scene").notNull(),
+    status: text("status").notNull(),
+    message: text("message").notNull(),
+    metadataJson: text("metadata_json"),
+    generatedAtMs: integer("generated_at_ms").notNull(),
+    readAtMs: integer("read_at_ms"),
+  },
+  (table) => [
+    index("idx_agent_care_events_agent_generated").on(
+      table.userId,
+      table.agentId,
+      table.generatedAtMs,
+      table.id,
+    ),
+    index("idx_agent_care_events_message").on(table.messageId),
+  ],
+);
+
 export const agentMemories = sqliteTable(
   "agent_memories",
   {

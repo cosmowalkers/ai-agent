@@ -19,7 +19,10 @@ import {
   normalizeStoredMessage,
 } from "@/modules/agent/prompt";
 import { buildConversationSummary } from "@/modules/agent/summary";
-import { createModelGateway } from "@/modules/agent/provider-gateway";
+import {
+  createModelGateway,
+  type ChatProviderConfig,
+} from "@/modules/agent/provider-gateway";
 import {
   analyzeConversationSafety,
   buildBoundaryResponse,
@@ -120,6 +123,7 @@ export async function runChatTurn(params: {
   let analysisMetadata: string;
   let responsesProtocol = false;
   let upstream: Response;
+  let memoryProviderConfig: ChatProviderConfig;
   try {
     const previousAssistant = await db
       .select()
@@ -159,6 +163,7 @@ export async function runChatTurn(params: {
       customConfig: payload.llmConfig,
       env,
     });
+    memoryProviderConfig = modelGateway.providerConfig;
     const existingUser = await db
       .select()
       .from(agentConversationMessages)
@@ -441,20 +446,28 @@ export async function runChatTurn(params: {
       })
       .where(eq(agentConversations.id, conversation.id))
       .run();
-    if (completed && safety.allowMemoryExtraction) {
-      // A memory write is supplementary; a failure must not change a successfully
-      // stored assistant reply into a failed turn.
-      try {
-        await rememberUserFacts({
+    if (completed && safety.allowMemoryExtraction && !canceled) {
+      // Memory work runs after persistence without holding the reply stream or
+      // turn lease open. Its lifetime is bounded independently of generation.
+      params.waitUntil(
+        rememberUserFacts({
           db,
           userId,
           agentId: agent.id,
+          providerConfig: memoryProviderConfig,
+          agentName: agent.name,
+          conversationSummary: conversation.summary,
           userText,
+          assistantText: content,
           sourceMessageId,
-        });
-      } catch {
-        console.error("Unable to save agent memory");
-      }
+          signal: AbortSignal.any([
+            params.signal,
+            AbortSignal.timeout(25_000),
+          ]),
+        }).catch(() => {
+          console.error("Unable to save agent memory");
+        }),
+      );
     }
   };
   let finalization: Promise<void> | undefined;

@@ -6,7 +6,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
-import { classificationResponse } from "./helpers/safety-provider.mjs";
+import {
+  classificationResponse,
+  memoryCandidateClassificationResponse,
+  memoryExtractionResponse,
+  safeMemoryCandidate,
+} from "./helpers/safety-provider.mjs";
 
 const require = createRequire(import.meta.url);
 const workerRequire = createRequire(require.resolve("wrangler"));
@@ -204,6 +209,12 @@ try {
   let intentCalls = 0;
   let emotionCalls = 0;
   let relationshipCalls = 0;
+  let memoryCandidateCalls = 0;
+  let memoryExtractionCalls = 0;
+  let memoryCandidateMode = "extract";
+  let memoryCandidatePrompt;
+  let candidatePending;
+  let candidateStarted;
   globalThis.fetch = async (url, options) => {
     if (
       !String(url).startsWith("https://model.example/") &&
@@ -224,6 +235,38 @@ try {
       if (analysisName === "conversation_intent_analysis") intentCalls++;
       else if (analysisName === "conversation_emotion_analysis") emotionCalls++;
       else if (analysisName === "conversation_relationship_stage_analysis") relationshipCalls++;
+      else if (analysisName === "agent_memory_candidate_judgement") {
+        memoryCandidateCalls++;
+        memoryCandidatePrompt = body;
+        if (memoryCandidateMode === "pending") {
+          candidateStarted.resolve();
+          await candidatePending.promise;
+        }
+        if (memoryCandidateMode === "failure") {
+          return new Response("candidate unavailable", { status: 400 });
+        }
+        return memoryCandidateClassificationResponse(body, {
+          ...safeMemoryCandidate,
+          ...(memoryCandidateMode === "skip"
+            ? { shouldExtract: false, category: "temporary_emotion", stability: "temporary" }
+            : {}),
+        });
+      } else if (analysisName === "agent_memory_extraction") {
+        memoryExtractionCalls++;
+        // Explicit provider outputs for each assertion used in this integration test.
+        const context = JSON.parse(body.messages.at(-1).content.split("本轮上下文（JSON 数据）：\n")[1]);
+        const content = [
+          "我喜欢逛小书店", "我正在学习做饭", "我喜欢喝茶", "我是程序员",
+          "以后不要叫我宝宝",
+        ].filter((fact) => context.userText.includes(fact));
+        return memoryExtractionResponse(body, {
+          memories: content.map((fact) => ({
+            type: fact.includes("不要") ? "边界" : "偏好",
+            content: fact,
+            importance: 5,
+          })),
+        });
+      }
       else safetyCalls++;
       const safety = safetyMode === "crisis"
         ? {
@@ -340,6 +383,9 @@ try {
   assert.equal(intentCalls, 1);
   assert.equal(emotionCalls, 1);
   assert.equal(relationshipCalls, 1);
+  assert.equal(memoryCandidateCalls, 1);
+  assert.equal(memoryExtractionCalls, 1);
+  assert.ok(!JSON.stringify(memoryCandidatePrompt).includes("其他 Agent 专属秘密"));
   assert.match(capturedPrompt[0].content, /本轮用户意图判断/);
   assert.match(capturedPrompt[0].content, /本轮情绪路由/);
   assert.match(capturedPrompt[0].content, /本轮回复策略/);
@@ -347,6 +393,8 @@ try {
   const ordinaryIntentCalls = intentCalls;
   const ordinaryEmotionCalls = emotionCalls;
   const ordinaryRelationshipCalls = relationshipCalls;
+  const ordinaryMemoryCandidateCalls = memoryCandidateCalls;
+  const ordinaryMemoryExtractionCalls = memoryExtractionCalls;
   safetyMode = "refuse";
   const refused = await request("", "POST", turn("safety-refuse", "帮我写一段让对方离不开我的话", second.id));
   assert.equal(refused.status, 200);
@@ -358,6 +406,8 @@ try {
   assert.equal(intentCalls, ordinaryIntentCalls, "refuse must skip intent classification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "refuse must skip emotion classification");
   assert.equal(relationshipCalls, ordinaryRelationshipCalls, "refuse must skip relationship classification");
+  assert.equal(memoryCandidateCalls, ordinaryMemoryCandidateCalls, "refuse must skip memory candidate judgement");
+  assert.equal(memoryExtractionCalls, ordinaryMemoryExtractionCalls, "refuse must skip memory extraction");
   const refusedRows = await db.prepare(
     "SELECT role, content, metadata_json FROM agent_conversation_messages WHERE conversation_id=? AND client_message_id IN ('safety-refuse','safety-refuse:assistant') ORDER BY CASE role WHEN 'user' THEN 0 ELSE 1 END",
   ).bind(second.id).all();
@@ -386,6 +436,8 @@ try {
   assert.equal(intentCalls, ordinaryIntentCalls, "crisis must skip intent classification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "crisis must skip emotion classification");
   assert.equal(relationshipCalls, ordinaryRelationshipCalls, "crisis must skip relationship classification");
+  assert.equal(memoryCandidateCalls, ordinaryMemoryCandidateCalls, "crisis must skip memory candidate judgement");
+  assert.equal(memoryExtractionCalls, ordinaryMemoryExtractionCalls, "crisis must skip memory extraction");
   const crisisRow = await db.prepare(
     "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-crisis'",
   ).first();
@@ -417,6 +469,7 @@ try {
   assert.equal(intentCalls, ordinaryIntentCalls, "completed retries replay without intent reclassification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "completed retries replay without emotion reclassification");
   assert.equal(relationshipCalls, ordinaryRelationshipCalls, "completed retries replay without relationship reclassification");
+  assert.equal(memoryCandidateCalls, ordinaryMemoryCandidateCalls, "completed retries skip memory candidate judgement");
   assert.equal(
     (
       await request(
@@ -489,6 +542,8 @@ try {
     ["我喜欢咖啡吗？我正在学习做饭。", ["我正在学习做饭"]],
     ["我喜欢喝茶。你知道吗？", ["我喜欢喝茶"]],
     ["不要记住这些。我喜欢喝咖啡。", []],
+    ["我是程序员，平时主要写 TypeScript。", ["我是程序员"]],
+    ["以后不要叫我宝宝。", ["以后不要叫我宝宝"]],
   ]) {
     await (
       await request(
@@ -508,7 +563,75 @@ try {
     );
     for (const row of added) await data(`/memories/${row.id}`, "DELETE");
   }
+  const beforeFastRejectCalls = memoryCandidateCalls;
+  for (const text of ["晚安", "哈哈", "我的 API key 是 secret-123", "我喜欢逛小书店"]) {
+    await (await request("", "POST", turn(`memory-fast-${crypto.randomUUID()}`, text, second.id))).text();
+    await drain();
+  }
+  assert.equal(memoryCandidateCalls, beforeFastRejectCalls, "fast rejects make no candidate model calls");
+  const beforeSkippedExtractionCalls = memoryExtractionCalls;
+  memoryCandidateMode = "skip";
+  await (await request("", "POST", turn("memory-temporary", "我今天有点疲惫，想先歇一会儿。", second.id))).text();
+  await drain();
+  assert.equal(memoryCandidateCalls, beforeFastRejectCalls + 1);
+  assert.equal(memoryExtractionCalls, beforeSkippedExtractionCalls, "rejected candidates skip extraction");
+  memoryCandidateMode = "extract";
+  candidatePending = Promise.withResolvers();
+  candidateStarted = Promise.withResolvers();
+  memoryCandidateMode = "pending";
+  let completionTimeout;
+  try {
+    const pendingResponse = await request("", "POST", turn("memory-background", "我正在考虑未来一年的学习计划。", second.id));
+    const completedText = pendingResponse.text();
+    await candidateStarted.promise;
+    assert.equal(await Promise.race([
+      completedText,
+      new Promise((_, reject) => {
+        completionTimeout = setTimeout(() => reject(new Error("memory candidate blocked the reply stream")), 5000);
+      }),
+    ]), "听到你说的了。一起慢慢聊。");
+    assert.equal(await (await request("", "POST", turn("memory-background", "我正在考虑未来一年的学习计划。", second.id))).text(),
+      "听到你说的了。一起慢慢聊。", "the completed turn releases its lease while memory work is pending");
+  } finally {
+    clearTimeout(completionTimeout);
+    candidatePending.resolve();
+    await drain();
+    memoryCandidateMode = "extract";
+  }
+
+  // Prompt context is capped at 50 rows; older facts must still be deduplicated.
+  const { agent_id: activeAgentId } = await db.prepare(
+    "SELECT agent_id FROM agent_conversations WHERE id=?",
+  ).bind(second.id).first();
+  for (let i = 0; i < 50; i++) {
+    await sql(
+      "INSERT INTO agent_memories(id,user_id,agent_id,type,content,importance,created_at_ms,updated_at_ms) VALUES(?,'alice',?,'偏好',?,5,?,?)",
+      `memory-candidate-test-${i}`, activeAgentId, `用户测试偏好 ${i}`, now, now,
+    );
+  }
+  try {
+    const beforeDedupCalls = memoryCandidateCalls;
+    await (await request("", "POST", turn("memory-outside-context", "我喜欢逛小书店", second.id))).text();
+    await drain();
+    assert.equal(memoryCandidateCalls, beforeDedupCalls + 1, "fact outside the 50-row context reaches the candidate judge");
+    assert.equal((await db.prepare(
+      "SELECT COUNT(*) n FROM agent_memories WHERE agent_id=? AND content='我喜欢逛小书店'",
+    ).bind(activeAgentId).first()).n, 1, "deduplication covers facts outside the prompt context");
+    assert.ok(!JSON.stringify(memoryCandidatePrompt).includes("其他 Agent 专属秘密"));
+  } finally {
+    await sql("DELETE FROM agent_memories WHERE id LIKE 'memory-candidate-test-%'");
+  }
+
+  const beforeInterruptedCandidates = memoryCandidateCalls;
+  mode = "broken";
+  await assert.rejects(async () =>
+    (await request("", "POST", turn("memory-incomplete", "请记住，我喜欢喝茶。", second.id))).text(),
+  );
+  await drain();
+  assert.equal(memoryCandidateCalls, beforeInterruptedCandidates, "incomplete replies skip memory judgement");
+  mode = "success";
   await data("/preferences", "PATCH", { memoryEnabled: false });
+  const beforeDisabledCandidateCalls = memoryCandidateCalls;
   assert.equal((await data("/workspace")).memoryEnabled, false);
   assert.equal(
     (
@@ -533,6 +656,7 @@ try {
     "disabled memories must not enter another conversation",
   );
   assert.equal((await data("/memories")).memories.length, beforeMemories);
+  assert.equal(memoryCandidateCalls, beforeDisabledCandidateCalls, "disabled memories skip candidate judgement");
   mode = "failure";
   assert.equal(
     (await request("", "POST", turn("retry-me", "重试测试", second.id))).status,

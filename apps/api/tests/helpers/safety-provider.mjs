@@ -48,6 +48,20 @@ export const safeRelationshipStage = {
   relationshipGuidance: "历史还少，先自然熟悉，保持友好和适度距离，不急着推进亲密。",
 };
 
+export const safeMemoryCandidate = {
+  shouldExtract: true,
+  confidence: 0.92,
+  category: "preference",
+  stability: "stable",
+  importance: 3,
+  reason: "用户表达了未来对话可能持续有用的偏好。",
+  candidateFacts: ["用户喜欢逛小书店"],
+};
+
+export const safeMemoryExtraction = {
+  memories: [{ type: "偏好", content: "我喜欢逛小书店", importance: 5 }],
+};
+
 export function structuredMethod(body) {
   if (body.tools?.length) return "functionCalling";
   return (body.response_format?.type ?? body.text?.format?.type) === "json_schema"
@@ -95,13 +109,13 @@ function structuredResponse(body, value, responses, idPrefix) {
 
 export function classificationResponse(body, safety = safeClassification, responses = false) {
   const name = analysisName(body);
-  const value = name === "conversation_intent_analysis"
-    ? safeIntent
-    : name === "conversation_emotion_analysis"
-      ? safeEmotion
-        : name === "conversation_relationship_stage_analysis"
-          ? safeRelationshipStage
-      : safety;
+  const value = {
+    conversation_intent_analysis: safeIntent,
+    conversation_emotion_analysis: safeEmotion,
+    conversation_relationship_stage_analysis: safeRelationshipStage,
+    agent_memory_candidate_judgement: safeMemoryCandidate,
+    agent_memory_extraction: safeMemoryExtraction,
+  }[name] ?? safety;
   return structuredResponse(body, value, responses, "analysis");
 }
 
@@ -119,4 +133,16 @@ export function relationshipClassificationResponse(
   responses = false,
 ) {
   return structuredResponse(body, relationshipStage, responses, "relationship");
+}
+
+export function memoryCandidateClassificationResponse(
+  body, candidate = safeMemoryCandidate, responses = false,
+) {
+  return structuredResponse(body, candidate, responses, "memory-candidate");
+}
+
+export function memoryExtractionResponse(
+  body, extraction = safeMemoryExtraction, responses = false,
+) {
+  return structuredResponse(body, extraction, responses, "memory-extraction");
 }

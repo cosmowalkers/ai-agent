@@ -4,6 +4,12 @@ import {
   type ChatProviderConfig,
 } from "./provider-gateway";
 
+export function getStructuredOutputMethods(providerConfig: ChatProviderConfig) {
+  return providerConfig.wireApi === "responses"
+    ? (["jsonSchema", "functionCalling", "jsonMode"] as const)
+    : (["functionCalling", "jsonSchema", "jsonMode"] as const);
+}
+
 export function buildLangChainChatModel(providerConfig: ChatProviderConfig) {
   return new ChatOpenAI({
     model: providerConfig.model,

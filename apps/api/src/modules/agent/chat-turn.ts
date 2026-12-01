@@ -23,9 +23,15 @@ import { createModelGateway } from "@/modules/agent/provider-gateway";
 import {
   analyzeConversationSafety,
   buildBoundaryResponse,
-  toSafetyMetadata,
   type ConversationSafety,
 } from "@/modules/agent/conversation-safety";
+import {
+  analyzeConversationIntent,
+  hasMemorySafeAnalysis,
+  readConversationAnalysisMetadata,
+  toConversationAnalysisMetadata,
+  type ConversationIntent,
+} from "@/modules/agent/conversation-intent";
 
 export async function runChatTurn(params: {
   db: ApiDb;
@@ -88,6 +94,8 @@ export async function runChatTurn(params: {
     [];
   let summaryMessages: typeof recentMessages = [];
   let safety: ConversationSafety;
+  let intent: ConversationIntent | null;
+  let analysisMetadata: string;
   let responsesProtocol = false;
   let upstream: Response;
   try {
@@ -157,27 +165,54 @@ export async function runChatTurn(params: {
     }));
     // A subsequent safe turn must not copy an earlier blocked turn into memory.
     summaryMessages = priorMessages.filter((message) => {
-      if (!message.metadataJson) return true; // Preserve pre-analysis history.
-      try {
-        const metadata = JSON.parse(message.metadataJson);
-        return metadata.analysisVersion === "conversation-safety-v1" &&
-          metadata.safety?.allowMemoryExtraction === true;
-      } catch {
-        return false;
-      }
+      return hasMemorySafeAnalysis(message.metadataJson);
     }).map((message) => ({
       role: message.role as "user" | "assistant", content: message.content,
     }));
-    safety = await analyzeConversationSafety({
-      providerConfig: modelGateway.providerConfig,
-      agentName: agent.name,
-      agentGuardrails: agent.guardrailsPrompt,
-      activeMemories: memories,
-      recentMessages,
-      userText,
-      signal: abort.signal,
-    });
+    const persistedAnalysis = readConversationAnalysisMetadata(
+      existingUser?.metadataJson ?? null,
+    );
+    if (persistedAnalysis) {
+      safety = persistedAnalysis.safety;
+      const persistedBoundaryResponse = buildBoundaryResponse(safety);
+      intent = persistedBoundaryResponse
+        ? null
+        : persistedAnalysis.intent ?? await analyzeConversationIntent({
+            providerConfig: modelGateway.providerConfig,
+            agentName: agent.name,
+            agentGuardrails: agent.guardrailsPrompt,
+            safety,
+            activeMemories: memories,
+            recentMessages,
+            userText,
+            signal: abort.signal,
+          });
+    } else {
+      safety = await analyzeConversationSafety({
+        providerConfig: modelGateway.providerConfig,
+        agentName: agent.name,
+        agentGuardrails: agent.guardrailsPrompt,
+        activeMemories: memories,
+        recentMessages,
+        userText,
+        signal: abort.signal,
+      });
+      const boundaryResponse = buildBoundaryResponse(safety);
+      intent = boundaryResponse
+        ? null
+        : await analyzeConversationIntent({
+            providerConfig: modelGateway.providerConfig,
+            agentName: agent.name,
+            agentGuardrails: agent.guardrailsPrompt,
+            safety,
+            activeMemories: memories,
+            recentMessages,
+            userText,
+            signal: abort.signal,
+          });
+    }
     abort.signal.throwIfAborted();
+    analysisMetadata = toConversationAnalysisMetadata({ safety, intent });
     const persistedUser = await insertAgentConversationMessage({
       db,
       id: crypto.randomUUID(),
@@ -188,7 +223,7 @@ export async function runChatTurn(params: {
       content: userText,
       status: "completed",
       clientMessageId: lastMessage.id,
-      metadataJson: toSafetyMetadata(safety),
+      metadataJson: analysisMetadata,
       nowMs: Date.now(),
     });
     if (
@@ -200,7 +235,7 @@ export async function runChatTurn(params: {
     sourceMessageId = persistedUser.row.id;
     if (!persistedUser.inserted) {
       await db.update(agentConversationMessages)
-        .set({ metadataJson: toSafetyMetadata(safety) })
+        .set({ metadataJson: analysisMetadata })
         .where(and(
           eq(agentConversationMessages.id, sourceMessageId),
           eq(agentConversationMessages.userId, userId),
@@ -231,6 +266,7 @@ export async function runChatTurn(params: {
         agent,
         memories,
         safety,
+        intent,
         summary: conversation.summary,
         history: recentMessages,
         latestUserText: userText,
@@ -258,7 +294,7 @@ export async function runChatTurn(params: {
           content,
           status: completed ? "completed" : "failed",
           createdAtMs: Date.now(),
-          metadataJson: toSafetyMetadata(safety),
+          metadataJson: analysisMetadata,
         })
         .where(
           and(
@@ -279,7 +315,7 @@ export async function runChatTurn(params: {
         content,
         status: completed ? "completed" : "failed",
         clientMessageId: assistantClientId,
-        metadataJson: toSafetyMetadata(safety),
+        metadataJson: analysisMetadata,
         nowMs: Date.now(),
       });
     }

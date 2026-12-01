@@ -1,4 +1,8 @@
 import { getSafetySystemInstruction, type ConversationSafety } from "./conversation-safety";
+import {
+  getIntentSystemInstruction,
+  type ConversationIntent,
+} from "./conversation-intent";
 
 type PromptMessage = {
   role: "system" | "user" | "assistant";
@@ -43,6 +47,7 @@ export function buildAgentChatPrompt(params: {
   history: AgentPromptHistoryMessage[];
   latestUserText: string;
   safety: ConversationSafety;
+  intent: ConversationIntent | null;
 }): PromptMessage[] {
   const messages: PromptMessage[] = [
     {
@@ -67,6 +72,7 @@ export function buildAgentChatPrompt(params: {
           : "",
         params.summary ? `此前对话摘要：${params.summary}` : "",
         getSafetySystemInstruction(params.safety),
+        getIntentSystemInstruction(params.intent),
       ]
         .filter(Boolean)
         .join("\n"),

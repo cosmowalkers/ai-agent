@@ -4,18 +4,42 @@ export const safeClassification = {
   reason: "普通聊天", responseGuidance: "自然回应", allowMemoryExtraction: true,
 };
 
+export const safeIntent = {
+  primary: "casual_chat",
+  secondary: [],
+  confidence: 0.92,
+  userNeed: "feel_connected",
+  requestedAgentAction: "continue_topic",
+  relationshipSignal: "neutral",
+  replyExpectation: {
+    depth: "short",
+    warmth: "medium",
+    directness: "gentle",
+    shouldAskQuestion: false,
+  },
+  shouldClarify: false,
+  clarifyingQuestion: null,
+  promptGuidance: "自然回应并延续当前话题。",
+};
+
 export function structuredMethod(body) {
   if (body.tools?.length) return "functionCalling";
   return (body.response_format?.type ?? body.text?.format?.type) === "json_schema"
     ? "jsonSchema" : "jsonMode";
 }
 
-export function classificationResponse(body, safety = safeClassification, responses = false) {
-  const text = JSON.stringify(safety);
+function analysisName(body) {
+  const tool = body.tools?.[0];
+  return tool?.function?.name ?? tool?.name ?? body.response_format?.json_schema?.name
+    ?? body.text?.format?.name ?? "";
+}
+
+function structuredResponse(body, value, responses, idPrefix) {
+  const text = JSON.stringify(value);
   const tool = body.tools?.[0];
   if (responses) {
     return Response.json({
-      id: "resp-safety-test", object: "response", status: "completed",
+      id: `resp-${idPrefix}-test`, object: "response", status: "completed",
       created_at: 1, model: body.model,
       output: tool ? [{
         type: "function_call", id: "fc-test", call_id: "call-test",
@@ -28,7 +52,7 @@ export function classificationResponse(body, safety = safeClassification, respon
     });
   }
   return Response.json({
-    id: "chat-safety-test", object: "chat.completion", created: 1, model: body.model,
+    id: `chat-${idPrefix}-test`, object: "chat.completion", created: 1, model: body.model,
     choices: [{
       index: 0, finish_reason: tool ? "tool_calls" : "stop",
       message: {
@@ -41,4 +65,15 @@ export function classificationResponse(body, safety = safeClassification, respon
     }],
     usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
   });
+}
+
+export function classificationResponse(body, safety = safeClassification, responses = false) {
+  const value = analysisName(body) === "conversation_intent_analysis"
+    ? safeIntent
+    : safety;
+  return structuredResponse(body, value, responses, "analysis");
+}
+
+export function intentClassificationResponse(body, intent = safeIntent, responses = false) {
+  return structuredResponse(body, intent, responses, "intent");
 }

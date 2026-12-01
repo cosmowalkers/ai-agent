@@ -134,9 +134,10 @@ try {
   assert.equal(replay.status, 200);
   assert.equal(await replay.text(), "先说一点。再慢慢聊。");
   assert.equal(upstreamRequests, 1, "completed retries must replay stored text");
-  assert.equal(safetyRequests, 1, "Worker executes LangChain once and replays without reclassification");
+  assert.equal(safetyRequests, 2, "Worker executes safety and intent LangChain once and replays without reclassification");
   const metadata = await db.prepare("SELECT metadata_json FROM agent_conversation_messages WHERE role='user'").first();
   assert.equal(JSON.parse(metadata.metadata_json).safety.safetyLevel, "safe", "Worker must parse structured output, not silently fall back");
+  assert.equal(JSON.parse(metadata.metadata_json).intent.primary, "casual_chat", "Worker must persist intent analysis");
   console.log("PASS: HTTP client receives partial text before generation finishes, with browser compression negotiation; completed retries still replay.");
 } finally {
   tail.resolve();

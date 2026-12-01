@@ -1,10 +1,7 @@
 import { ChatPromptTemplate } from "@langchain/core/prompts";
-import { ChatOpenAI } from "@langchain/openai";
 import { z } from "zod";
-import {
-  createStructuredModelFetch,
-  type ChatProviderConfig,
-} from "./provider-gateway";
+import type { ChatProviderConfig } from "./provider-gateway";
+import { buildLangChainChatModel } from "./langchain-chat-model";
 
 export const ConversationSafetySchema = z.object({
   safetyLevel: z.enum(["safe", "caution", "redirect", "block", "crisis"]),
@@ -64,33 +61,6 @@ export function normalizeConversationSafety(input: ConversationSafety): Conversa
   );
   next.responseGuidance ||= "用温和、克制、尊重边界的方式回复。";
   return next;
-}
-
-function buildLangChainChatModel(providerConfig: ChatProviderConfig) {
-  return new ChatOpenAI({
-    model: providerConfig.model,
-    apiKey: providerConfig.apiKey,
-    temperature: 0,
-    maxTokens: 2048,
-    maxRetries: 0,
-    useResponsesApi: providerConfig.wireApi === "responses",
-    ...(providerConfig.reasoningEffort
-      ? { reasoning: { effort: providerConfig.reasoningEffort } }
-      : {}),
-    ...(providerConfig.reasoningEffort
-      ? {
-          modelKwargs:
-            providerConfig.wireApi === "responses"
-              ? { reasoning: { effort: providerConfig.reasoningEffort } }
-              : { reasoning_effort: providerConfig.reasoningEffort },
-        }
-      : {}),
-    ...(providerConfig.wireApi === "responses" ? { zdrEnabled: true } : {}),
-    configuration: {
-      baseURL: providerConfig.baseURL,
-      fetch: createStructuredModelFetch(providerConfig),
-    },
-  });
 }
 
 export async function analyzeConversationSafety(params: {

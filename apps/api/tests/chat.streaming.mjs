@@ -136,10 +136,13 @@ try {
   assert.equal(upstreamRequests, 1, "completed retries must replay stored text");
   assert.equal(safetyRequests, 3, "Worker executes safety, intent and emotion analysis once and replays without reclassification");
   const metadata = await db.prepare("SELECT metadata_json FROM agent_conversation_messages WHERE role='user'").first();
-  assert.equal(JSON.parse(metadata.metadata_json).safety.safetyLevel, "safe", "Worker must parse structured output, not silently fall back");
-  assert.equal(JSON.parse(metadata.metadata_json).intent.primary, "casual_chat", "Worker must persist intent analysis");
-  assert.equal(JSON.parse(metadata.metadata_json).emotion.primaryEmotion, "neutral", "Worker must persist emotion analysis");
-  assert.equal(JSON.parse(metadata.metadata_json).route.route, "light_companion", "Worker must persist emotion route");
+  const metadataJson = JSON.parse(metadata.metadata_json);
+  assert.equal(metadataJson.analysisVersion, "conversation-understanding-v2");
+  assert.equal(metadataJson.safety.safetyLevel, "safe", "Worker must parse structured output, not silently fall back");
+  assert.equal(metadataJson.intent.primary, "casual_chat", "Worker must persist intent analysis");
+  assert.equal(metadataJson.emotion.primaryEmotion, "neutral", "Worker must persist emotion analysis");
+  assert.equal(metadataJson.route.route, "light_companion", "Worker must persist emotion route");
+  assert.equal(metadataJson.replyPolicy.policy, "warm_companion", "Worker must persist reply policy");
   console.log("PASS: HTTP client receives partial text before generation finishes, with browser compression negotiation; completed retries still replay.");
 } finally {
   tail.resolve();

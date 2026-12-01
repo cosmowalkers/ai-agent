@@ -116,6 +116,17 @@ try {
   assert.equal(
     hasMemorySafeAnalysis(
       JSON.stringify({
+        analysisVersion: "conversation-understanding-v2",
+        safety,
+        intent: validIntent,
+        replyPolicy: null,
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    hasMemorySafeAnalysis(
+      JSON.stringify({
         analysisVersion: "conversation-analysis-v1",
         safety: { ...safety, allowMemoryExtraction: false },
         intent: validIntent,

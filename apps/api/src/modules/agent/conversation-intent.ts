@@ -435,6 +435,7 @@ export function hasMemorySafeAnalysis(metadataJson: string | null) {
     };
     if (
       metadata.analysisVersion === "conversation-analysis-v1" ||
+      metadata.analysisVersion === "conversation-understanding-v2" ||
       metadata.analysisVersion === "conversation-understanding-v1"
     ) {
       return metadata.safety?.allowMemoryExtraction === true;
@@ -461,6 +462,7 @@ export function readConversationAnalysisMetadata(metadataJson: string | null): {
     };
     if (
       metadata.analysisVersion !== "conversation-analysis-v1" &&
+      metadata.analysisVersion !== "conversation-understanding-v2" &&
       metadata.analysisVersion !== "conversation-understanding-v1" &&
       metadata.analysisVersion !== "conversation-safety-v1"
     ) {
@@ -469,7 +471,9 @@ export function readConversationAnalysisMetadata(metadataJson: string | null): {
     const safety = ConversationSafetySchema.safeParse(metadata.safety);
     if (!safety.success) return null;
     const intent =
-      metadata.analysisVersion === "conversation-analysis-v1" &&
+      (metadata.analysisVersion === "conversation-analysis-v1" ||
+        metadata.analysisVersion === "conversation-understanding-v2" ||
+        metadata.analysisVersion === "conversation-understanding-v1") &&
       metadata.intent !== null &&
       metadata.intent !== undefined
         ? ConversationIntentSchema.safeParse(metadata.intent)

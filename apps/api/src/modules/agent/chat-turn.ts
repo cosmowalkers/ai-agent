@@ -33,11 +33,13 @@ import {
 import {
   analyzeConversationEmotion,
   analyzeConversationUnderstanding,
+  buildReplyPolicy,
   buildEmotionRoute,
   readConversationUnderstandingMetadata,
   toConversationUnderstandingMetadata,
   type ConversationEmotion,
   type EmotionRoute,
+  type ReplyPolicy,
 } from "@/modules/agent/conversation-understanding";
 
 export async function runChatTurn(params: {
@@ -104,6 +106,7 @@ export async function runChatTurn(params: {
   let intent: ConversationIntent | null;
   let emotion: ConversationEmotion | null;
   let route: EmotionRoute | null;
+  let replyPolicy: ReplyPolicy | null;
   let analysisMetadata: string;
   let responsesProtocol = false;
   let upstream: Response;
@@ -188,6 +191,7 @@ export async function runChatTurn(params: {
         intent = null;
         emotion = null;
         route = null;
+        replyPolicy = null;
       } else {
         intent = persistedAnalysis.intent ?? await analyzeConversationIntent({
           providerConfig: modelGateway.providerConfig,
@@ -215,6 +219,12 @@ export async function runChatTurn(params: {
           intent,
           emotion,
         });
+        replyPolicy = persistedAnalysis.replyPolicy ?? buildReplyPolicy({
+          safety,
+          intent,
+          emotion,
+          route,
+        });
       }
     } else {
       safety = await analyzeConversationSafety({
@@ -231,6 +241,7 @@ export async function runChatTurn(params: {
         intent = null;
         emotion = null;
         route = null;
+        replyPolicy = null;
       } else {
         const understanding = await analyzeConversationUnderstanding({
           providerConfig: modelGateway.providerConfig,
@@ -245,6 +256,7 @@ export async function runChatTurn(params: {
         intent = understanding.intent;
         emotion = understanding.emotion;
         route = understanding.route;
+        replyPolicy = understanding.replyPolicy;
       }
     }
     abort.signal.throwIfAborted();
@@ -253,6 +265,7 @@ export async function runChatTurn(params: {
       intent,
       emotion,
       route,
+      replyPolicy,
     });
     const persistedUser = await insertAgentConversationMessage({
       db,
@@ -310,6 +323,7 @@ export async function runChatTurn(params: {
         intent,
         emotion,
         route,
+        replyPolicy,
         summary: conversation.summary,
         history: recentMessages,
         latestUserText: userText,

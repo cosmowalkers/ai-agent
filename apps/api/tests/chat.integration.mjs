@@ -339,6 +339,7 @@ try {
   assert.equal(emotionCalls, 1);
   assert.match(capturedPrompt[0].content, /本轮用户意图判断/);
   assert.match(capturedPrompt[0].content, /本轮情绪路由/);
+  assert.match(capturedPrompt[0].content, /本轮回复策略/);
   const ordinaryIntentCalls = intentCalls;
   const ordinaryEmotionCalls = emotionCalls;
   safetyMode = "refuse";
@@ -357,11 +358,12 @@ try {
   assert.equal(refusedRows.results.length, 2);
   const refusedUserMetadata = JSON.parse(refusedRows.results[0].metadata_json);
   const refusedAssistantMetadata = JSON.parse(refusedRows.results[1].metadata_json);
-  assert.equal(refusedUserMetadata.analysisVersion, "conversation-understanding-v1");
+  assert.equal(refusedUserMetadata.analysisVersion, "conversation-understanding-v2");
   assert.equal(refusedUserMetadata.safety.allowMemoryExtraction, false);
   assert.equal(refusedUserMetadata.intent, null);
   assert.equal(refusedUserMetadata.emotion, null);
   assert.equal(refusedUserMetadata.route, null);
+  assert.equal(refusedUserMetadata.replyPolicy, null);
   assert.equal(refusedAssistantMetadata.safety.boundaryAction, "refuse");
   const memoryCountBeforeSafety = (await data("/memories")).memories.length;
   assert.equal(memoryCountBeforeSafety > 0, true);

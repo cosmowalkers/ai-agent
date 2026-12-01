@@ -5,8 +5,10 @@ import {
 } from "./conversation-intent";
 import {
   getEmotionRouteSystemInstruction,
+  getReplyPolicySystemInstruction,
   type ConversationEmotion,
   type EmotionRoute,
+  type ReplyPolicy,
 } from "./conversation-understanding";
 
 type PromptMessage = {
@@ -55,6 +57,7 @@ export function buildAgentChatPrompt(params: {
   intent: ConversationIntent | null;
   emotion?: ConversationEmotion | null;
   route?: EmotionRoute | null;
+  replyPolicy?: ReplyPolicy | null;
 }): PromptMessage[] {
   const messages: PromptMessage[] = [
     {
@@ -84,6 +87,7 @@ export function buildAgentChatPrompt(params: {
           emotion: params.emotion ?? null,
           route: params.route ?? null,
         }),
+        getReplyPolicySystemInstruction(params.replyPolicy ?? null),
       ]
         .filter(Boolean)
         .join("\n"),

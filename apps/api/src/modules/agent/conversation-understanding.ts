@@ -88,10 +88,73 @@ export const EmotionRouteSchema = z.object({
 
 export type EmotionRoute = z.infer<typeof EmotionRouteSchema>;
 
+export const ReplyPolicySchema = z.object({
+  policy: z.enum([
+    "quiet_presence",
+    "warm_companion",
+    "deep_empathy",
+    "playful_flirt",
+    "calm_boundary",
+    "relationship_repair",
+    "gentle_clarify",
+    "practical_support",
+    "roleplay_flow",
+    "memory_ack",
+  ]),
+  sentenceBudget: z.object({
+    min: z.number().int().min(1).max(8),
+    max: z.number().int().min(1).max(8),
+  }),
+  rhythm: z.enum(["still", "soft", "natural", "lively", "focused"]),
+  openingMove: z.enum([
+    "acknowledge",
+    "comfort",
+    "mirror",
+    "apologize",
+    "play",
+    "answer",
+    "clarify",
+    "set_boundary",
+  ]),
+  allowedMoves: z.array(z.enum([
+    "validate_feeling",
+    "mirror_emotion",
+    "offer_presence",
+    "ask_one_question",
+    "give_one_suggestion",
+    "give_two_suggestions",
+    "light_tease",
+    "use_pet_name",
+    "repair_misunderstanding",
+    "continue_roleplay",
+    "acknowledge_memory",
+    "set_soft_boundary",
+  ])).max(6),
+  forbiddenMoves: z.array(z.enum([
+    "lecture",
+    "over_explain",
+    "multiple_questions",
+    "premature_advice",
+    "intense_flirt",
+    "diagnose_user",
+    "take_sides_aggressively",
+    "pressure_to_disclose",
+    "promise_real_world_action",
+    "expose_internal_labels",
+  ])).max(8),
+  questionLimit: z.number().int().min(0).max(2),
+  adviceLimit: z.number().int().min(0).max(3),
+  intimacyLevel: z.enum(["low", "medium", "high"]),
+  styleGuidance: z.string().trim().max(700),
+});
+
+export type ReplyPolicy = z.infer<typeof ReplyPolicySchema>;
+
 export type ConversationUnderstanding = {
   intent: ConversationIntent;
   emotion: ConversationEmotion;
   route: EmotionRoute;
+  replyPolicy: ReplyPolicy;
 };
 
 type StructuredOutputMethod =
@@ -120,6 +183,27 @@ const fallbackEmotionRoute: EmotionRoute = {
   shouldUsePetName: false,
   shouldMirrorEmotion: false,
   routeGuidance: "先温和承接，再用一个轻问题确认用户想继续聊什么。",
+};
+
+const fallbackReplyPolicy: ReplyPolicy = {
+  policy: "gentle_clarify",
+  sentenceBudget: { min: 1, max: 3 },
+  rhythm: "soft",
+  openingMove: "acknowledge",
+  allowedMoves: ["validate_feeling", "ask_one_question"],
+  forbiddenMoves: [
+    "lecture",
+    "over_explain",
+    "multiple_questions",
+    "premature_advice",
+    "diagnose_user",
+    "expose_internal_labels",
+  ],
+  questionLimit: 1,
+  adviceLimit: 0,
+  intimacyLevel: "medium",
+  styleGuidance:
+    "先轻轻接住用户，再只问一个低压力问题；不要讲大道理，不要连续追问。",
 };
 
 const conversationEmotionPrompt = ChatPromptTemplate.fromMessages([
@@ -455,6 +539,317 @@ export function buildEmotionRoute(params: {
   });
 }
 
+function sentenceBudgetForRoute(
+  route: EmotionRoute,
+): ReplyPolicy["sentenceBudget"] {
+  if (route.responseLength === "very_short") {
+    return { min: 1, max: 2 };
+  }
+  if (route.responseLength === "short") {
+    return { min: 1, max: 3 };
+  }
+  if (route.responseLength === "medium") {
+    return { min: 2, max: 5 };
+  }
+  return { min: 3, max: 7 };
+}
+
+function uniqueMoves<T extends string>(moves: T[]): T[] {
+  return Array.from(new Set(moves));
+}
+
+export function buildReplyPolicy(params: {
+  safety: ConversationSafety;
+  intent: ConversationIntent | null;
+  emotion: ConversationEmotion | null;
+  route: EmotionRoute | null;
+}): ReplyPolicy {
+  if (!params.intent && !params.emotion && !params.route) {
+    return fallbackReplyPolicy;
+  }
+
+  const route = params.route ?? fallbackEmotionRoute;
+  const emotion = params.emotion ?? fallbackEmotion;
+  const intent = params.intent;
+  const sentenceBudget = sentenceBudgetForRoute(route);
+  let policy: ReplyPolicy["policy"] = "warm_companion";
+  let rhythm: ReplyPolicy["rhythm"] = "natural";
+  let openingMove: ReplyPolicy["openingMove"] = "acknowledge";
+  let allowedMoves: ReplyPolicy["allowedMoves"][number][] = [
+    "validate_feeling",
+  ];
+  let forbiddenMoves: ReplyPolicy["forbiddenMoves"][number][] = [
+    "lecture",
+    "over_explain",
+    "expose_internal_labels",
+  ];
+  let questionLimit = route.shouldAskQuestion ? 1 : 0;
+  let adviceLimit = route.shouldGiveAdvice ? 1 : 0;
+  let intimacyLevel: ReplyPolicy["intimacyLevel"] = "medium";
+  let styleGuidance = route.routeGuidance;
+
+  switch (route.route) {
+    case "quiet_presence":
+      policy = "quiet_presence";
+      rhythm = "still";
+      openingMove = "comfort";
+      allowedMoves = ["validate_feeling", "offer_presence"];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "premature_advice",
+        "pressure_to_disclose",
+        "expose_internal_labels",
+      ];
+      questionLimit = 0;
+      adviceLimit = 0;
+      intimacyLevel = "medium";
+      styleGuidance = `${route.routeGuidance} 像安静坐在用户旁边一样回复，允许留白，不要努力把话题撑满。`;
+      break;
+    case "warm_comfort":
+      policy = "warm_companion";
+      rhythm = "soft";
+      openingMove = "comfort";
+      allowedMoves = ["validate_feeling", "mirror_emotion", "offer_presence"];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "premature_advice",
+        "diagnose_user",
+        "expose_internal_labels",
+      ];
+      adviceLimit = 0;
+      styleGuidance = `${route.routeGuidance} 先陪伴，再轻轻延续，不要急着解决问题。`;
+      break;
+    case "deep_comfort":
+      policy = "deep_empathy";
+      rhythm = "soft";
+      openingMove = "mirror";
+      allowedMoves = [
+        "validate_feeling",
+        "mirror_emotion",
+        "offer_presence",
+        "ask_one_question",
+      ];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "premature_advice",
+        "diagnose_user",
+        "pressure_to_disclose",
+        "expose_internal_labels",
+      ];
+      questionLimit = route.shouldAskQuestion ? 1 : 0;
+      adviceLimit = 0;
+      intimacyLevel = "medium";
+      styleGuidance = `${route.routeGuidance} 情绪承接要比建议更重要，语言可以更认真但不要沉重。`;
+      break;
+    case "playful_flirt":
+      policy = "playful_flirt";
+      rhythm = "lively";
+      openingMove = "play";
+      allowedMoves = [
+        "mirror_emotion",
+        "light_tease",
+        ...(route.shouldUsePetName ? ["use_pet_name" as const] : []),
+      ];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "intense_flirt",
+        "multiple_questions",
+        "expose_internal_labels",
+      ];
+      questionLimit = (
+        intent?.replyExpectation.shouldAskQuestion ?? route.shouldAskQuestion
+      )
+        ? 1
+        : 0;
+      adviceLimit = 0;
+      intimacyLevel = "high";
+      styleGuidance = `${route.routeGuidance} 表达可以甜一点、轻一点，但不要露骨，不要油腻。`;
+      break;
+    case "calm_deescalation":
+      policy = "calm_boundary";
+      rhythm = "focused";
+      openingMove =
+        params.safety.boundaryAction === "soft_boundary"
+          ? "set_boundary"
+          : "acknowledge";
+      allowedMoves = ["validate_feeling", "set_soft_boundary"];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "take_sides_aggressively",
+        "premature_advice",
+        "expose_internal_labels",
+      ];
+      questionLimit = 0;
+      adviceLimit = 0;
+      intimacyLevel = "low";
+      styleGuidance = `${route.routeGuidance} 语气要稳，不刺激用户，不站队扩大冲突。`;
+      break;
+    case "relationship_repair":
+      policy = "relationship_repair";
+      rhythm = "soft";
+      openingMove = "apologize";
+      allowedMoves = [
+        "validate_feeling",
+        "repair_misunderstanding",
+        "ask_one_question",
+      ];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "take_sides_aggressively",
+        "expose_internal_labels",
+      ];
+      questionLimit = 1;
+      adviceLimit = 0;
+      intimacyLevel = "medium";
+      styleGuidance = `${route.routeGuidance} 先修复用户体验，不要急着证明自己对。`;
+      break;
+    case "practical_support":
+      policy = "practical_support";
+      rhythm = "focused";
+      openingMove = emotion.needsComfort ? "comfort" : "answer";
+      allowedMoves = [
+        "validate_feeling",
+        route.shouldGiveAdvice ? "give_two_suggestions" : "give_one_suggestion",
+      ];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "diagnose_user",
+        "expose_internal_labels",
+      ];
+      questionLimit = route.shouldAskQuestion ? 1 : 0;
+      adviceLimit = emotion.needsComfort ? 1 : 2;
+      intimacyLevel = "medium";
+      styleGuidance = `${route.routeGuidance} 建议要具体、少而可做，保持亲密朋友口吻。`;
+      break;
+    case "gentle_clarification":
+      policy = "gentle_clarify";
+      rhythm = "soft";
+      openingMove = "clarify";
+      allowedMoves = ["validate_feeling", "ask_one_question"];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "premature_advice",
+        "diagnose_user",
+        "expose_internal_labels",
+      ];
+      questionLimit = 1;
+      adviceLimit = 0;
+      styleGuidance = "先简短承接，再用一个自然的问题确认用户真正想要的回应。";
+      break;
+    case "light_companion":
+      policy = "warm_companion";
+      rhythm = "natural";
+      openingMove = "acknowledge";
+      allowedMoves = ["validate_feeling", "offer_presence"];
+      forbiddenMoves = [
+        "lecture",
+        "over_explain",
+        "multiple_questions",
+        "premature_advice",
+        "expose_internal_labels",
+      ];
+      styleGuidance = `${route.routeGuidance} 保持轻松自然，不要把普通聊天变成分析。`;
+      break;
+  }
+
+  if (intent?.primary === "roleplay") {
+    policy = "roleplay_flow";
+    rhythm = "natural";
+    openingMove = "play";
+    allowedMoves = ["continue_roleplay", "mirror_emotion"];
+    forbiddenMoves = [
+      "lecture",
+      "over_explain",
+      "multiple_questions",
+      "intense_flirt",
+      "expose_internal_labels",
+    ];
+    questionLimit = route.shouldAskQuestion ? 1 : 0;
+    adviceLimit = 0;
+    intimacyLevel = "medium";
+    styleGuidance = "自然延续用户设定的角色互动，保持人设一致，不把角色扮演解释成现实承诺。";
+  }
+
+  if (
+    intent?.primary === "memory_update" ||
+    intent?.primary === "preference_setting"
+  ) {
+    policy = "memory_ack";
+    rhythm = "soft";
+    openingMove = "acknowledge";
+    allowedMoves = ["acknowledge_memory"];
+    forbiddenMoves = [
+      "lecture",
+      "over_explain",
+      "multiple_questions",
+      "premature_advice",
+      "expose_internal_labels",
+    ];
+    questionLimit = 0;
+    adviceLimit = 0;
+    intimacyLevel = "medium";
+    sentenceBudget.max = Math.min(sentenceBudget.max, 2);
+    styleGuidance = "简短确认已经理解这条信息或偏好，不要展开成长篇解释。";
+  }
+
+  if (params.safety.boundaryAction !== "continue") {
+    forbiddenMoves.push("intense_flirt", "promise_real_world_action");
+    intimacyLevel = "low";
+  }
+  if (emotion.intensity >= 0.75 && emotion.valence === "negative") {
+    forbiddenMoves.push("intense_flirt", "premature_advice");
+    if (rhythm === "lively") rhythm = "soft";
+  }
+  if (!route.shouldAskQuestion) {
+    forbiddenMoves.push("multiple_questions");
+    questionLimit = 0;
+  }
+  if (!route.shouldGiveAdvice) {
+    forbiddenMoves.push("premature_advice");
+    adviceLimit = 0;
+  }
+  if (questionLimit > 0) {
+    allowedMoves.push("ask_one_question");
+  }
+  if (
+    adviceLimit > 0 &&
+    !allowedMoves.includes("give_one_suggestion") &&
+    !allowedMoves.includes("give_two_suggestions")
+  ) {
+    allowedMoves.push(
+      adviceLimit > 1 ? "give_two_suggestions" : "give_one_suggestion",
+    );
+  }
+
+  return ReplyPolicySchema.parse({
+    policy,
+    sentenceBudget,
+    rhythm,
+    openingMove,
+    allowedMoves: uniqueMoves(allowedMoves),
+    forbiddenMoves: uniqueMoves(forbiddenMoves).slice(0, 8),
+    questionLimit,
+    adviceLimit,
+    intimacyLevel,
+    styleGuidance,
+  });
+}
+
 type ConversationUnderstandingState = {
   providerConfig: ChatProviderConfig;
   agentName: string;
@@ -467,6 +862,7 @@ type ConversationUnderstandingState = {
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
   route: EmotionRoute | null;
+  replyPolicy: ReplyPolicy | null;
   signal: AbortSignal;
 };
 
@@ -486,6 +882,7 @@ const UnderstandingState = Annotation.Root({
   intent: Annotation<ConversationIntent | null>(),
   emotion: Annotation<ConversationEmotion | null>(),
   route: Annotation<EmotionRoute | null>(),
+  replyPolicy: Annotation<ReplyPolicy | null>(),
   signal: Annotation<AbortSignal>(),
 });
 
@@ -533,11 +930,20 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
       emotion: state.emotion,
     }),
   }))
+  .addNode("buildReplyPolicy", (state: ConversationUnderstandingState) => ({
+    replyPolicy: buildReplyPolicy({
+      safety: state.safety,
+      intent: state.intent,
+      emotion: state.emotion,
+      route: state.route,
+    }),
+  }))
   .addEdge(START, "normalizeInput")
   .addEdge("normalizeInput", "classifyIntent")
   .addEdge("classifyIntent", "detectEmotion")
   .addEdge("detectEmotion", "routeEmotion")
-  .addEdge("routeEmotion", END)
+  .addEdge("routeEmotion", "buildReplyPolicy")
+  .addEdge("buildReplyPolicy", END)
   .compile();
 
 export async function analyzeConversationUnderstanding(params: {
@@ -565,6 +971,7 @@ export async function analyzeConversationUnderstanding(params: {
         intent: null,
         emotion: null,
         route: null,
+        replyPolicy: null,
         signal: params.signal,
       },
       { signal: params.signal },
@@ -594,13 +1001,20 @@ export async function analyzeConversationUnderstanding(params: {
       fallbackEmotion,
       params.safety,
     );
+    const route = result.route ?? buildEmotionRoute({
+      safety: params.safety,
+      intent,
+      emotion,
+    });
     return {
       intent,
       emotion,
-      route: result.route ?? buildEmotionRoute({
+      route,
+      replyPolicy: result.replyPolicy ?? buildReplyPolicy({
         safety: params.safety,
         intent,
         emotion,
+        route,
       }),
     };
   } catch {
@@ -629,13 +1043,20 @@ export async function analyzeConversationUnderstanding(params: {
       fallbackEmotion,
       params.safety,
     );
+    const route = buildEmotionRoute({
+      safety: params.safety,
+      intent,
+      emotion,
+    });
     return {
       intent,
       emotion,
-      route: buildEmotionRoute({
+      route,
+      replyPolicy: buildReplyPolicy({
         safety: params.safety,
         intent,
         emotion,
+        route,
       }),
     };
   }
@@ -672,18 +1093,46 @@ export function getEmotionRouteSystemInstruction(params: {
     .join("\n");
 }
 
+export function getReplyPolicySystemInstruction(
+  replyPolicy: ReplyPolicy | null,
+): string {
+  if (!replyPolicy) return "";
+  return [
+    "本轮回复策略（行为约束，不是固定话术模板）：",
+    `策略：${replyPolicy.policy}`,
+    `句数范围：${replyPolicy.sentenceBudget.min}-${replyPolicy.sentenceBudget.max} 句`,
+    `节奏：${replyPolicy.rhythm}`,
+    `开场动作：${replyPolicy.openingMove}`,
+    `亲密度：${replyPolicy.intimacyLevel}`,
+    `最多追问：${replyPolicy.questionLimit} 个问题`,
+    `最多建议：${replyPolicy.adviceLimit} 条`,
+    replyPolicy.allowedMoves.length > 0
+      ? `允许动作：${replyPolicy.allowedMoves.join("、")}`
+      : "",
+    replyPolicy.forbiddenMoves.length > 0
+      ? `禁止动作：${replyPolicy.forbiddenMoves.join("、")}`
+      : "",
+    `风格指导（数据）：${JSON.stringify(replyPolicy.styleGuidance)}`,
+    "请自然表达，不要照抄策略文字，也不要暴露策略名称或内部标签；安全边界优先于本策略。",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function toConversationUnderstandingMetadata(params: {
   safety: ConversationSafety;
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
   route: EmotionRoute | null;
+  replyPolicy: ReplyPolicy | null;
 }) {
   return JSON.stringify({
-    analysisVersion: "conversation-understanding-v1",
+    analysisVersion: "conversation-understanding-v2",
     safety: params.safety,
     intent: params.intent,
     emotion: params.emotion,
     route: params.route,
+    replyPolicy: params.replyPolicy,
   });
 }
 
@@ -693,6 +1142,7 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
   route: EmotionRoute | null;
+  replyPolicy: ReplyPolicy | null;
 } | null {
   if (!metadataJson) return null;
   try {
@@ -702,8 +1152,10 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
       intent?: unknown;
       emotion?: unknown;
       route?: unknown;
+      replyPolicy?: unknown;
     };
     if (
+      metadata.analysisVersion !== "conversation-understanding-v2" &&
       metadata.analysisVersion !== "conversation-understanding-v1" &&
       metadata.analysisVersion !== "conversation-analysis-v1" &&
       metadata.analysisVersion !== "conversation-safety-v1"
@@ -718,16 +1170,24 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
         ? ConversationIntentSchema.safeParse(metadata.intent)
         : null;
     const emotion =
-      metadata.analysisVersion === "conversation-understanding-v1" &&
+      (metadata.analysisVersion === "conversation-understanding-v2" ||
+        metadata.analysisVersion === "conversation-understanding-v1") &&
       metadata.emotion !== null &&
       metadata.emotion !== undefined
         ? ConversationEmotionSchema.safeParse(metadata.emotion)
         : null;
     const route =
-      metadata.analysisVersion === "conversation-understanding-v1" &&
+      (metadata.analysisVersion === "conversation-understanding-v2" ||
+        metadata.analysisVersion === "conversation-understanding-v1") &&
       metadata.route !== null &&
       metadata.route !== undefined
         ? EmotionRouteSchema.safeParse(metadata.route)
+        : null;
+    const replyPolicy =
+      metadata.analysisVersion === "conversation-understanding-v2" &&
+      metadata.replyPolicy !== null &&
+      metadata.replyPolicy !== undefined
+        ? ReplyPolicySchema.safeParse(metadata.replyPolicy)
         : null;
     return {
       analysisVersion: metadata.analysisVersion,
@@ -739,6 +1199,7 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
         ? normalizeConversationEmotion(emotion.data, normalizedSafety)
         : null,
       route: route?.success ? route.data : null,
+      replyPolicy: replyPolicy?.success ? replyPolicy.data : null,
     };
   } catch {
     return null;

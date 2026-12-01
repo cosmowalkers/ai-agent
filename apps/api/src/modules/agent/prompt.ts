@@ -3,6 +3,11 @@ import {
   getIntentSystemInstruction,
   type ConversationIntent,
 } from "./conversation-intent";
+import {
+  getEmotionRouteSystemInstruction,
+  type ConversationEmotion,
+  type EmotionRoute,
+} from "./conversation-understanding";
 
 type PromptMessage = {
   role: "system" | "user" | "assistant";
@@ -48,6 +53,8 @@ export function buildAgentChatPrompt(params: {
   latestUserText: string;
   safety: ConversationSafety;
   intent: ConversationIntent | null;
+  emotion?: ConversationEmotion | null;
+  route?: EmotionRoute | null;
 }): PromptMessage[] {
   const messages: PromptMessage[] = [
     {
@@ -73,6 +80,10 @@ export function buildAgentChatPrompt(params: {
         params.summary ? `此前对话摘要：${params.summary}` : "",
         getSafetySystemInstruction(params.safety),
         getIntentSystemInstruction(params.intent),
+        getEmotionRouteSystemInstruction({
+          emotion: params.emotion ?? null,
+          route: params.route ?? null,
+        }),
       ]
         .filter(Boolean)
         .join("\n"),

@@ -22,6 +22,19 @@ export const safeIntent = {
   promptGuidance: "自然回应并延续当前话题。",
 };
 
+export const safeEmotion = {
+  primaryEmotion: "neutral",
+  secondaryEmotions: [],
+  intensity: 0.25,
+  valence: "neutral",
+  arousal: "low",
+  needsComfort: false,
+  needsDeescalation: false,
+  needsClarification: false,
+  emotionalCue: "用户情绪平稳。",
+  replyTone: "warm",
+};
+
 export function structuredMethod(body) {
   if (body.tools?.length) return "functionCalling";
   return (body.response_format?.type ?? body.text?.format?.type) === "json_schema"
@@ -68,12 +81,19 @@ function structuredResponse(body, value, responses, idPrefix) {
 }
 
 export function classificationResponse(body, safety = safeClassification, responses = false) {
-  const value = analysisName(body) === "conversation_intent_analysis"
+  const name = analysisName(body);
+  const value = name === "conversation_intent_analysis"
     ? safeIntent
-    : safety;
+    : name === "conversation_emotion_analysis"
+      ? safeEmotion
+      : safety;
   return structuredResponse(body, value, responses, "analysis");
 }
 
 export function intentClassificationResponse(body, intent = safeIntent, responses = false) {
   return structuredResponse(body, intent, responses, "intent");
+}
+
+export function emotionClassificationResponse(body, emotion = safeEmotion, responses = false) {
+  return structuredResponse(body, emotion, responses, "emotion");
 }

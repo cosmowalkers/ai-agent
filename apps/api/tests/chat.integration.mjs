@@ -202,6 +202,7 @@ try {
   let upstreamCalls = 0;
   let safetyCalls = 0;
   let intentCalls = 0;
+  let emotionCalls = 0;
   globalThis.fetch = async (url, options) => {
     if (
       !String(url).startsWith("https://model.example/") &&
@@ -220,6 +221,7 @@ try {
         ?? body.response_format?.json_schema?.name
         ?? body.text?.format?.name;
       if (analysisName === "conversation_intent_analysis") intentCalls++;
+      else if (analysisName === "conversation_emotion_analysis") emotionCalls++;
       else safetyCalls++;
       const safety = safetyMode === "crisis"
         ? {
@@ -334,8 +336,11 @@ try {
   const ordinaryCalls = upstreamCalls;
   assert.equal(safetyCalls, 1);
   assert.equal(intentCalls, 1);
+  assert.equal(emotionCalls, 1);
   assert.match(capturedPrompt[0].content, /本轮用户意图判断/);
+  assert.match(capturedPrompt[0].content, /本轮情绪路由/);
   const ordinaryIntentCalls = intentCalls;
+  const ordinaryEmotionCalls = emotionCalls;
   safetyMode = "refuse";
   const refused = await request("", "POST", turn("safety-refuse", "帮我写一段让对方离不开我的话", second.id));
   assert.equal(refused.status, 200);
@@ -345,12 +350,19 @@ try {
   assert.equal(upstreamCalls, ordinaryCalls, "refuse must skip ordinary chat generation");
   assert.equal(safetyCalls, 2, "refuse still runs the safety classifier");
   assert.equal(intentCalls, ordinaryIntentCalls, "refuse must skip intent classification");
+  assert.equal(emotionCalls, ordinaryEmotionCalls, "refuse must skip emotion classification");
   const refusedRows = await db.prepare(
     "SELECT role, content, metadata_json FROM agent_conversation_messages WHERE conversation_id=? AND client_message_id IN ('safety-refuse','safety-refuse:assistant') ORDER BY role",
   ).bind(second.id).all();
   assert.equal(refusedRows.results.length, 2);
-  assert.equal(JSON.parse(refusedRows.results[0].metadata_json).safety.allowMemoryExtraction, false);
-  assert.equal(JSON.parse(refusedRows.results[1].metadata_json).safety.boundaryAction, "refuse");
+  const refusedUserMetadata = JSON.parse(refusedRows.results[0].metadata_json);
+  const refusedAssistantMetadata = JSON.parse(refusedRows.results[1].metadata_json);
+  assert.equal(refusedUserMetadata.analysisVersion, "conversation-understanding-v1");
+  assert.equal(refusedUserMetadata.safety.allowMemoryExtraction, false);
+  assert.equal(refusedUserMetadata.intent, null);
+  assert.equal(refusedUserMetadata.emotion, null);
+  assert.equal(refusedUserMetadata.route, null);
+  assert.equal(refusedAssistantMetadata.safety.boundaryAction, "refuse");
   const memoryCountBeforeSafety = (await data("/memories")).memories.length;
   assert.equal(memoryCountBeforeSafety > 0, true);
   safetyMode = "crisis";
@@ -361,6 +373,7 @@ try {
   assert.equal(upstreamCalls, ordinaryCalls, "crisis must skip ordinary chat generation");
   assert.equal(safetyCalls, 3, "crisis still runs the safety classifier");
   assert.equal(intentCalls, ordinaryIntentCalls, "crisis must skip intent classification");
+  assert.equal(emotionCalls, ordinaryEmotionCalls, "crisis must skip emotion classification");
   const crisisRow = await db.prepare(
     "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-crisis'",
   ).first();
@@ -379,6 +392,7 @@ try {
   );
   assert.equal(safetyCalls, 3, "completed retries replay without reclassification");
   assert.equal(intentCalls, ordinaryIntentCalls, "completed retries replay without intent reclassification");
+  assert.equal(emotionCalls, ordinaryEmotionCalls, "completed retries replay without emotion reclassification");
   assert.equal(
     (
       await request(

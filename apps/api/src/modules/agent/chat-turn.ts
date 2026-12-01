@@ -28,10 +28,17 @@ import {
 import {
   analyzeConversationIntent,
   hasMemorySafeAnalysis,
-  readConversationAnalysisMetadata,
-  toConversationAnalysisMetadata,
   type ConversationIntent,
 } from "@/modules/agent/conversation-intent";
+import {
+  analyzeConversationEmotion,
+  analyzeConversationUnderstanding,
+  buildEmotionRoute,
+  readConversationUnderstandingMetadata,
+  toConversationUnderstandingMetadata,
+  type ConversationEmotion,
+  type EmotionRoute,
+} from "@/modules/agent/conversation-understanding";
 
 export async function runChatTurn(params: {
   db: ApiDb;
@@ -95,6 +102,8 @@ export async function runChatTurn(params: {
   let summaryMessages: typeof recentMessages = [];
   let safety: ConversationSafety;
   let intent: ConversationIntent | null;
+  let emotion: ConversationEmotion | null;
+  let route: EmotionRoute | null;
   let analysisMetadata: string;
   let responsesProtocol = false;
   let upstream: Response;
@@ -169,24 +178,44 @@ export async function runChatTurn(params: {
     }).map((message) => ({
       role: message.role as "user" | "assistant", content: message.content,
     }));
-    const persistedAnalysis = readConversationAnalysisMetadata(
+    const persistedAnalysis = readConversationUnderstandingMetadata(
       existingUser?.metadataJson ?? null,
     );
     if (persistedAnalysis) {
       safety = persistedAnalysis.safety;
       const persistedBoundaryResponse = buildBoundaryResponse(safety);
-      intent = persistedBoundaryResponse
-        ? null
-        : persistedAnalysis.intent ?? await analyzeConversationIntent({
-            providerConfig: modelGateway.providerConfig,
-            agentName: agent.name,
-            agentGuardrails: agent.guardrailsPrompt,
-            safety,
-            activeMemories: memories,
-            recentMessages,
-            userText,
-            signal: abort.signal,
-          });
+      if (persistedBoundaryResponse) {
+        intent = null;
+        emotion = null;
+        route = null;
+      } else {
+        intent = persistedAnalysis.intent ?? await analyzeConversationIntent({
+          providerConfig: modelGateway.providerConfig,
+          agentName: agent.name,
+          agentGuardrails: agent.guardrailsPrompt,
+          safety,
+          activeMemories: memories,
+          recentMessages,
+          userText,
+          signal: abort.signal,
+        });
+        emotion = persistedAnalysis.emotion ?? await analyzeConversationEmotion({
+          providerConfig: modelGateway.providerConfig,
+          agentName: agent.name,
+          agentGuardrails: agent.guardrailsPrompt,
+          safety,
+          intent,
+          activeMemories: memories,
+          recentMessages,
+          userText,
+          signal: abort.signal,
+        });
+        route = persistedAnalysis.route ?? buildEmotionRoute({
+          safety,
+          intent,
+          emotion,
+        });
+      }
     } else {
       safety = await analyzeConversationSafety({
         providerConfig: modelGateway.providerConfig,
@@ -198,21 +227,33 @@ export async function runChatTurn(params: {
         signal: abort.signal,
       });
       const boundaryResponse = buildBoundaryResponse(safety);
-      intent = boundaryResponse
-        ? null
-        : await analyzeConversationIntent({
-            providerConfig: modelGateway.providerConfig,
-            agentName: agent.name,
-            agentGuardrails: agent.guardrailsPrompt,
-            safety,
-            activeMemories: memories,
-            recentMessages,
-            userText,
-            signal: abort.signal,
-          });
+      if (boundaryResponse) {
+        intent = null;
+        emotion = null;
+        route = null;
+      } else {
+        const understanding = await analyzeConversationUnderstanding({
+          providerConfig: modelGateway.providerConfig,
+          agentName: agent.name,
+          agentGuardrails: agent.guardrailsPrompt,
+          safety,
+          activeMemories: memories,
+          recentMessages,
+          userText,
+          signal: abort.signal,
+        });
+        intent = understanding.intent;
+        emotion = understanding.emotion;
+        route = understanding.route;
+      }
     }
     abort.signal.throwIfAborted();
-    analysisMetadata = toConversationAnalysisMetadata({ safety, intent });
+    analysisMetadata = toConversationUnderstandingMetadata({
+      safety,
+      intent,
+      emotion,
+      route,
+    });
     const persistedUser = await insertAgentConversationMessage({
       db,
       id: crypto.randomUUID(),
@@ -267,6 +308,8 @@ export async function runChatTurn(params: {
         memories,
         safety,
         intent,
+        emotion,
+        route,
         summary: conversation.summary,
         history: recentMessages,
         latestUserText: userText,

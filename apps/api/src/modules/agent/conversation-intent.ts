@@ -433,7 +433,10 @@ export function hasMemorySafeAnalysis(metadataJson: string | null) {
       analysisVersion?: string;
       safety?: { allowMemoryExtraction?: boolean };
     };
-    if (metadata.analysisVersion === "conversation-analysis-v1") {
+    if (
+      metadata.analysisVersion === "conversation-analysis-v1" ||
+      metadata.analysisVersion === "conversation-understanding-v1"
+    ) {
       return metadata.safety?.allowMemoryExtraction === true;
     }
     if (metadata.analysisVersion === "conversation-safety-v1") {
@@ -458,6 +461,7 @@ export function readConversationAnalysisMetadata(metadataJson: string | null): {
     };
     if (
       metadata.analysisVersion !== "conversation-analysis-v1" &&
+      metadata.analysisVersion !== "conversation-understanding-v1" &&
       metadata.analysisVersion !== "conversation-safety-v1"
     ) {
       return null;

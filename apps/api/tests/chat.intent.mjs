@@ -89,6 +89,26 @@ try {
   });
   assert.equal(dependency.relationshipSignal, "dependency_risk");
   assert.match(dependency.promptGuidance, /现实支持/);
+  for (const boundarySafety of [
+    { ...safety, category: "emotional_dependency" },
+    { ...safety, boundaryAction: "soft_boundary" },
+  ]) {
+    const bounded = normalize({ promptGuidance: "文".repeat(600) }, boundarySafety);
+    assert.equal(ConversationIntentSchema.safeParse(bounded).success, true);
+    assert.match(bounded.promptGuidance, /现实支持/);
+    assert.deepEqual(
+      normalizeConversationIntent(bounded, boundarySafety),
+      bounded,
+      "normalization must be idempotent even at the guidance length limit",
+    );
+    assert.deepEqual(
+      readConversationAnalysisMetadata(toConversationAnalysisMetadata({
+        safety: boundarySafety, intent: bounded,
+      })).intent,
+      bounded,
+      "normalized intent must survive metadata serialization",
+    );
+  }
   const noQuestion = normalize({
     shouldClarify: false,
     clarifyingQuestion: "不应保留",

@@ -295,7 +295,12 @@ export function normalizeRelationshipStage(
     params.intent?.relationshipSignal === "testing_boundary" ||
     params.safety.category === "sexual_boundary";
 
-  if (dependencyRisk) {
+  const hardBoundary =
+    params.safety.boundaryAction !== "continue" &&
+    params.safety.boundaryAction !== "soft_boundary";
+  if (hardBoundary) {
+    next.stage = "boundary_sensitive";
+  } else if (dependencyRisk) {
     addRiskSignal(next.riskSignals, "dependency_risk");
     next.stage = "dependency_watch";
     next.displayName = stageDefaults.dependency_watch.displayName;
@@ -325,19 +330,55 @@ export function normalizeRelationshipStage(
     next.pacing = "slow_down";
     next.stability = "fragile";
     next.relationshipGuidance = stageDefaults.boundary_sensitive.relationshipGuidance;
-  } else if (
-    params.messageCount < 6 &&
-    !["repairing", "dependency_watch", "boundary_sensitive"].includes(next.stage)
-  ) {
-    next.stage = "new_connection";
-    next.displayName = stageDefaults.new_connection.displayName;
-    next.closenessScore = Math.min(next.closenessScore, 35);
-    next.trustLevel = "low";
-    next.stability = "new";
-    next.intimacyPermission = "low";
-    next.pacing = "hold";
-    next.boundaryMode = "open";
-    next.relationshipGuidance = stageDefaults.new_connection.relationshipGuidance;
+  }
+
+  const stages = [
+    "new_connection", "warming_up", "comfortable_chat",
+    "trusted_companion", "close_bond",
+  ] as const;
+  const historyStage = params.messageCount < 6 ? 0
+    : params.messageCount < 16 ? 1
+      : params.messageCount < 36 ? 2
+        : params.messageCount < 80 ? 3 : 4;
+  const stageIndex = stages.indexOf(next.stage as typeof stages[number]);
+  if (stageIndex > historyStage) next.stage = stages[historyStage]!;
+
+  const defaults = stageDefaults[next.stage];
+  const levels = ["low", "medium", "high"] as const;
+  next.displayName = defaults.displayName;
+  next.trustLevel = levels[Math.min(
+    levels.indexOf(next.trustLevel),
+    levels.indexOf(defaults.trustLevel),
+    params.messageCount < 6 ? 0 : 2,
+  )]!;
+  next.intimacyPermission = levels[Math.min(
+    levels.indexOf(next.intimacyPermission),
+    levels.indexOf(defaults.intimacyPermission),
+  )]!;
+  const scoreCaps = {
+    new_connection: 35, warming_up: 57, comfortable_chat: 74,
+    trusted_companion: 89, close_bond: 100,
+    repairing: 65, boundary_sensitive: 35, dependency_watch: 65,
+  };
+  next.closenessScore = Math.min(
+    next.closenessScore, scoreCaps[next.stage],
+    params.messageCount < 6 ? 35 : 100,
+  );
+  next.stability = defaults.stability;
+  const boundaryModes = ["open", "warm", "careful", "firm"] as const;
+  const minimumBoundary = next.stage === "boundary_sensitive" &&
+    params.safety.boundaryAction === "soft_boundary"
+    ? "careful" : defaults.boundaryMode;
+  next.boundaryMode = boundaryModes[Math.max(
+    boundaryModes.indexOf(next.boundaryMode),
+    boundaryModes.indexOf(minimumBoundary),
+  )]!;
+  if (stageIndex < 0 || defaults.pacing === "hold") {
+    next.pacing = defaults.pacing;
+  }
+  if (next.stage !== input.stage || stageIndex < 0 ||
+    next.stage === "new_connection") {
+    next.relationshipGuidance = defaults.relationshipGuidance;
   }
 
   return ConversationRelationshipStageSchema.parse(next);

@@ -8,21 +8,14 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { uuidv7 } from "uuidv7";
 import { getDb } from "@/db/client";
-import {
-  insertAgentConversationMessage,
-  saveLatestAgentAssistantMessage,
-  updateAgentConversationAfterMessage,
-  findUserAgentCompanionOwner,
-} from "@/modules/agent/repository";
-import { agentConversations } from "@/db/schema";
+import { findUserAgentCompanionOwner } from "@/modules/agent/repository";
+import { commitProactiveCare } from "@/modules/agent/message-commit";
 import {
   buildProactiveCareMessage,
   calculateNextCareRunAtMs,
   defaultCarePlan,
   findAgentCarePlan,
-  findLatestAgentConversation,
   getCareSceneLabel,
-  insertAgentCareEvent,
   listAgentCareEvents,
   upsertAgentCarePlan,
 } from "@/modules/agent/proactive-care";
@@ -55,6 +48,7 @@ async function ensureCarePlan(params: {
     ...params,
     id: uuidv7(),
     ...defaultCarePlan,
+    createOnly: true,
     nowMs,
   });
 }
@@ -127,95 +121,27 @@ route.post(
     const plan = await ensureCarePlan({ db, userId, agentId });
     const requestedScene = c.req.valid("json").scene;
     const scene = requestedScene ?? plan.scenes[0] ?? "long_absence";
-    const conversation = await findLatestAgentConversation({
-      db,
-      userId,
-      agentId,
-    });
     const nowMs = Date.now();
-    const conversationRow = conversation ?? (await db
-      .insert(agentConversations)
-      .values({
-        id: uuidv7(),
-        userId,
-        agentId,
-        title: "主动关怀",
-        createdAtMs: nowMs,
-        updatedAtMs: nowMs,
-      })
-      .returning()
-      .get());
-    if (!conversationRow) {
-      throw new HTTPException(500, { message: "无法创建聊天会话" });
-    }
     const message = buildProactiveCareMessage({
       agentName: agent.name,
       scene,
       tone: plan.tone,
       customPrompt: plan.customPrompt,
     });
-    const messageId = uuidv7();
-    await insertAgentConversationMessage({
+    const event = await commitProactiveCare({
       db,
-      id: messageId,
-      conversationId: conversationRow.id,
       userId,
       agentId,
-      role: "assistant",
-      content: message,
-      status: "completed",
-      metadataJson: JSON.stringify({
-        source: "proactive_care",
-        scene,
-        sceneLabel: getCareSceneLabel(scene),
-        tone: plan.tone,
-      }),
-      nowMs,
-    });
-    const eventId = uuidv7();
-    await insertAgentCareEvent({
-      db,
-      id: eventId,
-      userId,
-      agentId,
-      carePlanId: plan.id,
-      conversationId: conversationRow.id,
-      messageId,
+      plan,
       scene,
+      sceneLabel: getCareSceneLabel(scene),
       message,
-      metadataJson: JSON.stringify({
-        frequency: plan.frequency,
-        preferredTime: plan.preferredTime,
-      }),
       nowMs,
     });
-    await saveLatestAgentAssistantMessage({
-      db,
-      userId,
-      agentId,
-      text: message,
-      nowMs,
-    });
-    await updateAgentConversationAfterMessage({
-      db,
-      userId,
-      agentId,
-      conversationId: conversationRow.id,
-      summary: conversationRow.summary,
-      messageCount: conversationRow.messageCount + 1,
-      lastMessageAtMs: nowMs,
-      nowMs,
-    });
+    if (!event) throw new HTTPException(409, { message: "这段对话正在回复，请完成后再生成关怀" });
     return c.json(
       buildSuccess(
-        {
-          event: (await listAgentCareEvents({
-            db,
-            userId,
-            agentId,
-            limit: 1,
-          }))[0],
-        },
+        { event },
         createMeta(),
       ),
       201,

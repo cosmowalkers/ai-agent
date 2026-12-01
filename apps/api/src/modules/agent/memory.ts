@@ -1,8 +1,6 @@
-import { and, eq } from "drizzle-orm";
 import { ChatPromptTemplate } from "@langchain/core/prompts";
 import { z } from "zod";
 import type { ApiDb } from "@/db/client";
-import { agentMemories } from "@/db/schema";
 import {
   formatMemoryCandidateForPrompt,
   judgeAgentMemoryCandidateWithLangChain,
@@ -15,103 +13,15 @@ import {
   getStructuredOutputMethods,
 } from "./langchain-chat-model";
 import type { ChatProviderConfig } from "./provider-gateway";
-import {
-  findUserAgentCompanionOwner,
-  insertAgentMemory,
-  listActiveAgentMemories,
-} from "./repository";
+import { listActiveAgentMemories } from "./repository";
+import { groundMemoryAssertion, normalizeMemoryKey } from "./memory-admission";
+import { beginMemoryWrite, commitAgentMemory } from "./memory-storage";
 
 export type CandidateAgentMemory = {
   type: string;
   content: string;
   importance: number;
 };
-
-const REMEMBER_PREFIX = /^(?:请)?记住(?:这件事)?[，,:：\s]*/;
-
-function classifyMemoryType(text: string, candidate?: AgentMemoryCandidate) {
-  if (candidate?.category === "boundary") return "边界";
-  if (candidate?.category === "relationship_goal") return "关系目标";
-  if (candidate?.category === "conversation_style") return "对话风格";
-  if (
-    candidate?.category === "important_fact" ||
-    candidate?.category === "identity_profile"
-  ) {
-    return "重要事实";
-  }
-  if (/不喜欢|不要|避免|边界|压力|操控|套路/.test(text)) {
-    return "边界";
-  }
-
-  if (/喜欢|偏好|更希望|倾向|习惯/.test(text)) {
-    return "偏好";
-  }
-
-  if (/目标|想要|希望|正在/.test(text)) {
-    return "目标";
-  }
-
-  return "日常";
-}
-
-export function extractCandidateMemories(params: {
-  userText: string;
-  memoryCandidate?: AgentMemoryCandidate;
-}) {
-  const normalizedUserText = params.userText
-    .normalize("NFKC")
-    .replace(/\u0000/g, "")
-    .trim();
-  const candidates: CandidateAgentMemory[] = [];
-
-  if (
-    !normalizedUserText ||
-    /(?:不要|别|不用|不必)(?:帮我|为我)?(?:记住|记录|保存)|忘掉|忘记/.test(
-      normalizedUserText,
-    )
-  ) {
-    return candidates;
-  }
-
-  // Store individual user assertions, not whole turns or assistant guesses.
-  // Questions, negated consent and oversized statements are not stable facts.
-  for (const statement of normalizedUserText.match(
-    /[^。！？!?\n]+[。！？!?\n]*/g,
-  ) ?? []) {
-    if (/[?？]/.test(statement)) continue;
-    const text = statement.replace(/[。！？!?\n]+$/, "").trim();
-    if (!text) continue;
-    const explicit = REMEMBER_PREFIX.test(text);
-    const content = text.replace(REMEMBER_PREFIX, "").trim();
-    if (
-      !content ||
-      content.length > 500 ||
-      (!explicit &&
-        !/^我(?:不喜欢|喜欢|习惯|偏好|正在|的目标)|^以后.{0,12}(?:请|希望|不要)/.test(
-          content,
-        ))
-    )
-      continue;
-    candidates.push({
-      type: classifyMemoryType(content, params.memoryCandidate),
-      content,
-      importance: Math.max(
-        params.memoryCandidate?.importance ?? 0,
-        explicit || /不要|不喜欢|边界|以后/.test(content) ? 5 : 3,
-      ),
-    });
-    if (candidates.length === 2) break;
-  }
-
-  return candidates;
-}
-function memoryKey(content: string) {
-  return content
-    .normalize("NFKC")
-    .replace(REMEMBER_PREFIX, "")
-    .replace(/[\s，。！？、,.!?:：;；]+/g, "")
-    .toLowerCase();
-}
 
 const AgentMemoryExtractionSchema = z.object({
   memories: z
@@ -140,7 +50,8 @@ const agentMemoryExtractionPrompt = ChatPromptTemplate.fromMessages([
       "你是 AI 电子伴侣的长期记忆抽取器，不要回复用户。",
       "只抽取用户本轮明确陈述、稳定且未来仍有用的偏好、边界、关系目标、对话风格、重要事实或身份资料。",
       "候选判断只提供方向，不是事实来源；不得直接复制 candidateFacts 作为最终记忆。",
-      "content 必须是用户本轮原文中的一段独立陈述，可以去掉“请记住”等前缀，不要改写或推断。",
+      "content 必须是用户本轮原文中的一条完整独立陈述，可以去掉“请记住”等前缀和末尾句号，不要改写或推断。",
+      "明确肯定、后文没有反转限定的首个逗号分句可以独立抽取；出现否认、他人归属、引述、假设或歧义时放弃该句。",
       "不保存疑问句、临时情绪、临时状态、假设、他人陈述、已有记忆的重复、敏感信息或凭证。",
       "Agent 回复和摘要不能作为用户事实的来源；如果没有合适的事实，输出空 memories 数组。",
       "最多返回两条记忆，type 使用 schema 中的中文类型，importance 表示长期重要度。",
@@ -182,14 +93,8 @@ export async function extractAgentMemoriesWithLangChain(params: {
     userText: params.userText.slice(0, 16_000),
     assistantText: params.assistantText.slice(0, 3000),
   });
-  // Candidate facts and assistant inventions cannot become user memories.
-  const assertions = (
-    params.userText.match(/[^。！？!?\n]+[。！？!?\n]*/g) ?? []
-  )
-    .filter((statement) => !/[?？]/u.test(statement))
-    .map(memoryKey);
   const known = new Set(
-    params.existingMemories.map((memory) => memoryKey(memory.content)),
+    params.existingMemories.map((memory) => normalizeMemoryKey(memory.content)),
   );
   for (const method of getStructuredOutputMethods(params.providerConfig)) {
     try {
@@ -213,11 +118,11 @@ export async function extractAgentMemoriesWithLangChain(params: {
       const { memories } = AgentMemoryExtractionSchema.parse(result);
       return memories
         .filter((memory) => {
-          const key = memoryKey(memory.content);
+          const key = normalizeMemoryKey(memory.content);
           if (
             !key ||
             known.has(key) ||
-            !assertions.some((text) => text.includes(key))
+            !groundMemoryAssertion(params.userText, memory.content)
           ) {
             return false;
           }
@@ -238,7 +143,7 @@ export async function extractAgentMemoriesWithLangChain(params: {
       if (signal.aborted) break;
     }
   }
-  return extractCandidateMemories(params);
+  return [];
 }
 
 export async function rememberUserFacts(params: {
@@ -251,11 +156,13 @@ export async function rememberUserFacts(params: {
   userText: string;
   assistantText: string;
   sourceMessageId: string;
+  expectedRevision?: number;
   signal: AbortSignal;
 }) {
   const { db, userId, agentId } = params;
-  const agent = await findUserAgentCompanionOwner(db, { userId, agentId });
-  if (!agent?.memoryEnabled) return;
+  params.signal.throwIfAborted();
+  const ticket = await beginMemoryWrite(params);
+  if (!ticket) return;
   const existing = await listActiveAgentMemories({
     db,
     userId,
@@ -293,34 +200,8 @@ export async function rememberUserFacts(params: {
   });
   if (!candidates.length) return;
   params.signal.throwIfAborted();
-  // Respect a memory setting changed while the provider was running.
-  if (
-    !(await findUserAgentCompanionOwner(db, { userId, agentId }))?.memoryEnabled
-  ) {
-    return;
-  }
-  // The prompt has a bounded context; deduplication must still cover every row.
-  const allMemoryContents = await db
-    .select({ content: agentMemories.content })
-    .from(agentMemories)
-    .where(
-      and(eq(agentMemories.userId, userId), eq(agentMemories.agentId, agentId)),
-    )
-    .all();
-  const known = new Set(allMemoryContents.map((row) => memoryKey(row.content)));
   for (const candidate of candidates) {
     params.signal.throwIfAborted();
-    const key = memoryKey(candidate.content);
-    if (known.has(key)) continue;
-    await insertAgentMemory({
-      db,
-      userId,
-      agentId,
-      ...candidate,
-      id: crypto.randomUUID(),
-      sourceMessageId: params.sourceMessageId,
-      nowMs: Date.now(),
-    });
-    known.add(key);
+    await commitAgentMemory({ db, userId, agentId, ticket, signal: params.signal, ...candidate });
   }
 }

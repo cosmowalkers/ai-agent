@@ -359,6 +359,19 @@ export async function upsertAgentMessageFeedback(params: {
   };
 }
 
+export async function deleteAgentMessageFeedback(params: {
+  db: ApiDb;
+  userId: string;
+  agentId: string;
+  messageId: string;
+}) {
+  await params.db.delete(agentMessageFeedbacks).where(and(
+    eq(agentMessageFeedbacks.userId, params.userId),
+    eq(agentMessageFeedbacks.agentId, params.agentId),
+    eq(agentMessageFeedbacks.messageId, params.messageId),
+  )).run();
+}
+
 export async function listRecentAgentMessageFeedbacks(params: {
   db: ApiDb;
   userId: string;
@@ -483,34 +496,6 @@ export async function insertAgentConversationMessage(params: {
   };
 }
 
-export async function updateAgentConversationAfterMessage(params: {
-  db: ApiDb;
-  userId: string;
-  agentId: string;
-  conversationId: string;
-  summary: string | null;
-  messageCount: number;
-  lastMessageAtMs: number;
-  nowMs: number;
-}) {
-  await params.db
-    .update(agentConversations)
-    .set({
-      summary: params.summary,
-      messageCount: params.messageCount,
-      lastMessageAtMs: params.lastMessageAtMs,
-      updatedAtMs: params.nowMs,
-    })
-    .where(
-      and(
-        eq(agentConversations.id, params.conversationId),
-        eq(agentConversations.userId, params.userId),
-        eq(agentConversations.agentId, params.agentId),
-      ),
-    )
-    .run();
-}
-
 export async function listActiveAgentMemories(params: {
   db: ApiDb;
   userId: string;
@@ -530,57 +515,6 @@ export async function listActiveAgentMemories(params: {
     .orderBy(desc(agentMemories.importance), desc(agentMemories.updatedAtMs))
     .limit(params.limit)
     .all();
-}
-
-export async function insertAgentMemory(params: {
-  db: ApiDb;
-  id: string;
-  userId: string;
-  agentId: string;
-  type: string;
-  content: string;
-  importance: number;
-  sourceMessageId: string | null;
-  nowMs: number;
-}) {
-  await params.db
-    .insert(agentMemories)
-    .values({
-      id: params.id,
-      userId: params.userId,
-      agentId: params.agentId,
-      type: params.type,
-      content: params.content,
-      importance: params.importance,
-      status: "active",
-      sourceMessageId: params.sourceMessageId,
-      createdAtMs: params.nowMs,
-      updatedAtMs: params.nowMs,
-    })
-    .run();
-}
-
-export async function saveLatestAgentAssistantMessage(params: {
-  db: ApiDb;
-  userId: string;
-  agentId: string;
-  text: string;
-  nowMs: number;
-}) {
-  await params.db
-    .update(userAgentCompanions)
-    .set({
-      lastAssistantMessage: params.text,
-      lastActiveAtMs: params.nowMs,
-      updatedAtMs: params.nowMs,
-    })
-    .where(
-      and(
-        eq(userAgentCompanions.id, params.agentId),
-        eq(userAgentCompanions.userId, params.userId),
-      ),
-    )
-    .run();
 }
 
 export function toAgentConversationMessageResponse(row: {

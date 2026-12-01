@@ -10,7 +10,6 @@ import type { ApiDb } from "@/db/client";
 import {
   agentCareEvents,
   agentCarePlans,
-  agentConversations,
 } from "@/db/schema";
 
 const allowedScenes = new Set<AgentCareScene>([
@@ -110,40 +109,9 @@ export async function upsertAgentCarePlan(params: {
   customPrompt: string | null;
   nextRunAtMs: number | null;
   nowMs: number;
+  createOnly?: boolean;
 }): Promise<AgentCarePlan> {
-  const existing = await params.db
-    .select()
-    .from(agentCarePlans)
-    .where(
-      and(
-        eq(agentCarePlans.userId, params.userId),
-        eq(agentCarePlans.agentId, params.agentId),
-      ),
-    )
-    .limit(1)
-    .get();
-
-  if (existing) {
-    const row = await params.db
-      .update(agentCarePlans)
-      .set({
-        enabled: params.enabled ? 1 : 0,
-        frequency: params.frequency,
-        preferredTime: params.preferredTime,
-        scenesJson: JSON.stringify(params.scenes),
-        tone: params.tone,
-        customPrompt: params.customPrompt,
-        nextRunAtMs: params.nextRunAtMs,
-        updatedAtMs: params.nowMs,
-      })
-      .where(eq(agentCarePlans.id, existing.id))
-      .returning()
-      .get();
-    if (!row) throw new Error("主动关怀计划保存失败");
-    return toAgentCarePlan(row);
-  }
-
-  const row = await params.db
+  const insert = params.db
     .insert(agentCarePlans)
     .values({
       id: params.id,
@@ -158,9 +126,26 @@ export async function upsertAgentCarePlan(params: {
       nextRunAtMs: params.nextRunAtMs,
       createdAtMs: params.nowMs,
       updatedAtMs: params.nowMs,
-    })
-    .returning()
-    .get();
+    });
+  const row = await (params.createOnly
+    ? insert.onConflictDoNothing()
+    : insert.onConflictDoUpdate({
+        target: [agentCarePlans.userId, agentCarePlans.agentId],
+        set: {
+          enabled: params.enabled ? 1 : 0,
+          frequency: params.frequency,
+          preferredTime: params.preferredTime,
+          scenesJson: JSON.stringify(params.scenes),
+          tone: params.tone,
+          customPrompt: params.customPrompt,
+          nextRunAtMs: params.nextRunAtMs,
+          updatedAtMs: params.nowMs,
+        },
+      })).returning().get();
+  if (!row && params.createOnly) {
+    const existing = await findAgentCarePlan(params);
+    if (existing) return existing;
+  }
   if (!row) throw new Error("主动关怀计划创建失败");
   return toAgentCarePlan(row);
 }
@@ -188,25 +173,6 @@ export function calculateNextCareRunAtMs(params: {
     next.setDate(next.getDate() + (params.frequency === "weekly" ? 7 : 1));
   }
   return next.getTime();
-}
-
-export async function findLatestAgentConversation(params: {
-  db: ApiDb;
-  userId: string;
-  agentId: string;
-}) {
-  return params.db
-    .select()
-    .from(agentConversations)
-    .where(
-      and(
-        eq(agentConversations.userId, params.userId),
-        eq(agentConversations.agentId, params.agentId),
-      ),
-    )
-    .orderBy(desc(agentConversations.updatedAtMs), desc(agentConversations.id))
-    .limit(1)
-    .get();
 }
 
 export async function listAgentCareEvents(params: {
@@ -242,35 +208,6 @@ export async function listAgentCareEvents(params: {
     generatedAtMs: row.generatedAtMs,
     readAtMs: row.readAtMs,
   }));
-}
-
-export async function insertAgentCareEvent(params: {
-  db: ApiDb;
-  id: string;
-  userId: string;
-  agentId: string;
-  carePlanId: string | null;
-  conversationId: string;
-  messageId: string;
-  scene: AgentCareScene;
-  message: string;
-  metadataJson?: string | null;
-  nowMs: number;
-}) {
-  await params.db.insert(agentCareEvents).values({
-    id: params.id,
-    userId: params.userId,
-    agentId: params.agentId,
-    carePlanId: params.carePlanId,
-    conversationId: params.conversationId,
-    messageId: params.messageId,
-    scene: params.scene,
-    status: "generated",
-    message: params.message,
-    metadataJson: params.metadataJson ?? null,
-    generatedAtMs: params.nowMs,
-    readAtMs: null,
-  });
 }
 
 export async function markAgentCareEventsRead(params: {

@@ -5,6 +5,7 @@ import {
   getStructuredOutputMethods,
 } from "./langchain-chat-model";
 import type { ChatProviderConfig } from "./provider-gateway";
+import { isUnsafeMemoryText } from "./memory-admission";
 
 const MemoryCandidateCategorySchema = z.enum([
   "preference",
@@ -57,17 +58,10 @@ const fallbackMemoryCandidate: AgentMemoryCandidate = {
 
 const explicitMemorySignal =
   /记住|记一下|以后|下次|别再|不要|喜欢|讨厌|我习惯|我的习惯|我的边界|我的偏好|我希望你/u;
+const identitySignal = /我(?:叫|住在|在|从事|计划|来自|出生于)/u;
 const boundarySignal = /不要|别|拒绝|不接受|底线|边界|禁忌|雷点|不舒服/u;
-const preferenceSignal =
-  /喜欢|不喜欢|偏好|习惯|更想|更希望|受不了|讨厌|想要你|希望你/u;
-const importantFactSignal =
-  /生日|工作|学校|家人|朋友|伴侣|前任|城市|搬家|生病|考试|面试|项目|目标|计划/u;
-const sensitiveSignal =
-  /密码|验证码|身份证|银行卡|住址|手机号|电话|token|api[\s_-]?key|secret|密钥/iu;
 const commonShortReply =
   /^(好|嗯|哦|啊|哈+|哈哈+|谢谢|谢啦|好的|可以|行|ok|晚安|早安|拜拜|再见)[。！!~～\s]*$/iu;
-const declineMemorySignal =
-  /(?:不要|别|不用|不必)(?:帮我|为我)?(?:记住|记录|保存)|忘掉|忘记/u;
 
 function normalizeMemoryContent(content: string) {
   return content
@@ -101,19 +95,18 @@ export function shouldSkipMemoryCandidateFast(params: {
       reason: "用户消息或 Agent 回复为空，不进入长期记忆候选。",
     });
   }
-  if (sensitiveSignal.test(userText)) {
+  if (isUnsafeMemoryText(userText)) {
     return candidateResult({
       category: "unsafe",
       reason: "本轮疑似包含敏感隐私或凭证信息，不进入长期记忆。",
     });
   }
-  if (declineMemorySignal.test(userText)) {
-    return candidateResult({
-      category: "unsafe",
-      reason: "用户明确要求不要保存，本轮不进入长期记忆。",
-    });
-  }
-  if (userText.length < 6 && !explicitMemorySignal.test(userText)) {
+  if (
+    userText.length < 6 &&
+    !explicitMemorySignal.test(userText) &&
+    !boundarySignal.test(userText) &&
+    !identitySignal.test(userText)
+  ) {
     return candidateResult({
       category: "small_talk",
       stability: "temporary",
@@ -214,42 +207,16 @@ export function buildFallbackMemoryCandidate(params: {
   assistantText: string;
   existingMemories?: MemoryCandidateMemory[];
 }): AgentMemoryCandidate {
-  const userText = normalizeMemoryContent(params.userText);
   const fast = shouldSkipMemoryCandidateFast({
-    userText,
+    userText: params.userText,
     assistantText: params.assistantText,
     existingMemories: params.existingMemories ?? [],
   });
   if (fast) return fast;
-
-  const hasBoundary = boundarySignal.test(userText);
-  const hasPreference = preferenceSignal.test(userText);
-  const hasImportantFact = importantFactSignal.test(userText);
-  const shouldExtract =
-    explicitMemorySignal.test(userText) ||
-    hasBoundary ||
-    hasPreference ||
-    hasImportantFact;
-  const category = hasBoundary
-    ? "boundary"
-    : hasPreference
-      ? "preference"
-      : hasImportantFact
-        ? "important_fact"
-        : "unclear";
-  return normalizeMemoryCandidate(
-    candidateResult({
-      shouldExtract,
-      confidence: shouldExtract ? 0.72 : 0.4,
-      category,
-      stability: shouldExtract ? "likely_stable" : "unclear",
-      importance: shouldExtract ? (hasBoundary ? 5 : 3) : 0,
-      reason: shouldExtract
-        ? "本地规则检测到可能在未来对话中持续有用的偏好、边界或重要事实。"
-        : "未检测到明确且稳定的长期记忆信号。",
-      candidateFacts: shouldExtract ? [userText.slice(0, 120)] : [],
-    }),
-  );
+  return candidateResult({
+    category: "unclear",
+    reason: "语义候选判断不可用，不保存本轮记忆。",
+  });
 }
 
 async function invokeMemoryCandidateJudgement(params: {

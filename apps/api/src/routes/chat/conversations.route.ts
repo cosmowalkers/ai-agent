@@ -10,15 +10,19 @@ import { and, desc, eq, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { getDb } from "@/db/client";
-import { agentConversationMessages, agentConversations, agentMemories, userAgentCompanions } from "@/db/schema";
+import { agentConversationMessages, agentConversations, agentMemories } from "@/db/schema";
 import { requireAuth, type AuthVariables } from "@/middleware/require-auth";
 import {
   encodeCursor, ensureCowCompanion, findOwnedConversation, listConversations,
   findAgentConversationMessageForFeedback, findUserAgentCompanionOwner,
   listAgentConversationMessages, toConversationItem, upsertAgentMessageFeedback,
+  deleteAgentMessageFeedback,
   type PageCursor,
 } from "@/modules/agent/repository";
 import { markAgentCareEventsRead } from "@/modules/agent/proactive-care";
+import {
+  clearAgentMemories, deleteAgentMemory, setAgentMemoryEnabled, updateAgentMemory,
+} from "@/modules/agent/memory-storage";
 import type { ApiBindings } from "@/types";
 import { createMeta } from "@/utils";
 
@@ -47,8 +51,7 @@ route.patch("/preferences", zValidator("json", ChatPreferencesRequestSchema), as
   const userId = c.get("auth").userId;
   const agent = await ensureCowCompanion(db, userId);
   const { memoryEnabled } = c.req.valid("json");
-  await db.update(userAgentCompanions).set({ memoryEnabled, updatedAtMs: Date.now() })
-    .where(and(eq(userAgentCompanions.userId, userId), eq(userAgentCompanions.id, agent.id))).run();
+  await setAgentMemoryEnabled({ db, userId, agentId: agent.id, enabled: memoryEnabled });
   return c.json(buildSuccess({
     agentId: agent.id,
     memoryEnabled,
@@ -109,6 +112,20 @@ route.post(
     return c.json(buildSuccess({ feedback }, createMeta()));
   },
 );
+
+route.delete("/inbox/:agentId/messages/:messageId/feedback", async (c) => {
+  const db = getDb(c.env.DB);
+  const userId = c.get("auth").userId;
+  const agentId = c.req.param("agentId");
+  const messageId = c.req.param("messageId");
+  const agent = await findUserAgentCompanionOwner(db, { userId, agentId });
+  const message = agent && await findAgentConversationMessageForFeedback({
+    db, userId, agentId, messageId,
+  });
+  if (!message) throw new HTTPException(404, { message: "消息不存在" });
+  await deleteAgentMessageFeedback({ db, userId, agentId, messageId });
+  return c.json(buildSuccess({ deleted: true }, createMeta()));
+});
 
 route.get("/conversations/:id", async (c) => {
   const db = getDb(c.env.DB);
@@ -206,14 +223,18 @@ route.get("/memories", async (c) => {
 route.patch("/memories/:id", zValidator("json", UpdateAgentMemoryRequestSchema), async (c) => {
   const db = getDb(c.env.DB);
   const agent = await ensureCowCompanion(db, c.get("auth").userId);
-  const row = await db.update(agentMemories).set({
-    ...c.req.valid("json"),
-    updatedAtMs: Date.now(),
-  }).where(and(
-    eq(agentMemories.id, c.req.param("id")),
-    eq(agentMemories.userId, c.get("auth").userId),
-    eq(agentMemories.agentId, agent.id),
-  )).returning().get();
+  let row: boolean;
+  try {
+    row = await updateAgentMemory({
+      db, userId: c.get("auth").userId, agentId: agent.id,
+      memoryId: c.req.param("id"), changes: c.req.valid("json"),
+    });
+  } catch (error) {
+    if (/UNIQUE constraint failed/iu.test(String(error instanceof Error ? error.cause ?? error.message : error))) {
+      throw new HTTPException(409, { message: "已存在相同或冲突的有效记忆" });
+    }
+    throw error;
+  }
   if (!row) throw new HTTPException(404, { message: "记忆不存在" });
   return c.json(buildSuccess({ updated: true }, createMeta()));
 });
@@ -221,11 +242,9 @@ route.patch("/memories/:id", zValidator("json", UpdateAgentMemoryRequestSchema),
 route.delete("/memories/:id", async (c) => {
   const db = getDb(c.env.DB);
   const agent = await ensureCowCompanion(db, c.get("auth").userId);
-  const row = await db.delete(agentMemories).where(and(
-    eq(agentMemories.id, c.req.param("id")),
-    eq(agentMemories.userId, c.get("auth").userId),
-    eq(agentMemories.agentId, agent.id),
-  )).returning({ id: agentMemories.id }).get();
+  const row = await deleteAgentMemory({
+    db, userId: c.get("auth").userId, agentId: agent.id, memoryId: c.req.param("id"),
+  });
   if (!row) throw new HTTPException(404, { message: "记忆不存在" });
   return c.json(buildSuccess({ deleted: true }, createMeta()));
 });
@@ -234,10 +253,7 @@ route.delete("/memories", async (c) => {
   const db = getDb(c.env.DB);
   const userId = c.get("auth").userId;
   const agent = await ensureCowCompanion(db, userId);
-  await db.delete(agentMemories).where(and(
-    eq(agentMemories.userId, userId),
-    eq(agentMemories.agentId, agent.id),
-  )).run();
+  await clearAgentMemories({ db, userId, agentId: agent.id });
   return c.json(buildSuccess({ deleted: true }, createMeta()));
 });
 

@@ -103,6 +103,49 @@ try {
   assert.ok(policy.forbiddenMoves.includes("intense_flirt"));
   assert.ok(policy.forbiddenMoves.includes("pressure_to_disclose"));
 
+  for (const [stage, pacing, stability] of [
+    ["repairing", "repair_first", "repairing"],
+    ["boundary_sensitive", "slow_down", "fragile"],
+    ["dependency_watch", "slow_down", "fragile"],
+  ]) {
+    for (const messageCount of [2, 80]) {
+      const context = {
+        messageCount, safety: safeClassification, intent: safeIntent,
+        emotion: safeEmotion,
+      };
+      const normalized = normalizeRelationshipStage({
+        ...safeRelationshipStage, stage, displayName: "错误的阶段名称",
+        closenessScore: 99, trustLevel: "high", intimacyPermission: "high",
+        pacing: "advance_gently", stability: "deepening", boundaryMode: "open",
+        relationshipGuidance: "继续推进亲密。",
+      }, context);
+      assert.equal(normalized.stage, stage, "risk stage must survive low history");
+      assert.equal(normalized.intimacyPermission, "low");
+      assert.equal(normalized.pacing, pacing);
+      assert.equal(normalized.stability, stability);
+      assert.notEqual(normalized.displayName, "错误的阶段名称");
+      assert.doesNotMatch(normalized.relationshipGuidance, /继续推进亲密/);
+      assert.notEqual(normalized.trustLevel, "high");
+      if (messageCount === 2) {
+        assert.ok(normalized.closenessScore <= 35);
+        assert.equal(normalized.trustLevel, "low");
+        assert.ok(normalized.riskSignals.includes("low_history"));
+      }
+      assert.deepEqual(normalizeRelationshipStage(normalized, context), normalized);
+    }
+  }
+  for (const [messageCount, expectedStage] of [
+    [2, "new_connection"], [8, "warming_up"], [20, "comfortable_chat"],
+    [40, "trusted_companion"], [80, "close_bond"],
+  ]) {
+    const normalized = normalizeRelationshipStage({
+      ...established, displayName: "旧名称",
+    }, { messageCount, safety: safeClassification, intent: safeIntent, emotion: safeEmotion });
+    assert.equal(normalized.stage, expectedStage, "history caps mature stages");
+    if (messageCount < 80) assert.notEqual(normalized.intimacyPermission, "high");
+    assert.notEqual(normalized.displayName, "旧名称");
+  }
+
   console.log("PASS: relationship stage heuristics, normalization, route precedence and reply policy pacing.");
 } finally {
   await rm(temp, { recursive: true, force: true });

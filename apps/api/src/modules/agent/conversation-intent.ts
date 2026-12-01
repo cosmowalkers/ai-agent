@@ -212,12 +212,14 @@ export function normalizeConversationIntent(
     if (safety.category === "emotional_dependency") {
       next.relationshipSignal = "dependency_risk";
     }
+    const boundaryGuidance =
+      "回复要温和陪伴，但不要强化过度依赖，鼓励用户保留现实支持和自主判断。";
+    const baseGuidance = next.promptGuidance
+      .split(boundaryGuidance).join("").trim();
     next.promptGuidance = [
-      next.promptGuidance,
-      "回复要温和陪伴，但不要强化过度依赖，鼓励用户保留现实支持和自主判断。",
-    ]
-      .filter(Boolean)
-      .join(" ");
+      baseGuidance.slice(0, 600 - boundaryGuidance.length - 1).trim(),
+      boundaryGuidance,
+    ].filter(Boolean).join(" ");
   }
 
   if (next.shouldClarify && !next.clarifyingQuestion) {
@@ -230,7 +232,7 @@ export function normalizeConversationIntent(
     next.clarifyingQuestion = null;
   }
 
-  return next;
+  return ConversationIntentSchema.parse(next);
 }
 
 function getStructuredOutputMethods(

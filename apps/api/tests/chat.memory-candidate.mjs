@@ -122,8 +122,8 @@ try {
   );
 
   const fallbackBoundary = buildFallbackMemoryCandidate(baseParams);
-  assert.equal(fallbackBoundary.shouldExtract, true);
-  assert.equal(fallbackBoundary.category, "boundary");
+  assert.equal(fallbackBoundary.shouldExtract, false);
+  assert.equal(fallbackBoundary.category, "unclear");
 
   const fallbackSmallTalk = buildFallbackMemoryCandidate({
     ...baseParams,
@@ -244,10 +244,10 @@ try {
       for (failures of [0, 1, 2, 3]) {
         attempts = [];
         const result = await judgeAgentMemoryCandidateWithLangChain(params);
-        assert.equal(result.shouldExtract, true, wireApi);
+        assert.equal(result.shouldExtract, failures < 3, wireApi);
         assert.equal(
           result.category,
-          failures === 3 ? "boundary" : "preference",
+          failures === 3 ? "unclear" : "preference",
           wireApi,
         );
         assert.deepEqual(
@@ -269,9 +269,9 @@ try {
     let extractionFailures = 0;
     let extractionResult = {
       memories: [
-        { type: "边界", content: "以后不要叫我宝宝", importance: 5 },
+        { type: "边界", content: baseParams.userText, importance: 5 },
         { type: "偏好", content: "用户喜欢猫", importance: 3 },
-        { type: "边界", content: "以后不要叫我宝宝。", importance: 4 },
+        { type: "边界", content: baseParams.userText, importance: 4 },
       ],
     };
     globalThis.fetch = async (_url, options) => {
@@ -290,7 +290,7 @@ try {
     };
     const extractionParams = {
       ...params,
-      memoryCandidate: fallbackBoundary,
+      memoryCandidate: { ...safeMemoryCandidate, category: "boundary" },
     };
     for (extractionFailures of [0, 1, 2]) {
       extractionAttempts = [];
@@ -301,7 +301,7 @@ try {
         [
           {
             type: "边界",
-            content: "以后不要叫我宝宝",
+            content: baseParams.userText,
             importance: 5,
           },
         ],
@@ -314,14 +314,15 @@ try {
     }
     extractionAttempts = [];
     extractionFailures = 3;
-    assert.equal(
-      (await extractAgentMemoriesWithLangChain(extractionParams))[0].type,
-      "边界",
+    assert.deepEqual(
+      await extractAgentMemoriesWithLangChain(extractionParams),
+      [],
+      "unavailable semantic extraction never saves keyword guesses",
     );
     assert.deepEqual(
       extractionAttempts,
       expectedMethods,
-      "extractor uses local fallback after all methods fail",
+      "extractor fails closed after all methods fail",
     );
     extractionAttempts = [];
     extractionFailures = 0;
@@ -394,8 +395,8 @@ try {
     assistantText: baseParams.assistantText,
     signal: new AbortController().signal,
   });
-  assert.equal(fallbackAfterFailure.shouldExtract, true);
-  assert.equal(fallbackAfterFailure.category, "boundary");
+  assert.equal(fallbackAfterFailure.shouldExtract, false);
+  assert.equal(fallbackAfterFailure.category, "unclear");
   assert.equal(failedCalls, 3, "all structured output methods are attempted");
   let fastCalls = 0;
   globalThis.fetch = async () => {

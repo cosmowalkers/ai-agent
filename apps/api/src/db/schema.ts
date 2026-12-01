@@ -225,6 +225,7 @@ export const userAgentCompanions = sqliteTable(
     imageKey: text("image_key"),
     lastAssistantMessage: text("last_assistant_message"),
     memoryEnabled: integer("memory_enabled", { mode: "boolean" }).notNull().default(true),
+    memoryRevision: integer("memory_revision").notNull().default(0),
     createdAtMs: integer("created_at_ms").notNull(),
     updatedAtMs: integer("updated_at_ms").notNull(),
   },
@@ -434,16 +435,30 @@ export const agentMemories = sqliteTable(
       .references(() => userAgentCompanions.id, { onDelete: "cascade" }),
     type: text("type").notNull(),
     content: text("content").notNull(),
+    normalizedKey: text("normalized_key"),
+    correctionKey: text("correction_key"),
+    correctionPolarity: integer("correction_polarity"),
     importance: integer("importance").notNull().default(3),
     status: text("status").notNull().default("active"),
     sourceMessageId: text("source_message_id").references(
       () => agentConversationMessages.id,
       { onDelete: "set null" },
     ),
+    // Snapshots survive deletion of the source conversation.
+    sourceExcerpt: text("source_excerpt"),
+    sourceCreatedAtMs: integer("source_created_at_ms"),
+    supersedesMemoryId: text("supersedes_memory_id"),
+    supersededByMemoryId: text("superseded_by_memory_id"),
     createdAtMs: integer("created_at_ms").notNull(),
     updatedAtMs: integer("updated_at_ms").notNull(),
   },
   (table) => [
+    uniqueIndex("idx_agent_memories_active_normalized_unique")
+      .on(table.userId, table.agentId, table.normalizedKey)
+      .where(sql`${table.status} = 'active' AND ${table.normalizedKey} IS NOT NULL`),
+    uniqueIndex("idx_agent_memories_active_correction_unique")
+      .on(table.userId, table.agentId, table.correctionKey)
+      .where(sql`${table.status} = 'active' AND ${table.correctionKey} IS NOT NULL`),
     index("idx_agent_memories_user_agent_status_importance").on(
       table.userId,
       table.agentId,

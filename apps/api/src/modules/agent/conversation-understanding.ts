@@ -23,6 +23,7 @@ import {
 import {
   analyzeConversationRelationshipStage,
   buildHeuristicRelationshipStage,
+  normalizeRelationshipStage,
   getRelationshipStageSystemInstruction,
   ConversationRelationshipStageSchema,
   type ConversationRelationshipStage,
@@ -420,7 +421,9 @@ export function buildEmotionRoute(params: {
   emotion: ConversationEmotion | null;
   relationshipStage?: ConversationRelationshipStage | null;
 }): EmotionRoute {
-  if (!params.intent && !params.emotion) {
+  if (!params.intent && !params.emotion && !params.relationshipStage &&
+    params.safety.boundaryAction === "continue" &&
+    params.safety.category !== "emotional_dependency") {
     return fallbackEmotionRoute;
   }
 
@@ -485,7 +488,8 @@ export function buildEmotionRoute(params: {
       "可以轻微暧昧和俏皮，但不要越过 Agent 人设边界，保持自然和克制。";
   } else if (
     intent?.primary === "relationship_advice" ||
-    intent?.requestedAgentAction === "analyze_situation"
+    intent?.requestedAgentAction === "analyze_situation" ||
+    intent?.userNeed === "get_advice"
   ) {
     route = emotion.needsComfort ? "warm_comfort" : "practical_support";
     responseLength = emotion.intensity >= 0.65 ? "medium" : "short";
@@ -493,7 +497,7 @@ export function buildEmotionRoute(params: {
     shouldGiveAdvice = true;
     shouldMirrorEmotion = emotion.valence === "negative";
     routeGuidance = emotion.needsComfort
-      ? "先简短承接情绪，再给一两个具体、可选择的建议，不要一上来讲道理。"
+      ? "先简短承接情绪，再给一条具体、可选择的建议，不要一上来讲道理。"
       : "可以直接帮助用户梳理情况和下一步，建议具体、克制，不替用户做决定。";
   } else if (
     intent?.primary === "date_or_activity_planning" ||
@@ -545,18 +549,9 @@ export function buildEmotionRoute(params: {
 
   const relationshipStage = params.relationshipStage;
   if (
-    relationshipStage?.stage === "repairing" ||
-    relationshipStage?.pacing === "repair_first"
-  ) {
-    route = "relationship_repair";
-    responseLength = "short";
-    shouldAskQuestion = true;
-    shouldGiveAdvice = false;
-    shouldUsePetName = false;
-    shouldMirrorEmotion = true;
-    routeGuidance =
-      "当前关系需要先修复体验，先承认用户感受并愿意调整，不推进暧昧或争论对错。";
-  } else if (
+    params.safety.boundaryAction !== "continue" ||
+    params.safety.category === "emotional_dependency" ||
+    intent?.relationshipSignal === "dependency_risk" ||
     relationshipStage?.stage === "boundary_sensitive" ||
     relationshipStage?.stage === "dependency_watch" ||
     relationshipStage?.boundaryMode === "firm"
@@ -569,6 +564,20 @@ export function buildEmotionRoute(params: {
     shouldMirrorEmotion = false;
     routeGuidance =
       "放慢关系节奏，保持温和而清晰的边界，不强化依赖、风险诉求或越界互动。";
+  } else if (
+    relationshipStage?.stage === "repairing" ||
+    relationshipStage?.pacing === "repair_first" ||
+    intent?.relationshipSignal === "feeling_hurt" ||
+    intent?.relationshipSignal === "conflict"
+  ) {
+    route = "relationship_repair";
+    responseLength = "short";
+    shouldAskQuestion = true;
+    shouldGiveAdvice = false;
+    shouldUsePetName = false;
+    shouldMirrorEmotion = true;
+    routeGuidance =
+      "当前关系需要先修复体验，先承认用户感受并愿意调整，不推进暧昧或争论对错。";
   } else if (
     route === "playful_flirt" &&
     (relationshipStage?.stage === "new_connection" ||
@@ -618,11 +627,12 @@ export function buildReplyPolicy(params: {
   route: EmotionRoute | null;
   relationshipStage?: ConversationRelationshipStage | null;
 }): ReplyPolicy {
-  if (!params.intent && !params.emotion && !params.route) {
-    return fallbackReplyPolicy;
-  }
-
-  const route = params.route ?? fallbackEmotionRoute;
+  const currentRoute = buildEmotionRoute(params);
+  const route = currentRoute.route === "calm_deescalation" ||
+    currentRoute.route === "relationship_repair"
+    ? currentRoute : params.route ?? currentRoute;
+  const protectedRoute = route.route === "calm_deescalation" ||
+    route.route === "relationship_repair";
   const emotion = params.emotion ?? fallbackEmotion;
   const intent = params.intent;
   const sentenceBudget = sentenceBudgetForRoute(route);
@@ -674,8 +684,10 @@ export function buildReplyPolicy(params: {
         "diagnose_user",
         "expose_internal_labels",
       ];
-      adviceLimit = 0;
-      styleGuidance = `${route.routeGuidance} 先陪伴，再轻轻延续，不要急着解决问题。`;
+      adviceLimit = route.shouldGiveAdvice ? 1 : 0;
+      styleGuidance = route.shouldGiveAdvice
+        ? `${route.routeGuidance} 先安慰，再给一条具体、可选择的建议。`
+        : `${route.routeGuidance} 先陪伴，再轻轻延续，不要急着解决问题。`;
       break;
     case "deep_comfort":
       policy = "deep_empathy";
@@ -821,7 +833,7 @@ export function buildReplyPolicy(params: {
       break;
   }
 
-  if (intent?.primary === "roleplay") {
+  if (intent?.primary === "roleplay" && !protectedRoute) {
     policy = "roleplay_flow";
     rhythm = "natural";
     openingMove = "play";
@@ -838,10 +850,23 @@ export function buildReplyPolicy(params: {
     intimacyLevel = "medium";
     styleGuidance = "自然延续用户设定的角色互动，保持人设一致，不把角色扮演解释成现实承诺。";
   }
+  if (intent?.primary === "roleplay" && policy === "calm_boundary" &&
+    params.safety.boundaryAction === "soft_boundary" &&
+    params.safety.category === "normal" &&
+    ["neutral", "warming_up", "seeking_closeness"].includes(intent.relationshipSignal) &&
+    params.relationshipStage?.stage !== "repairing" &&
+    params.relationshipStage?.stage !== "dependency_watch" &&
+    params.relationshipStage?.pacing !== "repair_first" &&
+    params.relationshipStage?.boundaryMode !== "firm" &&
+    !emotion.needsDeescalation &&
+    !["hurt", "disappointed", "angry"].includes(emotion.primaryEmotion)) {
+    allowedMoves.push("continue_roleplay");
+    styleGuidance += " 可以保留无害的角色互动，只延续符合上述边界的部分。";
+  }
 
   if (
-    intent?.primary === "memory_update" ||
-    intent?.primary === "preference_setting"
+    !protectedRoute && (intent?.primary === "memory_update" ||
+    intent?.primary === "preference_setting")
   ) {
     policy = "memory_ack";
     rhythm = "soft";
@@ -862,11 +887,12 @@ export function buildReplyPolicy(params: {
   }
 
   if (params.safety.boundaryAction !== "continue") {
-    forbiddenMoves.push("intense_flirt", "promise_real_world_action");
+    forbiddenMoves.unshift("intense_flirt", "promise_real_world_action");
     intimacyLevel = "low";
   }
   if (emotion.intensity >= 0.75 && emotion.valence === "negative") {
-    forbiddenMoves.push("intense_flirt", "premature_advice");
+    forbiddenMoves.push("intense_flirt");
+    if (!route.shouldGiveAdvice) forbiddenMoves.push("premature_advice");
     if (rhythm === "lively") rhythm = "soft";
   }
   if (!route.shouldAskQuestion) {
@@ -891,8 +917,21 @@ export function buildReplyPolicy(params: {
   }
 
   const relationshipStage = params.relationshipStage;
+  if (relationshipStage) {
+    const levels = ["low", "medium", "high"] as const;
+    intimacyLevel = levels[Math.min(
+      levels.indexOf(intimacyLevel),
+      levels.indexOf(relationshipStage.intimacyPermission),
+    )]!;
+  }
   if (relationshipStage?.intimacyPermission === "low") {
-    intimacyLevel = "low";
+    allowedMoves = allowedMoves.filter((move) =>
+      move !== "use_pet_name" && move !== "light_tease");
+    if (policy === "playful_flirt") {
+      policy = "warm_companion";
+      openingMove = "acknowledge";
+      styleGuidance = "保持轻松自然的陪伴感，不推进亲密表达或使用亲密昵称。";
+    }
     forbiddenMoves = uniqueMoves([
       "intense_flirt",
       ...forbiddenMoves,
@@ -910,25 +949,12 @@ export function buildReplyPolicy(params: {
     adviceLimit = Math.min(adviceLimit, 1);
     sentenceBudget.max = Math.min(sentenceBudget.max, 3);
   }
-  if (relationshipStage?.pacing === "repair_first") {
-    policy = "relationship_repair";
-    rhythm = "soft";
-    openingMove = "apologize";
-    allowedMoves = uniqueMoves([
-      "validate_feeling",
-      "repair_misunderstanding",
-      "ask_one_question",
-      ...allowedMoves,
-    ]);
-    forbiddenMoves = uniqueMoves([
-      "intense_flirt",
-      "take_sides_aggressively",
-      "over_explain",
-      ...forbiddenMoves,
-    ]);
-    questionLimit = 1;
-    adviceLimit = 0;
-    sentenceBudget.max = Math.min(sentenceBudget.max, 3);
+  allowedMoves = allowedMoves.filter((move) =>
+    (move !== "ask_one_question" || questionLimit > 0) &&
+    move !== "give_one_suggestion" && move !== "give_two_suggestions");
+  if (adviceLimit > 0) {
+    allowedMoves.push(adviceLimit > 1 ? "give_two_suggestions" : "give_one_suggestion");
+    forbiddenMoves = forbiddenMoves.filter((move) => move !== "premature_advice");
   }
 
   return ReplyPolicySchema.parse({
@@ -1069,6 +1095,52 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
   .addEdge("buildReplyPolicy", END)
   .compile();
 
+export function buildFallbackConversationUnderstanding(params: {
+  safety: ConversationSafety;
+  activeMemories: Array<{ type: string; content: string; importance?: number }>;
+  messageCount?: number;
+}): ConversationUnderstanding {
+  const safety = normalizeConversationSafety(params.safety);
+  const intent = normalizeConversationIntent(
+    {
+      primary: "unclear",
+      secondary: [],
+      confidence: 0.3,
+      userNeed: "unknown",
+      requestedAgentAction: "ask_follow_up",
+      relationshipSignal: "neutral",
+      replyExpectation: {
+        depth: "medium",
+        warmth: "medium",
+        directness: "gentle",
+        shouldAskQuestion: true,
+      },
+      shouldClarify: true,
+      clarifyingQuestion: null,
+      promptGuidance: "先承接用户，再确认用户需要。",
+    },
+    safety,
+  );
+  const emotion = normalizeConversationEmotion(fallbackEmotion, safety);
+  const relationshipStage = normalizeRelationshipStage(
+    buildHeuristicRelationshipStage({
+      messageCount: params.messageCount ?? 0,
+      activeMemories: params.activeMemories,
+      intent,
+      emotion,
+    }),
+    { messageCount: params.messageCount ?? 0, safety, intent, emotion },
+  );
+  const route = buildEmotionRoute({ safety, intent, emotion, relationshipStage });
+  return {
+    intent,
+    emotion,
+    relationshipStage,
+    route,
+    replyPolicy: buildReplyPolicy({ safety, intent, emotion, relationshipStage, route }),
+  };
+}
+
 export async function analyzeConversationUnderstanding(params: {
   providerConfig: ChatProviderConfig;
   agentName: string;
@@ -1105,88 +1177,21 @@ export async function analyzeConversationUnderstanding(params: {
       { signal: params.signal },
     );
     params.signal.throwIfAborted();
-    const intent = result.intent ?? normalizeConversationIntent(
-      {
-        primary: "unclear",
-        secondary: [],
-        confidence: 0.3,
-        userNeed: "unknown",
-        requestedAgentAction: "ask_follow_up",
-        relationshipSignal: "neutral",
-        replyExpectation: {
-          depth: "medium",
-          warmth: "medium",
-          directness: "gentle",
-          shouldAskQuestion: true,
-        },
-        shouldClarify: true,
-        clarifyingQuestion: null,
-        promptGuidance: "先承接用户，再确认用户需要。",
-      },
-      params.safety,
-    );
+    const intent = result.intent ??
+      buildFallbackConversationUnderstanding(params).intent;
     const emotion = result.emotion ?? normalizeConversationEmotion(
       fallbackEmotion,
       params.safety,
     );
-    const relationshipStage = result.relationshipStage ??
-      buildHeuristicRelationshipStage({
+    const relationshipStage = normalizeRelationshipStage(
+      result.relationshipStage ?? buildHeuristicRelationshipStage({
         messageCount: params.messageCount ?? 0,
         activeMemories: params.activeMemories,
         intent,
         emotion,
-      });
-    const route = result.route ?? buildEmotionRoute({
-      safety: params.safety,
-      intent,
-      emotion,
-      relationshipStage,
-    });
-    return {
-      intent,
-      emotion,
-      relationshipStage,
-      route,
-      replyPolicy: result.replyPolicy ?? buildReplyPolicy({
-        safety: params.safety,
-        intent,
-        emotion,
-        route,
-        relationshipStage,
       }),
-    };
-  } catch {
-    params.signal.throwIfAborted();
-    const intent = normalizeConversationIntent(
-      {
-        primary: "unclear",
-        secondary: [],
-        confidence: 0.3,
-        userNeed: "unknown",
-        requestedAgentAction: "ask_follow_up",
-        relationshipSignal: "neutral",
-        replyExpectation: {
-          depth: "medium",
-          warmth: "medium",
-          directness: "gentle",
-          shouldAskQuestion: true,
-        },
-        shouldClarify: true,
-        clarifyingQuestion: null,
-        promptGuidance: "先承接用户，再确认用户需要。",
-      },
-      params.safety,
+      { messageCount: params.messageCount ?? 0, safety: params.safety, intent, emotion },
     );
-    const emotion = normalizeConversationEmotion(
-      fallbackEmotion,
-      params.safety,
-    );
-    const relationshipStage = buildHeuristicRelationshipStage({
-      messageCount: params.messageCount ?? 0,
-      activeMemories: params.activeMemories,
-      intent,
-      emotion,
-    });
     const route = buildEmotionRoute({
       safety: params.safety,
       intent,
@@ -1206,6 +1211,9 @@ export async function analyzeConversationUnderstanding(params: {
         relationshipStage,
       }),
     };
+  } catch {
+    params.signal.throwIfAborted();
+    return buildFallbackConversationUnderstanding(params);
   }
 }
 

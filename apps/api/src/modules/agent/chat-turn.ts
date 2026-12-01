@@ -15,6 +15,8 @@ import {
   releaseConversationTurn,
 } from "@/modules/agent/repository";
 import { rememberUserFacts } from "@/modules/agent/memory";
+import { commitAssistantReply } from "@/modules/agent/message-commit";
+import { createAnalysisBudget } from "@/modules/agent/analysis-budget";
 import {
   buildAgentChatPrompt,
   normalizeStoredMessage,
@@ -38,6 +40,7 @@ import {
   analyzeConversationEmotion,
   analyzeConversationUnderstanding,
   buildReplyPolicy,
+  buildFallbackConversationUnderstanding,
   buildEmotionRoute,
   readConversationUnderstandingMetadata,
   toConversationUnderstandingMetadata,
@@ -101,11 +104,13 @@ export async function runChatTurn(params: {
   };
   params.signal.addEventListener("abort", onDisconnect, { once: true });
   if (canceled) abort.abort();
+  const analysisBudget = createAnalysisBudget(abort.signal);
   const timeout = setTimeout(
     () => abort.abort(new DOMException("Model timeout", "TimeoutError")),
     150_000,
   );
   const release = async () => {
+    analysisBudget.dispose();
     clearTimeout(timeout);
     params.signal.removeEventListener("abort", onDisconnect);
     await releaseConversationTurn(db, conversation.id, turnId);
@@ -223,7 +228,7 @@ export async function runChatTurn(params: {
         route = null;
         replyPolicy = null;
       } else {
-        intent = persistedAnalysis.intent ?? await analyzeConversationIntent({
+        intent = persistedAnalysis.intent ?? await analysisBudget.run("intent", (signal) => analyzeConversationIntent({
           providerConfig: modelGateway.providerConfig,
           agentName: agent.name,
           agentGuardrails: agent.guardrailsPrompt,
@@ -231,9 +236,9 @@ export async function runChatTurn(params: {
           activeMemories: memories,
           recentMessages,
           userText,
-          signal: abort.signal,
-        });
-        emotion = persistedAnalysis.emotion ?? await analyzeConversationEmotion({
+          signal,
+        }), () => buildFallbackConversationUnderstanding({ safety, activeMemories: memories, messageCount: conversation.messageCount }).intent);
+        emotion = persistedAnalysis.emotion ?? await analysisBudget.run("emotion", (signal) => analyzeConversationEmotion({
           providerConfig: modelGateway.providerConfig,
           agentName: agent.name,
           agentGuardrails: agent.guardrailsPrompt,
@@ -242,33 +247,28 @@ export async function runChatTurn(params: {
           activeMemories: memories,
           recentMessages,
           userText,
-          signal: abort.signal,
-        });
+          signal,
+        }), () => buildFallbackConversationUnderstanding({ safety, activeMemories: memories, messageCount: conversation.messageCount }).emotion);
         const persistedRelationshipStage = persistedAnalysis.relationshipStage;
-        relationshipStage = persistedRelationshipStage
-          ? normalizeRelationshipStage(persistedRelationshipStage, {
+        relationshipStage = normalizeRelationshipStage(
+          persistedRelationshipStage ?? buildHeuristicRelationshipStage({
+            messageCount: conversation.messageCount,
+            activeMemories: memories,
+            intent,
+            emotion,
+          }), {
               messageCount: conversation.messageCount,
               safety,
               intent,
               emotion,
-            })
-          : buildHeuristicRelationshipStage({
-              messageCount: conversation.messageCount,
-              activeMemories: memories,
-              intent,
-              emotion,
             });
-        route = persistedRelationshipStage && persistedAnalysis.route
-          ? persistedAnalysis.route
-          : buildEmotionRoute({
+        route = buildEmotionRoute({
               safety,
               intent,
               emotion,
               relationshipStage,
             });
-        replyPolicy = persistedRelationshipStage && persistedAnalysis.replyPolicy
-          ? persistedAnalysis.replyPolicy
-          : buildReplyPolicy({
+        replyPolicy = buildReplyPolicy({
               safety,
               intent,
               emotion,
@@ -277,15 +277,22 @@ export async function runChatTurn(params: {
             });
       }
     } else {
-      safety = await analyzeConversationSafety({
+      safety = await analysisBudget.run("safety", (signal) => analyzeConversationSafety({
         providerConfig: modelGateway.providerConfig,
         agentName: agent.name,
         agentGuardrails: agent.guardrailsPrompt,
         activeMemories: memories,
         recentMessages,
         userText,
-        signal: abort.signal,
-      });
+        signal,
+      }), () => ({
+        safetyLevel: "caution",
+        category: "other",
+        boundaryAction: "soft_boundary",
+        reason: "本轮分析预算已用完，采用保守边界。",
+        responseGuidance: "温和克制地回应，保留现实支持和自主判断，不提供伤害、操控、侵犯隐私或高风险专业建议。",
+        allowMemoryExtraction: false,
+      }));
       const boundaryResponse = buildBoundaryResponse(safety);
       if (boundaryResponse) {
         intent = null;
@@ -294,7 +301,7 @@ export async function runChatTurn(params: {
         route = null;
         replyPolicy = null;
       } else {
-        const understanding = await analyzeConversationUnderstanding({
+        const understanding = await analysisBudget.run("understanding", (signal) => analyzeConversationUnderstanding({
           providerConfig: modelGateway.providerConfig,
           agentName: agent.name,
           agentGuardrails: agent.guardrailsPrompt,
@@ -304,8 +311,8 @@ export async function runChatTurn(params: {
           conversationSummary: conversation.summary,
           messageCount: conversation.messageCount,
           userText,
-          signal: abort.signal,
-        });
+          signal,
+        }), () => buildFallbackConversationUnderstanding({ safety, activeMemories: memories, messageCount: conversation.messageCount }));
         intent = understanding.intent;
         emotion = understanding.emotion;
         relationshipStage = understanding.relationshipStage;
@@ -314,6 +321,7 @@ export async function runChatTurn(params: {
       }
     }
     abort.signal.throwIfAborted();
+    analysisBudget.dispose();
     analysisMetadata = toConversationUnderstandingMetadata({
       safety,
       intent,
@@ -409,58 +417,26 @@ export async function runChatTurn(params: {
       replyPolicy,
       guard: replyQualityGuard,
     });
-    // Keep the last partial response until this attempt has replacement text.
-    if (previousAssistantId) {
-      await db
-        .update(agentConversationMessages)
-        .set({
-          content,
-          status: completed ? "completed" : "failed",
-          createdAtMs: Date.now(),
-          metadataJson: assistantMetadata,
-        })
-        .where(
-          and(
-            eq(agentConversationMessages.id, previousAssistantId),
-            eq(agentConversationMessages.conversationId, conversation.id),
-            eq(agentConversationMessages.userId, userId),
-          ),
-        )
-        .run();
-    } else {
-      await insertAgentConversationMessage({
-        db,
-        id: crypto.randomUUID(),
-        conversationId: conversation.id,
-        userId,
-        agentId: agent.id,
-        role: "assistant",
-        content,
-        status: completed ? "completed" : "failed",
-        clientMessageId: assistantClientId,
-        metadataJson: assistantMetadata,
-        nowMs: Date.now(),
-      });
+    const committed = await commitAssistantReply({
+      db, userId, agentId: agent.id, conversationId: conversation.id, turnId,
+      messageId: previousAssistantId ?? crypto.randomUUID(),
+      replaceExisting: Boolean(previousAssistantId),
+      clientMessageId: assistantClientId,
+      content,
+      status: completed ? "completed" : "failed",
+      metadataJson: assistantMetadata,
+      ...(completed && safety.allowMemoryExtraction ? {
+        summary: buildConversationSummary({
+          previousSummary: conversation.summary,
+          recentMessages: summaryMessages,
+          userText, assistantText: content,
+        }),
+      } : {}),
+      nowMs: Date.now(),
+    });
+    if (!committed) {
+      throw new HTTPException(409, { message: "对话已变化，请重新发送" });
     }
-    await db
-      .update(agentConversations)
-      .set({
-        ...(completed && safety.allowMemoryExtraction
-          ? {
-              summary: buildConversationSummary({
-                previousSummary: conversation.summary,
-                recentMessages: summaryMessages,
-                userText,
-                assistantText: content,
-              }),
-            }
-          : {}),
-        messageCount: sql`(SELECT COUNT(*) FROM agent_conversation_messages WHERE conversation_id = ${conversation.id})`,
-        updatedAtMs: Date.now(),
-        lastMessageAtMs: Date.now(),
-      })
-      .where(eq(agentConversations.id, conversation.id))
-      .run();
     if (completed && safety.allowMemoryExtraction && !canceled) {
       // Memory work runs after persistence without holding the reply stream or
       // turn lease open. Its lifetime is bounded independently of generation.
@@ -475,6 +451,7 @@ export async function runChatTurn(params: {
           userText,
           assistantText: content,
           sourceMessageId,
+          expectedRevision: agent.memoryRevision,
           signal: AbortSignal.any([
             params.signal,
             AbortSignal.timeout(25_000),

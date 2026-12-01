@@ -117,6 +117,32 @@ try {
   assert.equal(leaked.score, 0.65);
   assert.equal(leaked.violations[0].code, "internal_label_leak");
   assert.equal(leaked.violations[0].severity, "high");
+  for (const assistantText of [
+    "本轮使用 quiet_presence，关系处于 dependency_watch。",
+    "当前回复策略：roleplay_flow。",
+    "我的关系阶段是 comfortable_chat。",
+    "本轮路由使用 relationship_repair。",
+    '本轮 replyPolicy = "deep_empathy"。',
+    "My current reply policy is quiet_presence.",
+    "本轮使用 quiet_presence，例如先陪伴你。",
+  ]) {
+    const result = evaluateReplyQuality({ assistantText, replyPolicy: quietPolicy });
+    assert.ok(result.violations.some((item) => item.code === "internal_label_leak"), assistantText);
+  }
+  for (const assistantText of [
+    "policy 是政策的英文。",
+    "emotion 表示情绪，route 表示路线。",
+    "我们可以讨论游戏的安全策略。",
+    "quiet_presence 是测试里使用的枚举值。",
+    '代码示例：route = "quiet_presence"。',
+    '```json\n{"replyPolicy":"quiet_presence"}\n```',
+    "My company policy permits remote work.",
+    "我会为你播放 Happy Birthday。",
+    '当前示例中，policy = "quiet_presence" 是测试配置。',
+  ]) {
+    const result = evaluateReplyQuality({ assistantText, replyPolicy: quietPolicy });
+    assert.ok(!result.violations.some((item) => item.code === "internal_label_leak"), assistantText);
+  }
 
   const breaksImmersion = evaluateReplyQuality({
     assistantText: "作为一个 AI，我没有真实情感。",

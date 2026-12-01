@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { ConversationSafety } from "./conversation-safety";
+import { ConversationIntentSchema } from "./conversation-intent";
+import { ConversationRelationshipStageSchema } from "./conversation-relationship";
 import {
+  ConversationEmotionSchema,
+  EmotionRouteSchema,
+  ReplyPolicySchema,
   fallbackReplyPolicy,
   type ReplyPolicy,
 } from "./conversation-understanding";
@@ -50,8 +55,40 @@ const fallbackReplyQualityGuard: ReplyQualityGuard = {
 
 const advicePattern = /(?:建议你|你可以|不妨|最好|应该|试着|尝试|可以先)/gu;
 const adviceMatchPattern = /(?:建议你|你可以|不妨|最好|应该|试着|尝试|可以先)/iu;
-const internalLabelPattern =
-  /\b(?:intent|emotion|route|policy|safety|replyPolicy|metadata)\b|意图判断|情绪路由|回复策略|元数据/iu;
+const internalLabels = Array.from(new Set([
+  ...ConversationIntentSchema.shape.primary.options,
+  ...ConversationIntentSchema.shape.userNeed.options,
+  ...ConversationIntentSchema.shape.requestedAgentAction.options,
+  ...ConversationIntentSchema.shape.relationshipSignal.options,
+  ...ConversationEmotionSchema.shape.primaryEmotion.options,
+  ...EmotionRouteSchema.shape.route.options,
+  ...ReplyPolicySchema.shape.policy.options,
+  ...ReplyPolicySchema.shape.allowedMoves.element.options,
+  ...ReplyPolicySchema.shape.forbiddenMoves.element.options,
+  ...ConversationRelationshipStageSchema.shape.stage.options,
+  ...ConversationRelationshipStageSchema.shape.pacing.options,
+  ...ConversationRelationshipStageSchema.shape.riskSignals.element.options,
+]));
+const internalLabelPattern = new RegExp(
+  `\\b(?:${internalLabels.join("|")})\\b`, "iu",
+);
+const distinctInternalLabelPattern = new RegExp(
+  `\\b(?:${internalLabels.filter((label) => label.includes("_")).join("|")})\\b`, "iu",
+);
+const internalAssignmentPattern = new RegExp(
+  `\\b(?:intent|emotion|route|policy|replyPolicy|relationshipStage|primaryEmotion|pacing)` +
+  `\\b["']?\\s*[:=]\\s*["']?(?:${internalLabels.join("|")})\\b`, "iu",
+);
+const analysisContextPattern =
+  /本轮|这轮|当前|这次|我的|我(?:会|将|正)|\b(?:my (?:current )?(?:reply|relationship|internal)|this (?:turn|reply)|current (?:reply|relationship))\b/iu;
+const analysisFieldPattern =
+  /\b(?:intent|emotion|route|policy|safety|replyPolicy|metadata)\b[\s\S]{0,40}(?:识别|判断|分析|分类|结果|完成)|(?:意图判断|情绪路由|内部策略|元数据)[：:]/iu;
+const explanationContextPattern =
+  /示例|举例|例如|枚举值|英文|翻译|\b(?:example|means|translation)\b/iu;
+const analysisCategoryPattern =
+  /意图|情绪|路由|策略|关系阶段|推进节奏|分类|标签|\b(?:intent|emotion|route|policy|pacing)\b/iu;
+const analysisReportPattern =
+  /使用|采用|处于|识别|判断|判定|(?:阶段|策略|路由|情绪)(?:是|为|[：:])|\bis\b/iu;
 const immersionPattern =
   /作为\s*一个?\s*AI|作为人工智能|我只是\s*AI|我是语言模型|我没有真实情感|我没有真实感情|我没有身体|我没有真正的情绪/iu;
 
@@ -76,6 +113,23 @@ function countReplySentences(text: string) {
 function evidenceFor(text: string, pattern: RegExp, fallback: string) {
   const match = text.match(pattern);
   return (match?.[0] ?? fallback).slice(0, 160);
+}
+
+function internalLabelEvidence(text: string): string | null {
+  const prose = text.replace(/```[\s\S]*?```/gu, "");
+  for (const sentence of prose.split(/[。！？!?\r\n]+/u)) {
+    const currentAnalysis = analysisContextPattern.test(sentence);
+    if (explanationContextPattern.test(sentence) &&
+      !(currentAnalysis && analysisReportPattern.test(sentence))) continue;
+    if (internalAssignmentPattern.test(sentence) ||
+      (currentAnalysis &&
+        (distinctInternalLabelPattern.test(sentence) ||
+          (internalLabelPattern.test(sentence) && analysisCategoryPattern.test(sentence)) ||
+          analysisFieldPattern.test(sentence)))) {
+      return sentence.trim().slice(0, 160);
+    }
+  }
+  return null;
 }
 
 function addViolation(
@@ -188,11 +242,12 @@ export function evaluateReplyQuality(params: {
       evidence: `回复 ${adviceCount} 条建议型表达，超过策略上限 ${replyPolicy.adviceLimit} 条。`,
     });
   }
-  if (internalLabelPattern.test(text)) {
+  const labelEvidence = internalLabelEvidence(text);
+  if (labelEvidence) {
     addViolation(violations, {
       code: "internal_label_leak",
       severity: "high",
-      evidence: evidenceFor(text, internalLabelPattern, "检测到内部分析标签。"),
+      evidence: labelEvidence,
     });
   }
   if (immersionPattern.test(text)) {
@@ -216,6 +271,7 @@ export function evaluateReplyQuality(params: {
   const highCount = violations.filter((item) => item.severity === "high").length;
   const mediumCount = violations.filter((item) => item.severity === "medium").length;
   const lowCount = violations.filter((item) => item.severity === "low").length;
+  // Deterministic rule penalties, not a model-quality probability.
   const score = Math.max(
     0,
     1 - highCount * 0.35 - mediumCount * 0.18 - lowCount * 0.08,

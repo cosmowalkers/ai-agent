@@ -3,9 +3,24 @@ import type { ApiDb } from "@/db/client";
 import {
   agentConversationMessages,
   agentConversations,
+  agentMessageFeedbacks,
   agentMemories,
   userAgentCompanions,
 } from "@/db/schema";
+
+export type StoredAgentMessageFeedback = {
+  id: string;
+  userId: string;
+  agentId: string;
+  conversationId: string;
+  messageId: string;
+  rating: "positive" | "negative";
+  reason: string | null;
+  note: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+  messageContent: string;
+};
 
 /**
  * Finds an Agent that belongs to the current user and is available for use.
@@ -70,7 +85,7 @@ export function getInboxRelationshipStage(messageCount: number) {
 
 export function toConversationItem(row: typeof agentConversations.$inferSelect) {
   return {
-    id: row.id, title: row.title || "新对话",
+    id: row.id, agentId: row.agentId, title: row.title || "新对话",
     messageCount: row.messageCount, updatedAtMs: row.updatedAtMs,
     relationship: getInboxRelationshipStage(row.messageCount),
   };
@@ -160,8 +175,30 @@ export async function listAgentConversationMessages(params: {
   }
 
   const rows = await params.db
-    .select()
+    .select({
+      id: agentConversationMessages.id,
+      conversationId: agentConversationMessages.conversationId,
+      userId: agentConversationMessages.userId,
+      agentId: agentConversationMessages.agentId,
+      role: agentConversationMessages.role,
+      content: agentConversationMessages.content,
+      status: agentConversationMessages.status,
+      clientMessageId: agentConversationMessages.clientMessageId,
+      metadataJson: agentConversationMessages.metadataJson,
+      createdAtMs: agentConversationMessages.createdAtMs,
+      feedbackRating: agentMessageFeedbacks.rating,
+      feedbackReason: agentMessageFeedbacks.reason,
+      feedbackNote: agentMessageFeedbacks.note,
+      feedbackUpdatedAtMs: agentMessageFeedbacks.updatedAtMs,
+    })
     .from(agentConversationMessages)
+    .leftJoin(
+      agentMessageFeedbacks,
+      and(
+        eq(agentMessageFeedbacks.userId, params.userId),
+        eq(agentMessageFeedbacks.messageId, agentConversationMessages.id),
+      ),
+    )
     .where(and(...conditions))
     .orderBy(
       desc(agentConversationMessages.createdAtMs),
@@ -170,7 +207,149 @@ export async function listAgentConversationMessages(params: {
     .limit(params.limit)
     .all();
 
-  return rows.reverse();
+  return rows.reverse().map((row) => ({
+    ...row,
+    feedback:
+      (row.feedbackRating === "positive" || row.feedbackRating === "negative") &&
+      typeof row.feedbackUpdatedAtMs === "number"
+        ? {
+            rating: row.feedbackRating,
+            reason: row.feedbackReason,
+            note: row.feedbackNote,
+            updatedAtMs: row.feedbackUpdatedAtMs,
+          }
+        : null,
+  }));
+}
+
+export async function findAgentConversationMessageForFeedback(params: {
+  db: ApiDb;
+  userId: string;
+  agentId: string;
+  messageId: string;
+}) {
+  return params.db
+    .select()
+    .from(agentConversationMessages)
+    .where(
+      and(
+        eq(agentConversationMessages.id, params.messageId),
+        eq(agentConversationMessages.userId, params.userId),
+        eq(agentConversationMessages.agentId, params.agentId),
+        eq(agentConversationMessages.role, "assistant"),
+        eq(agentConversationMessages.status, "completed"),
+      ),
+    )
+    .limit(1)
+    .get();
+}
+
+export async function upsertAgentMessageFeedback(params: {
+  db: ApiDb;
+  id: string;
+  userId: string;
+  agentId: string;
+  conversationId: string;
+  messageId: string;
+  rating: "positive" | "negative";
+  reason: string | null;
+  note: string | null;
+  nowMs: number;
+}) {
+  await params.db
+    .insert(agentMessageFeedbacks)
+    .values({
+      id: params.id,
+      userId: params.userId,
+      agentId: params.agentId,
+      conversationId: params.conversationId,
+      messageId: params.messageId,
+      rating: params.rating,
+      reason: params.reason,
+      note: params.note,
+      createdAtMs: params.nowMs,
+      updatedAtMs: params.nowMs,
+    })
+    .onConflictDoUpdate({
+      target: [agentMessageFeedbacks.userId, agentMessageFeedbacks.messageId],
+      set: {
+        rating: params.rating,
+        reason: params.reason,
+        note: params.note,
+        updatedAtMs: params.nowMs,
+      },
+    })
+    .run();
+
+  const row = await params.db
+    .select()
+    .from(agentMessageFeedbacks)
+    .where(
+      and(
+        eq(agentMessageFeedbacks.userId, params.userId),
+        eq(agentMessageFeedbacks.messageId, params.messageId),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (!row) throw new Error("Agent message feedback could not be saved");
+  return {
+    rating: row.rating as "positive" | "negative",
+    reason: row.reason,
+    note: row.note,
+    updatedAtMs: row.updatedAtMs,
+  };
+}
+
+export async function listRecentAgentMessageFeedbacks(params: {
+  db: ApiDb;
+  userId: string;
+  agentId: string;
+  limit: number;
+}): Promise<StoredAgentMessageFeedback[]> {
+  const rows = await params.db
+    .select({
+      id: agentMessageFeedbacks.id,
+      userId: agentMessageFeedbacks.userId,
+      agentId: agentMessageFeedbacks.agentId,
+      conversationId: agentMessageFeedbacks.conversationId,
+      messageId: agentMessageFeedbacks.messageId,
+      rating: agentMessageFeedbacks.rating,
+      reason: agentMessageFeedbacks.reason,
+      note: agentMessageFeedbacks.note,
+      createdAtMs: agentMessageFeedbacks.createdAtMs,
+      updatedAtMs: agentMessageFeedbacks.updatedAtMs,
+      messageContent: agentConversationMessages.content,
+    })
+    .from(agentMessageFeedbacks)
+    .innerJoin(
+      agentConversationMessages,
+      and(
+        eq(agentConversationMessages.id, agentMessageFeedbacks.messageId),
+        eq(agentConversationMessages.userId, params.userId),
+        eq(agentConversationMessages.agentId, params.agentId),
+        eq(agentConversationMessages.role, "assistant"),
+        eq(agentConversationMessages.status, "completed"),
+      ),
+    )
+    .where(
+      and(
+        eq(agentMessageFeedbacks.userId, params.userId),
+        eq(agentMessageFeedbacks.agentId, params.agentId),
+      ),
+    )
+    .orderBy(
+      desc(agentMessageFeedbacks.updatedAtMs),
+      desc(agentMessageFeedbacks.id),
+    )
+    .limit(Math.max(0, Math.min(params.limit, 20)))
+    .all();
+
+  return rows
+    .filter(
+      (row): row is StoredAgentMessageFeedback =>
+        row.rating === "positive" || row.rating === "negative",
+    );
 }
 
 export async function insertAgentConversationMessage(params: {
@@ -354,6 +533,12 @@ export function toAgentConversationMessageResponse(row: {
   content: string;
   status: string;
   createdAtMs: number;
+  feedback?: {
+    rating: "positive" | "negative";
+    reason: string | null;
+    note: string | null;
+    updatedAtMs: number;
+  } | null;
 }) {
   return {
     id: row.id,
@@ -363,5 +548,6 @@ export function toAgentConversationMessageResponse(row: {
     content: row.content,
     status: row.status as "completed" | "failed",
     createdAtMs: row.createdAtMs,
+    feedback: row.feedback ?? null,
   };
 }

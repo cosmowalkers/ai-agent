@@ -318,6 +318,41 @@ export const agentConversationMessages = sqliteTable(
   ],
 );
 
+export const agentMessageFeedbacks = sqliteTable(
+  "agent_message_feedbacks",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => agentConversations.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => agentConversationMessages.id, { onDelete: "cascade" }),
+    rating: text("rating").notNull(),
+    reason: text("reason"),
+    note: text("note"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_agent_message_feedbacks_user_message_unique").on(
+      table.userId,
+      table.messageId,
+    ),
+    index("idx_agent_message_feedbacks_user_agent_updated").on(
+      table.userId,
+      table.agentId,
+      table.updatedAtMs,
+    ),
+  ],
+);
+
 export const agentMemories = sqliteTable(
   "agent_memories",
   {

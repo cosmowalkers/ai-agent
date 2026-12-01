@@ -11,6 +11,7 @@ import {
   insertAgentConversationMessage,
   listActiveAgentMemories,
   listAgentConversationMessages,
+  listRecentAgentMessageFeedbacks,
   releaseConversationTurn,
 } from "@/modules/agent/repository";
 import { rememberUserFacts } from "@/modules/agent/memory";
@@ -113,6 +114,12 @@ export async function runChatTurn(params: {
   let previousAssistantId: string | undefined;
   let recentMessages: Array<{ role: "user" | "assistant"; content: string }> =
     [];
+  let recentFeedbacks: Array<{
+    rating: "positive" | "negative";
+    reason: string | null;
+    note: string | null;
+    messageContent: string;
+  }> = [];
   let summaryMessages: typeof recentMessages = [];
   let safety: ConversationSafety;
   let intent: ConversationIntent | null;
@@ -175,7 +182,7 @@ export async function runChatTurn(params: {
     if (existingUser && (existingUser.content !== userText || existingUser.role !== "user")) {
       throw new HTTPException(409, { message: "同一消息标识不能用于不同内容" });
     }
-    const [history, memories] = await Promise.all([
+    const [history, memories, feedbacks] = await Promise.all([
       listAgentConversationMessages({
         db, userId, agentId: agent.id, conversationId: conversation.id,
         completedOnly: true, limit: 18,
@@ -183,7 +190,14 @@ export async function runChatTurn(params: {
       agent.memoryEnabled
         ? listActiveAgentMemories({ db, userId, agentId: agent.id, limit: 8 })
         : [],
+      listRecentAgentMessageFeedbacks({
+        db,
+        userId,
+        agentId: agent.id,
+        limit: 8,
+      }),
     ]);
+    recentFeedbacks = feedbacks;
     const priorMessages = history.filter(
       (message) => message.clientMessageId !== lastMessage.id,
     );
@@ -369,6 +383,7 @@ export async function runChatTurn(params: {
         summary: conversation.summary,
         history: recentMessages,
         latestUserText: userText,
+        recentFeedbacks,
       }),
       signal: abort.signal,
     });

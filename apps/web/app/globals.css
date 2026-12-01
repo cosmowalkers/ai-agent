@@ -225,6 +225,7 @@ html[data-theme="dark"] {
 .message-actions .icon-button { width: 44px; height: 44px; }
 .message-actions[data-generating="false"] .copy-reply { animation: cow-content-in 160ms var(--motion-ease); }
 .copy-reply[data-copied="true"] { color: var(--brand); }
+.feedback-button[data-selected="true"] { color: var(--brand); background: var(--soft); }
 .copy-glyph { display: inline-flex; animation: cow-glyph-in 150ms var(--motion-ease); }
 .message-body [data-streamdown="code-block-header"] { min-height: 56px; padding-right: 120px; }
 .message-body [data-streamdown="code-block-actions"] button { width: 44px; height: 44px; display: grid; place-items: center; }

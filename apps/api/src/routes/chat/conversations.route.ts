@@ -1,5 +1,11 @@
 import { zValidator } from "@hono/zod-validator";
-import { buildSuccess, ChatPreferencesRequestSchema, RenameConversationRequestSchema, UpdateAgentMemoryRequestSchema } from "@repo/contracts";
+import {
+  buildSuccess,
+  ChatPreferencesRequestSchema,
+  RenameConversationRequestSchema,
+  SubmitAgentMessageFeedbackRequestSchema,
+  UpdateAgentMemoryRequestSchema,
+} from "@repo/contracts";
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -8,7 +14,9 @@ import { agentConversationMessages, agentConversations, agentMemories, userAgent
 import { requireAuth, type AuthVariables } from "@/middleware/require-auth";
 import {
   encodeCursor, ensureCowCompanion, findOwnedConversation, listConversations,
-  listAgentConversationMessages, toConversationItem, type PageCursor,
+  findAgentConversationMessageForFeedback, findUserAgentCompanionOwner,
+  listAgentConversationMessages, toConversationItem, upsertAgentMessageFeedback,
+  type PageCursor,
 } from "@/modules/agent/repository";
 import type { ApiBindings } from "@/types";
 import { createMeta } from "@/utils";
@@ -62,6 +70,39 @@ route.post("/conversations", async (c) => {
   return c.json(buildSuccess(toConversationItem(row!), createMeta()), 201);
 });
 
+route.post(
+  "/inbox/:agentId/messages/:messageId/feedback",
+  zValidator("json", SubmitAgentMessageFeedbackRequestSchema),
+  async (c) => {
+    const db = getDb(c.env.DB);
+    const userId = c.get("auth").userId;
+    const agentId = c.req.param("agentId");
+    const agent = await findUserAgentCompanionOwner(db, { userId, agentId });
+    if (!agent) throw new HTTPException(404, { message: "消息不存在" });
+    const message = await findAgentConversationMessageForFeedback({
+      db,
+      userId,
+      agentId,
+      messageId: c.req.param("messageId"),
+    });
+    if (!message) throw new HTTPException(404, { message: "消息不存在" });
+    const payload = c.req.valid("json");
+    const feedback = await upsertAgentMessageFeedback({
+      db,
+      id: crypto.randomUUID(),
+      userId,
+      agentId,
+      conversationId: message.conversationId,
+      messageId: message.id,
+      rating: payload.rating,
+      reason: payload.reason ?? null,
+      note: payload.note?.trim() || null,
+      nowMs: Date.now(),
+    });
+    return c.json(buildSuccess({ feedback }, createMeta()));
+  },
+);
+
 route.get("/conversations/:id", async (c) => {
   const db = getDb(c.env.DB);
   const userId = c.get("auth").userId;
@@ -76,8 +117,16 @@ route.get("/conversations/:id", async (c) => {
   const oldest = messages[0];
   return c.json(buildSuccess({
     conversation: toConversationItem(conversation),
-    messages: messages.map(({ id, role, content, clientMessageId, status, createdAtMs }) => ({
-      id, role: role as "user" | "assistant", content, clientMessageId, status, createdAtMs,
+    messages: messages.map((message) => ({
+      id: message.id,
+      conversationId: message.conversationId,
+      agentId: message.agentId,
+      role: message.role as "user" | "assistant",
+      content: message.content,
+      clientMessageId: message.clientMessageId,
+      status: message.status as "completed" | "failed",
+      createdAtMs: message.createdAtMs,
+      feedback: message.feedback,
     })),
     nextCursor: rows.length > 40 && oldest
       ? encodeCursor({ time: oldest.createdAtMs, id: oldest.id }) : null,

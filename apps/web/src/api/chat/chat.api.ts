@@ -1,4 +1,12 @@
-import type { AgentMemory, ApiResponse, ChatWorkspace, ConversationHistory, ConversationItem, ConversationList } from "@repo/contracts";
+import type {
+  AgentMemory,
+  ApiResponse,
+  ChatWorkspace,
+  ConversationHistory,
+  ConversationItem,
+  ConversationList,
+  SubmitAgentMessageFeedbackRequest,
+} from "@repo/contracts";
 import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 
@@ -25,6 +33,17 @@ export const getConversations = (q?: string, cursor?: string, signal?: AbortSign
 export const createConversation = () => chatRequest<ConversationItem>("/conversations", { method: "POST" });
 export const getConversation = (id: string, cursor?: string, signal?: AbortSignal) =>
   chatRequest<ConversationHistory>(`/conversations/${encodeURIComponent(id)}${query({ cursor })}`, { signal });
+export const submitMessageFeedback = (
+  agentId: string,
+  messageId: string,
+  payload: SubmitAgentMessageFeedbackRequest,
+) =>
+  chatRequest<{
+    feedback: NonNullable<ConversationHistory["messages"][number]["feedback"]>;
+  }>(
+    `/inbox/${encodeURIComponent(agentId)}/messages/${encodeURIComponent(messageId)}/feedback`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
 export const renameConversation = (id: string, title: string) =>
   chatRequest<ConversationItem>(`/conversations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ title }) });
 export const deleteConversation = (id: string) =>

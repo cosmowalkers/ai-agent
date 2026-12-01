@@ -2,13 +2,13 @@
 
 import { useChat } from "@ai-sdk/react";
 import { TextStreamChatTransport, type UIMessage } from "ai";
-import type { ConversationHistory } from "@repo/contracts";
+import type { AgentMessageFeedback, ConversationHistory } from "@repo/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronUp, Copy, Leaf, LoaderCircle, MessageCircle, RotateCcw, Square, Sunrise } from "lucide-react";
+import { ArrowUp, Check, ChevronUp, Copy, Leaf, LoaderCircle, MessageCircle, RotateCcw, Square, Sunrise, ThumbsDown, ThumbsUp } from "lucide-react";
 import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 import { readEnabledLocalLlmConfig } from "@/auth/local-llm-config";
-import { getConversation } from "@/api/chat/chat.api";
+import { getConversation, submitMessageFeedback } from "@/api/chat/chat.api";
 import { CowMark } from "@/src/components/cow-brand";
 import { MessageResponse } from "@/src/components/ai-elements/message";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/src/components/ai-elements/conversation";
@@ -38,6 +38,17 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
   const [historyError, setHistoryError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyError, setCopyError] = useState("");
+  const [feedbackError, setFeedbackError] = useState("");
+  const [feedbackPendingId, setFeedbackPendingId] = useState<string | null>(null);
+  const [feedbackByMessageId, setFeedbackByMessageId] = useState<
+    Record<string, AgentMessageFeedback>
+  >(() =>
+    Object.fromEntries(
+      (history?.messages ?? [])
+        .filter((message) => message.role === "assistant" && message.feedback)
+        .map((message) => [message.id, message.feedback!]),
+    ),
+  );
   const [interrupted, setInterrupted] = useState(() => {
     const last = history?.messages.at(-1);
     return last?.status === "failed" || last?.role === "user";
@@ -47,6 +58,13 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
   const initialMessageIds = useRef(new Set(history?.messages.map((message) => message.id)));
+  const persistedAssistantMessageIds = useRef(
+    new Set(
+      (history?.messages ?? [])
+        .filter((message) => message.role === "assistant")
+        .map((message) => message.id),
+    ),
+  );
   const reducedMotion = useReducedMotion();
   const transport = useMemo(() => new TextStreamChatTransport({
     api: webApiUrl("/rpc/chat").toString(),
@@ -89,6 +107,53 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
     textarea.current.style.height = "auto";
     textarea.current.style.height = `${Math.min(textarea.current.scrollHeight, 200)}px`;
   }, [draft]);
+  useEffect(() => {
+    for (const message of history?.messages ?? []) {
+      if (message.role !== "assistant") continue;
+      persistedAssistantMessageIds.current.add(message.id);
+    }
+    setFeedbackByMessageId((current) => {
+      const next = { ...current };
+      for (const message of history?.messages ?? []) {
+        if (message.role !== "assistant") continue;
+        if (message.feedback) next[message.id] = message.feedback;
+        else delete next[message.id];
+      }
+      return next;
+    });
+  }, [history]);
+
+  async function submitFeedback(
+    messageId: string,
+    rating: "positive" | "negative",
+  ) {
+    const agentId = history?.conversation.agentId;
+    if (
+      !agentId ||
+      !persistedAssistantMessageIds.current.has(messageId) ||
+      feedbackPendingId
+    ) {
+      return;
+    }
+    setFeedbackPendingId(messageId);
+    setFeedbackError("");
+    try {
+      const result = await submitMessageFeedback(agentId, messageId, { rating });
+      if (!mounted.current) return;
+      setFeedbackByMessageId((current) => ({
+        ...current,
+        [messageId]: result.feedback,
+      }));
+    } catch (error) {
+      if (mounted.current) {
+        setFeedbackError(
+          error instanceof Error ? error.message : "反馈提交失败，请重试",
+        );
+      }
+    } finally {
+      if (mounted.current) setFeedbackPendingId(null);
+    }
+  }
 
   async function submit(text = draft) {
     const content = text.trim();
@@ -148,6 +213,20 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
           try {
             const older = await getConversation(conversationId.current, nextCursor);
             if (!mounted.current) return;
+            for (const message of older.messages) {
+              if (message.role === "assistant") {
+                persistedAssistantMessageIds.current.add(message.id);
+              }
+            }
+            setFeedbackByMessageId((current) => {
+              const next = { ...current };
+              for (const message of older.messages) {
+                if (message.role !== "assistant") continue;
+                if (message.feedback) next[message.id] = message.feedback;
+                else delete next[message.id];
+              }
+              return next;
+            });
             setMessages((current) => [...uiMessages(older.messages).filter((message) => !current.some((item) => item.id === message.id)), ...current]); setNextCursor(older.nextCursor);
           } catch (error) { if (mounted.current) setHistoryError(error instanceof Error ? error.message : "读取失败"); }
           finally { if (mounted.current) setLoadingOlder(false); }
@@ -169,12 +248,39 @@ export function ChatThread({ history, ensureConversation, onBusyChange, onUpdate
                   copyTimer.current = setTimeout(() => setCopiedId(null), 1800);
                 } catch { setCopyError("复制失败，请手动选择回复内容复制。"); }
               }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</span></button>}
+                {!generating &&
+                  persistedAssistantMessageIds.current.has(message.id) && (
+                    <>
+                      <button
+                        type="button"
+                        className="icon-button feedback-button"
+                        data-selected={feedbackByMessageId[message.id]?.rating === "positive"}
+                        aria-label="这条回复有帮助"
+                        title="这条回复有帮助"
+                        disabled={feedbackPendingId !== null}
+                        onClick={() => void submitFeedback(message.id, "positive")}
+                      >
+                        <ThumbsUp size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button feedback-button"
+                        data-selected={feedbackByMessageId[message.id]?.rating === "negative"}
+                        aria-label="这条回复不合适"
+                        title="这条回复不合适"
+                        disabled={feedbackPendingId !== null}
+                        onClick={() => void submitFeedback(message.id, "negative")}
+                      >
+                        <ThumbsDown size={15} />
+                      </button>
+                    </>
+                  )}
               </div>}
             </div>
           </article>;
         })}
         {status === "submitted" && <div className="thinking" role="status"><CowMark /><LoaderCircle size={17} className="spinning" /><span>Cow 正在想一想</span></div>}
-        {copyError && <p className="error-notice" role="status">{copyError}</p>}
+        {(copyError || feedbackError) && <p className="error-notice" role="status">{copyError || feedbackError}</p>}
       </ConversationContent>
       <ConversationScrollButton aria-label="回到最新消息" className="scroll-bottom-button" />
     </Conversation>

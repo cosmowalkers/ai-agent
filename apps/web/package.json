@@ -4,6 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "predev": "node ../../scripts/kill-port.mjs 3000",
     "dev": "next dev --port 3000",
     "build": "next build && node scripts/normalize-static-segments.mjs && node scripts/check-deployment.mjs",
     "start": "next start",

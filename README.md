@@ -13,6 +13,8 @@ A pnpm + Turborepo workspace for the Cow chat app and its authentication API.
 
 Requires Node >=24 and the pnpm version recorded in package.json. Install with pnpm install --frozen-lockfile. Configure local Web/Admin environment files and API .dev.vars as described in each app README, then run pnpm dev. Local ports are Web 3000, Admin 3006 and API 8787.
 
+Each app's `predev` hook runs `scripts/kill-port.mjs` to terminate any stale dev server left holding its port (e.g. an earlier session that wasn't stopped), so `pnpm dev` won't fail with a port-in-use error. Run `pnpm dev:clean` to free those ports explicitly.
+
 Verification: pnpm lint, pnpm check-types, pnpm test and pnpm build. The API build is a Wrangler dry run. Tests use isolated databases and simulated model responses. CI runs the same commands without credentials or deployment.
 
 Web login uses HttpOnly cookies and production same-origin /api forwarding. Chat turns have ownership checks, idempotency, streaming, cancellation, bounded provider requests and per-Agent memories. See apps/api/src/routes/README.md for the implemented routes.

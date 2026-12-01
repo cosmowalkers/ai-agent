@@ -1064,6 +1064,13 @@ try {
     "PASS: ownership, tied cursors, scoped memory controls/provenance/updates/deduplication, provider allowlist/redirects/size limits, streaming, prompt filtering, replay conflicts, truncation, retry, stop, leases and deletion.",
   );
   if (process.argv.includes("--serve")) {
+    env.WEB_ADDITIONAL_ORIGINS = "http://127.0.0.1:3000";
+    // Cursor fixtures use future timestamps; keep browser history in the past.
+    await sql(
+      "UPDATE agent_conversations SET created_at_ms=?, updated_at_ms=? WHERE id LIKE 'page-%'",
+      now - 60_000,
+      now - 60_000,
+    );
     const { hash } = require("bcryptjs");
     const password = await hash("cow-browser-test", 4);
     await sql(
@@ -1153,10 +1160,10 @@ try {
             passThroughOnException() {},
           },
         );
-        outgoing.writeHead(
-          response.status,
-          Object.fromEntries(response.headers),
-        );
+        const responseHeaders = Object.fromEntries(response.headers);
+        const cookies = response.headers.getSetCookie();
+        if (cookies.length) responseHeaders["set-cookie"] = cookies;
+        outgoing.writeHead(response.status, responseHeaders);
         const reader = response.body?.getReader();
         if (!reader) {
           outgoing.end();

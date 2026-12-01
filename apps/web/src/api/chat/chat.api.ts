@@ -44,6 +44,11 @@ export const submitMessageFeedback = (
     `/inbox/${encodeURIComponent(agentId)}/messages/${encodeURIComponent(messageId)}/feedback`,
     { method: "POST", body: JSON.stringify(payload) },
   );
+export const deleteMessageFeedback = (agentId: string, messageId: string) =>
+  chatRequest<{ deleted: true }>(
+    `/inbox/${encodeURIComponent(agentId)}/messages/${encodeURIComponent(messageId)}/feedback`,
+    { method: "DELETE" },
+  );
 export const renameConversation = (id: string, title: string) =>
   chatRequest<ConversationItem>(`/conversations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ title }) });
 export const deleteConversation = (id: string) =>

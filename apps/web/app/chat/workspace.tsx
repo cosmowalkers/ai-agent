@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ConversationHistory, ConversationItem } from "@repo/contracts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { AgentCareEvent, ConversationHistory, ConversationItem } from "@repo/contracts";
 import { ArrowUpRight, BookOpen, Check, ChevronDown, LoaderCircle, LogOut, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/src/components/ui/dropdown-menu";
@@ -12,6 +12,7 @@ import { createConversation, deleteConversation, getConversation, getConversatio
 import { logout } from "@/auth/logout";
 import { ChatThread } from "./thread";
 import { SearchDialog } from "./search-dialog";
+import { mergeConversations } from "./state";
 
 type EditDialog = { kind: "rename" | "delete"; conversation: ConversationItem };
 function setConversationUrl(id: string | null) {
@@ -28,6 +29,7 @@ function groupDate(time: number) {
 export function ChatWorkspace() {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [careEvents, setCareEvents] = useState<AgentCareEvent[]>([]);
   const [workspaceDialog, setWorkspaceDialog] = useState<"search" | "settings" | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -47,6 +49,8 @@ export function ChatWorkspace() {
   const [dialogError, setDialogError] = useState("");
   const historyAbort = useRef<AbortController | null>(null);
   const listAbort = useRef<AbortController | null>(null);
+  const listInitialized = useRef(false);
+  const sidebarScroll = useRef<Array<{ element: HTMLElement; top: number }>>([]);
   const dialogReturnFocus = useRef<HTMLElement | null>(null);
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
   const sidebarCloseRef = useRef<HTMLButtonElement>(null);
@@ -54,6 +58,16 @@ export function ChatWorkspace() {
   const sidebarFocusPending = useRef(false);
   const [reload, setReload] = useState(0);
   const refreshList = useCallback(() => setReload((current) => current + 1), []);
+
+  function preserveSidebarScroll() {
+    sidebarScroll.current = Array.from(document.querySelectorAll<HTMLElement>(".history-list"))
+      .map((element) => ({ element, top: element.scrollTop }));
+  }
+
+  useLayoutEffect(() => {
+    for (const { element, top } of sidebarScroll.current) element.scrollTop = top;
+    sidebarScroll.current = [];
+  }, [conversations]);
 
   function toggleSidebar(open: boolean) {
     sidebarFocusPending.current = true;
@@ -135,19 +149,27 @@ export function ChatWorkspace() {
   useEffect(() => {
     const controller = new AbortController();
     listAbort.current?.abort(); listAbort.current = controller;
-    setLoadingList(true);
+    setLoadingList(!listInitialized.current);
     setLoadingMore(false);
     const timer = window.setTimeout(async () => {
       try {
         const data = await getConversations(undefined, undefined, controller.signal);
         if (controller.signal.aborted) return;
-        setConversations(data.conversations); setNextCursor(data.nextCursor);
+        preserveSidebarScroll();
+        setConversations((current) => mergeConversations(current, data.conversations));
+        if (!listInitialized.current) setNextCursor(data.nextCursor);
+        listInitialized.current = true;
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "读取历史失败");
       } finally { if (!controller.signal.aborted) setLoadingList(false); }
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [reload]);
+
+  const onCareGenerated = useCallback((event: AgentCareEvent) => {
+    setCareEvents((current) => [...current.filter((item) => item.id !== event.id), event]);
+    refreshList();
+  }, [refreshList]);
 
   function newConversation() {
     if (busy) return;
@@ -172,13 +194,14 @@ export function ChatWorkspace() {
   }
 
   const selected = conversations.find((conversation) => conversation.id === selectedId);
+  const selectedCareEvents = useMemo(() => careEvents.filter((event) => event.conversationId === selectedId), [careEvents, selectedId]);
   let previousGroup = "";
   const sidebar = <aside className="chat-sidebar" aria-label="会话侧栏">
     <div className="sidebar-brand"><CowBrand /><button ref={sidebarCloseRef} className="icon-button" aria-label="收起侧栏" aria-expanded={sidebarOpen} onClick={() => toggleSidebar(false)}><PanelLeftClose size={19} /></button></div>
     <button className="new-chat-button" onClick={newConversation} disabled={busy}><Plus size={19} /><span>开启新对话</span><span className="shortcut-hint">New</span></button>
     <button className="sidebar-search-button" aria-haspopup="dialog" aria-expanded={workspaceDialog === "search"} aria-keyshortcuts="Control+k Meta+k" onClick={() => openWorkspaceDialog("search")}><Search size={18} /><span>搜索对话</span><kbd className="search-shortcut">⌘ / Ctrl K</kbd></button>
     <div className="history-list" aria-busy={loadingList}>
-      {loadingList ? <p className="sidebar-status"><LoaderCircle className="spinning" size={15} />读取对话中</p> : conversations.length === 0 ? <div className="history-empty"><MessageCircle size={22} /><p>第一段对话，从这里开始。</p></div> : conversations.map((conversation) => {
+      {loadingList && conversations.length === 0 ? <p className="sidebar-status"><LoaderCircle className="spinning" size={15} />读取对话中</p> : conversations.length === 0 ? <div className="history-empty"><MessageCircle size={22} /><p>第一段对话，从这里开始。</p></div> : conversations.map((conversation) => {
         const group = groupDate(conversation.updatedAtMs);
         const heading = group !== previousGroup ? group : null;
         previousGroup = group;
@@ -186,7 +209,7 @@ export function ChatWorkspace() {
           <div className={`history-row ${selectedId === conversation.id ? "active" : ""}`} data-conversation-id={conversation.id}>
             <button className="history-select" disabled={busy} onClick={() => void selectConversation(conversation.id)} aria-current={selectedId === conversation.id ? "page" : undefined} title={conversation.title}>
               <span>{conversation.title}</span>
-              <small>{conversation.hasUnreadCareEvent ? "有新的主动关怀 · " : ""}{conversation.lastMessage ?? conversation.relationship}</small>
+              <small>{conversation.hasUnreadCareEvent && <span className="care-unread-dot" aria-label="有新的主动关怀" />}{conversation.lastMessage ?? conversation.relationship}</small>
             </button>
             <DropdownMenu><DropdownMenuTrigger asChild><button className="icon-button history-more" aria-label={`${conversation.title}的操作`} disabled={busy}><MoreHorizontal size={17} /></button></DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="cow-dropdown"><DropdownMenuItem onSelect={() => openDialog("rename", conversation)}><Pencil />重命名</DropdownMenuItem><DropdownMenuItem variant="destructive" onSelect={() => openDialog("delete", conversation)}><Trash2 />删除对话</DropdownMenuItem></DropdownMenuContent>
@@ -199,7 +222,11 @@ export function ChatWorkspace() {
           setLoadingMore(true);
           const data = await getConversations(undefined, nextCursor, controller?.signal);
           if (controller?.signal.aborted) return;
-          setConversations((current) => [...current, ...data.conversations.filter((item) => !current.some((existing) => existing.id === item.id))]); setNextCursor(data.nextCursor);
+          preserveSidebarScroll();
+          setConversations((current) => {
+            const updates = new Map(data.conversations.map((item) => [item.id, item]));
+            return [...current.map((item) => updates.get(item.id) ?? item), ...data.conversations.filter((item) => !current.some((existing) => existing.id === item.id))];
+          }); setNextCursor(data.nextCursor);
         } catch (error) { if (!controller?.signal.aborted) setError(error instanceof Error ? error.message : "加载失败"); }
         finally { if (!controller?.signal.aborted) setLoadingMore(false); }
       }}><ChevronDown size={15} />{loadingMore ? "正在加载" : "加载更多对话"}</button>}
@@ -231,11 +258,11 @@ export function ChatWorkspace() {
       </header>
       {error && <div className="workspace-error error-notice" role="alert">{error}<button className="text-link" onClick={() => { setError(""); if (selectedId && loadingHistory === false && !history) void selectConversation(selectedId); else refreshList(); }}>重试</button></div>}
       {loadingHistory ? <div className="chat-loading" role="status"><LoaderCircle className="spinning" size={22} />正在读取对话</div> : historyFailed && selectedId ? <div className="chat-loading"><MessageCircle size={24} /><p>暂时无法打开这段对话。</p><button className="button button-secondary" onClick={() => void selectConversation(selectedId)}>重新读取对话</button><button className="text-link" onClick={newConversation}>开启新对话</button></div> :
-        <ChatThread key={threadKey} history={history} ensureConversation={ensureConversation} onBusyChange={setBusy} onUpdated={refreshList} />}
+        <ChatThread key={threadKey} history={history} careEvents={selectedCareEvents} visible={!workspaceDialog && !editDialogOpen && !(isMobile && sidebarOpen)} ensureConversation={ensureConversation} onBusyChange={setBusy} onUpdated={refreshList} />}
     </main>
     <SearchDialog open={workspaceDialog === "search"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} busy={busy} selectedId={selectedId}
       onSelect={(id) => { if (!busy && id !== selectedId) void selectConversation(id); }} onCloseAutoFocus={restoreDialogFocus} />
-    <SettingsDialog open={workspaceDialog === "settings"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} onCloseAutoFocus={restoreDialogFocus} onUpdated={refreshList} />
+    <SettingsDialog open={workspaceDialog === "settings"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} onCloseAutoFocus={restoreDialogFocus} onUpdated={refreshList} onCareGenerated={onCareGenerated} />
     <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!mutationPending) setEditDialogOpen(open); }}>
       <DialogContent className="cow-dialog" onCloseAutoFocus={restoreDialogFocus}>
         <DialogTitle>{dialog?.kind === "rename" ? "重命名对话" : "删除这段对话？"}</DialogTitle>
@@ -250,6 +277,8 @@ export function ChatWorkspace() {
               setConversations((current) => current.map((item) => item.id === updated.id ? updated : item));
             } else {
               await deleteConversation(dialog.conversation.id);
+              setConversations((current) => current.filter((item) => item.id !== dialog.conversation.id));
+              setCareEvents((current) => current.filter((item) => item.conversationId !== dialog.conversation.id));
               if (selectedId === dialog.conversation.id) newConversation();
             }
             refreshList(); setEditDialogOpen(false);

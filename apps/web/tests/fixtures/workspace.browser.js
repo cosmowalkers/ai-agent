@@ -1,0 +1,108 @@
+// Browser-only RPC fixture: every /rpc request is intercepted before authentication.
+(() => {
+  const originalFetch = window.fetch.bind(window);
+  const now = Date.now();
+  const conversation = (index) => ({
+    id: `c${index}`, agentId: "test-agent", title: `Synthetic conversation ${index}`,
+    messageCount: 2, updatedAtMs: now - index * 1000, relationship: "轻松聊天",
+    lastMessage: "A synthetic sidebar preview with enough text to test the line clamp",
+    hasUnreadCareEvent: index === 0 && fixture.unread,
+  });
+  const message = (id, role, content, time, extra = {}) => ({
+    id, role, content, createdAtMs: time, status: "completed", feedback: null,
+    agentId: "test-agent", conversationId: "c0", clientMessageId: null, ...extra,
+  });
+  const fixture = window.__webAudit = {
+    requests: [], failMemory: false, failEvents: false, failPlan: false,
+    holdSave: false, holdGenerate: false, unread: false, events: [],
+    plan: { id: "plan", agentId: "test-agent", enabled: true, frequency: "daily",
+      preferredTime: "21:30", scenes: ["night"], tone: "gentle", customPrompt: null },
+    histories: { c0: [
+      message("u0", "user", "A synthetic question", now - 3000, { clientMessageId: "client-u0" }),
+      message("a0", "assistant", "A completed synthetic answer", now - 2000, { clientMessageId: "client-u0:assistant" }),
+      message("u1", "user", "Retry this synthetic question", now - 1000, { clientMessageId: "client-u1" }),
+      message("a1", "assistant", "An interrupted synthetic answer", now, { status: "failed", clientMessageId: "client-u1:assistant" }),
+    ], c1: Array.from({ length: 82 }, (_, index) => message(
+      `legacy-history-${index}`, index % 2 ? "assistant" : "user",
+      index % 2 ? `History reply ${index}\n\nA paragraph with enough content to wrap across several lines in this conversation.\n\n- First detail\n- Second detail` :
+        `History question ${index}: keep this message in the same visible position while earlier messages load.`,
+      now - (82 - index) * 1000, { conversationId: "c1" },
+    )) },
+  };
+  const json = (data, status = 200) => new Response(JSON.stringify(status < 400 ?
+    { ok: true, data, meta: { requestId: "synthetic", timestamp: new Date().toISOString() } } :
+    { ok: false, error: { code: "TEST.FAILURE", message: data } }), { status, headers: { "content-type": "application/json" } });
+  const wait = async (flag) => {
+    while (fixture[flag]) await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  window.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/^\/api/, "");
+    if (!path.startsWith("/rpc/")) return originalFetch(input, init);
+    const payload = request.method === "POST" || request.method === "PATCH" ? await request.clone().json().catch(() => ({})) : null;
+    fixture.requests.push({ path, method: request.method, query: url.search, payload });
+    if (path === "/rpc/user/profile") return json({ id: "synthetic", name: "Synthetic QA", email: "qa@example.test" });
+    if (path === "/rpc/chat/workspace") return json({ agentId: "test-agent", memoryEnabled: true });
+    if (path === "/rpc/chat/memories") return fixture.failMemory ? json("Synthetic memory read failed", 500) : json({ memories: [], nextCursor: null });
+    if (path === "/rpc/chat/conversations") {
+      const second = url.searchParams.has("cursor");
+      return json({ conversations: Array.from({ length: second ? 7 : 40 }, (_, index) => conversation(index + (second ? 40 : 0))), nextCursor: second ? null : "page-two" });
+    }
+    if (/\/care-plan$/.test(path)) {
+      if (request.method === "PATCH") {
+        await wait("holdSave");
+        fixture.plan = { ...fixture.plan, ...payload };
+        return json({ plan: fixture.plan });
+      }
+      return fixture.failPlan ? json("Synthetic plan read failed", 500) : json({ plan: fixture.plan });
+    }
+    if (/\/care-events$/.test(path)) return fixture.failEvents ? json("Synthetic events read failed", 500) : json({ events: fixture.events });
+    if (/\/care-events\/generate$/.test(path)) {
+      await wait("holdGenerate");
+      const id = `care-${fixture.events.length}`;
+      const event = { id, agentId: "test-agent", carePlanId: "plan", conversationId: "c0", messageId: id,
+        scene: "night", status: "generated", message: fixture.plan.customPrompt || "Synthetic care message",
+        generatedAtMs: Date.now(), readAtMs: null };
+      fixture.events.push(event);
+      fixture.histories.c0.push(message(id, "assistant", event.message, event.generatedAtMs));
+      fixture.unread = true;
+      return json({ event });
+    }
+    if (/\/feedback$/.test(path)) {
+      const id = path.split("/").at(-2);
+      const stored = Object.values(fixture.histories).flat().find((item) => item.id === id);
+      if (request.method === "DELETE") { stored.feedback = null; return json({ deleted: true }); }
+      stored.feedback = { rating: payload.rating, reason: payload.reason || null, note: null, updatedAtMs: Date.now() };
+      return json({ feedback: stored.feedback });
+    }
+    if (/\/conversations\/c\d+$/.test(path)) {
+      const id = path.split("/").at(-1);
+      if (id === "c0") fixture.unread = false;
+      if (id === "c1") {
+        const end = Number(url.searchParams.get("cursor") ?? 82);
+        const start = Math.max(0, end - 40);
+        return json({ conversation: { ...conversation(1), messageCount: 82 },
+          messages: fixture.histories.c1.slice(start, end), nextCursor: start ? String(start) : null });
+      }
+      return json({ conversation: conversation(Number(id.slice(1))), messages: fixture.histories[id] || [], nextCursor: null });
+    }
+    if (path === "/rpc/chat" && request.method === "POST") {
+      const lastUser = payload.messages.filter((item) => item.role === "user").at(-1);
+      const stored = fixture.histories.c0;
+      let reply = stored.find((item) => item.clientMessageId === `${lastUser.id}:assistant`);
+      if (!stored.some((item) => item.clientMessageId === lastUser.id)) stored.push(message(`db-${lastUser.id}`, "user", lastUser.parts[0].text, Date.now(), { clientMessageId: lastUser.id }));
+      if (!reply) { reply = message(`db-reply-${lastUser.id}`, "assistant", "", Date.now() + 1, { clientMessageId: `${lastUser.id}:assistant` }); stored.push(reply); }
+      const encoder = new TextEncoder();
+      return new Response(new ReadableStream({
+        async start(controller) {
+          controller.enqueue(encoder.encode("Synthetic streaming "));
+          await wait("holdStream");
+          reply.content = "Synthetic streaming completed"; reply.status = "completed";
+          controller.enqueue(encoder.encode("completed")); controller.close();
+        },
+      }), { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    return json(`Unexpected synthetic endpoint: ${path}`, 500);
+  };
+})();

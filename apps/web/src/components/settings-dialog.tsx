@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import { Brain, Check, ChevronDown, Heart, KeyRound, LoaderCircle, Palette, Save, Send, Trash2, X } from "lucide-react";
 import { Tabs } from "radix-ui";
-import type { AgentCareScene, AgentMemory, UpsertAgentCarePlanRequest } from "@repo/contracts";
+import type { AgentCareEvent, AgentCareScene, AgentMemory, UpsertAgentCarePlanRequest } from "@repo/contracts";
 import { ThemeSelector } from "@/providers/theme-provider";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
 import { clearLocalLlmConfig, readLocalLlmConfig, saveLocalLlmConfig, type LocalLlmConfig } from "@/auth/local-llm-config";
@@ -32,28 +32,75 @@ const careSceneLabels: Record<AgentCareScene, string> = {
 };
 type Notice = { error?: boolean; text: string };
 
-function SettingsPanel({ onUpdated }: { onUpdated?: () => void }) {
+function useSettingsResource<T>(enabled: boolean, load: () => Promise<T>) {
+  const [data, setResourceData] = useState<T | null>(null);
+  const revision = useRef(0);
+  const setData = useCallback((next: SetStateAction<T | null>) => {
+    revision.current += 1;
+    setResourceData(next);
+  }, []);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let mounted = true;
+    const startedAtRevision = revision.current;
+    setLoading(true); setError("");
+    void load().then((result) => { if (mounted && startedAtRevision === revision.current) setResourceData(result); })
+      .catch((error) => { if (mounted) setError(error instanceof Error ? error.message : "读取失败"); })
+      .finally(() => { if (mounted) setLoading(false); });
+    return () => { mounted = false; };
+  }, [enabled, load, reload]);
+  return { data, setData, loading, error, retry: () => setReload((current) => current + 1) };
+}
+
+function careFields(plan: UpsertAgentCarePlanRequest): UpsertAgentCarePlanRequest {
+  return { enabled: plan.enabled, frequency: plan.frequency, preferredTime: plan.preferredTime,
+    scenes: plan.scenes, tone: plan.tone, customPrompt: plan.customPrompt };
+}
+
+function SettingsPanel({ onUpdated, onCareGenerated, onPendingChange }: {
+  onUpdated?: () => void;
+  onCareGenerated?: (event: AgentCareEvent) => void;
+  onPendingChange: (pending: boolean) => void;
+}) {
+  const [tab, setTab] = useState("appearance");
+  const [visited, setVisited] = useState<string[]>([]);
   const [compact, setCompact] = useState(false);
   const [config, setConfig] = useState<LocalLlmConfig>(defaultConfig);
   const [modelNotice, setModelNotice] = useState<Notice | null>(null);
-  const [memoryEnabled, setMemoryEnabled] = useState(true);
-  const [memories, setMemories] = useState<AgentMemory[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [memoryReady, setMemoryReady] = useState(false);
   const [memoryPending, setMemoryPending] = useState(false);
   const [memoryError, setMemoryError] = useState("");
   const [memoryNotice, setMemoryNotice] = useState("");
-  const [agentId, setAgentId] = useState("");
-  const [careForm, setCareForm] = useState<UpsertAgentCarePlanRequest>(defaultCareForm);
-  const [careEvents, setCareEvents] = useState<Awaited<ReturnType<typeof getAgentCareEvents>>["events"]>([]);
-  const [careLoading, setCareLoading] = useState(true);
+  const [careDraft, setCareDraft] = useState<UpsertAgentCarePlanRequest | null>(null);
   const [carePending, setCarePending] = useState(false);
   const [careError, setCareError] = useState("");
   const [careNotice, setCareNotice] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<AgentMemory | "all" | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [reload, setReload] = useState(0);
+  const workspace = useSettingsResource(visited.includes("memory") || visited.includes("care"), getWorkspace);
+  const memoryPage = useSettingsResource(visited.includes("memory"), getMemories);
+  const agentId = workspace.data?.agentId ?? "";
+  const loadCarePlan = useCallback(() => getAgentCarePlan(agentId), [agentId]);
+  const loadCareEvents = useCallback(() => getAgentCareEvents(agentId), [agentId]);
+  const carePlan = useSettingsResource(visited.includes("care") && !!agentId, loadCarePlan);
+  const events = useSettingsResource(visited.includes("care") && !!agentId, loadCareEvents);
+  const memoryEnabled = workspace.data?.memoryEnabled ?? true;
+  const memoryReady = !!workspace.data;
+  const memories = memoryPage.data?.memories ?? [];
+  const cursor = memoryPage.data?.nextCursor;
+  const loading = memoryPage.loading;
+  const careForm = careDraft ?? (carePlan.data ? careFields(carePlan.data.plan) : defaultCareForm);
+  const careDirty = !!careDraft && JSON.stringify(careFields(careDraft)) !== JSON.stringify(carePlan.data ? careFields(carePlan.data.plan) : defaultCareForm);
+  const careLoading = carePlan.loading || workspace.loading;
+  const careReady = !!carePlan.data && !!agentId;
+  const careEvents = events.data?.events ?? [];
+  function setCareForm(update: (current: UpsertAgentCarePlanRequest) => UpsertAgentCarePlanRequest) {
+    setCareDraft((current) => update(current ?? careForm));
+    setCareNotice("");
+  }
+  useEffect(() => { onPendingChange(carePending); return () => onPendingChange(false); }, [carePending, onPendingChange]);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 639px)");
     const sync = () => setCompact(media.matches);
@@ -61,56 +108,11 @@ function SettingsPanel({ onUpdated }: { onUpdated?: () => void }) {
     return () => media.removeEventListener("change", sync);
   }, []);
   useEffect(() => { const saved = readLocalLlmConfig(); if (saved) setConfig(saved); }, []);
-  useEffect(() => {
-    let mounted = true;
-    setLoading(true); setMemoryError(""); setCareError(""); setCareLoading(true);
-    void (async () => {
-      try {
-        const [workspace, page] = await Promise.all([getWorkspace(), getMemories()]);
-        if (!mounted) return;
-        setAgentId(workspace.agentId);
-        setMemoryEnabled(workspace.memoryEnabled); setMemoryReady(true);
-        setMemories(page.memories); setCursor(page.nextCursor);
-        try {
-          const [planResult, eventsResult] = await Promise.all([
-            getAgentCarePlan(workspace.agentId),
-            getAgentCareEvents(workspace.agentId),
-          ]);
-          if (!mounted) return;
-          const { plan } = planResult;
-          setCareForm({
-            enabled: plan.enabled,
-            frequency: plan.frequency,
-            preferredTime: plan.preferredTime,
-            scenes: plan.scenes,
-            tone: plan.tone,
-            customPrompt: plan.customPrompt,
-          });
-          setCareEvents(eventsResult.events);
-        } catch (error) {
-          if (mounted) setCareError(error instanceof Error ? error.message : "读取主动关怀失败");
-        } finally {
-          if (mounted) setCareLoading(false);
-        }
-      } catch (error) {
-        if (mounted) {
-          const message = error instanceof Error ? error.message : "读取设置失败";
-          setMemoryError(message);
-          setCareError(message);
-          setCareLoading(false);
-        }
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    })();
-    return () => { mounted = false; };
-  }, [reload]);
-
   function updateConfig<K extends keyof LocalLlmConfig>(key: K, value: LocalLlmConfig[K]) {
     setConfig((current) => ({ ...current, [key]: value })); setModelNotice(null);
   }
 
-  return <Tabs.Root defaultValue="appearance" className="settings-layout" orientation={compact ? "horizontal" : "vertical"}>
+  return <Tabs.Root value={tab} onValueChange={(value) => { setTab(value); setVisited((current) => current.includes(value) ? current : [...current, value]); }} className="settings-layout" orientation={compact ? "horizontal" : "vertical"}>
     <Tabs.List className="settings-nav" aria-label="设置分类">
       <Tabs.Trigger value="appearance"><Palette size={18} />外观</Tabs.Trigger>
       <Tabs.Trigger value="memory"><Brain size={18} />长期记忆</Tabs.Trigger>
@@ -128,25 +130,27 @@ function SettingsPanel({ onUpdated }: { onUpdated?: () => void }) {
       <Tabs.Content value="memory" className="settings-panel">
       <section className="settings-section">
         <div className="settings-section-title"><Brain size={20} /><div><h2 id="memory-title">长期记忆</h2><p>在新的对话里，记住你分享过的偏好和想法。</p></div>
-          <button className="cow-switch" type="button" role="switch" aria-label="启用长期记忆" aria-checked={memoryEnabled} disabled={!memoryReady || loading || memoryPending}
+          <button className="cow-switch" type="button" role="switch" aria-label="启用长期记忆" aria-checked={memoryEnabled} disabled={!memoryReady || workspace.loading || memoryPending}
             onClick={async () => {
               setMemoryPending(true); setMemoryError("");
-              try { const result = await updateMemoryEnabled(!memoryEnabled); setMemoryEnabled(result.memoryEnabled); setMemoryNotice(result.memoryEnabled ? "长期记忆已开启。" : "长期记忆已关闭，已有记忆仍保留，但不会用于聊天或新增。"); }
+              try { const result = await updateMemoryEnabled(!memoryEnabled); workspace.setData(result); setMemoryNotice(result.memoryEnabled ? "长期记忆已开启。" : "长期记忆已关闭，已有记忆仍保留，但不会用于聊天或新增。"); }
               catch (error) { setMemoryError(error instanceof Error ? error.message : "保存失败"); }
               finally { setMemoryPending(false); }
             }}><span /></button>
         </div>
         <p className="settings-help">关闭后，Cow 不再读取或新增长期记忆。删除一段对话不会清除独立保存的记忆，你可以在这里单独删除。</p>
-        {memoryError && <div className="error-notice" role="alert">{memoryError}<button className="text-link" onClick={() => setReload((current) => current + 1)}>重新读取</button></div>}
+        {workspace.error && <div className="error-notice" role="alert">{workspace.error}<button className="text-link" disabled={workspace.loading} onClick={workspace.retry}>重新读取设置</button></div>}
+        {memoryPage.error && <div className="error-notice" role="alert">{memoryPage.error}<button className="text-link" disabled={loading || memoryPending} onClick={memoryPage.retry}>重新读取记忆</button></div>}
+        {memoryError && <div className="error-notice" role="alert">{memoryError}</div>}
         {memoryNotice && <p className="success-notice" role="status"><Check size={16} />{memoryNotice}</p>}
         <div className="memory-list" aria-busy={loading}>
-          {loading ? <p className="memory-empty"><LoaderCircle className="spinning" size={17} />正在读取记忆</p> : memories.length === 0 ? <div className="memory-empty"><Brain size={24} /><p>{memoryError ? "暂时无法读取记忆。" : "还没有长期记忆。"}</p><span>聊到偏好，或告诉 Cow「记住这件事」时，它会尝试记下来。</span></div> : memories.map((memory) =>
+          {loading ? <p className="memory-empty"><LoaderCircle className="spinning" size={17} />正在读取记忆</p> : memories.length === 0 ? <div className="memory-empty"><Brain size={24} /><p>{memoryPage.error ? "暂时无法读取记忆。" : "还没有长期记忆。"}</p><span>聊到偏好，或告诉 Cow「记住这件事」时，它会尝试记下来。</span></div> : memories.map((memory) =>
             <div className="memory-row" key={memory.id}><div><span className="memory-type">{memory.type}</span><p>{memory.content}</p><time dateTime={new Date(memory.createdAtMs).toISOString()}>{new Date(memory.createdAtMs).toLocaleDateString("zh-CN")}</time></div><button className="icon-button danger-text" type="button" aria-label={`删除记忆：${memory.content.slice(0, 20)}`} disabled={memoryPending} onClick={() => { setDeleteTarget(memory); setDeleteOpen(true); }}><Trash2 size={17} /></button></div>
           )}
         </div>
         {cursor && <button className="load-more" disabled={loading || memoryPending} onClick={async () => {
           setMemoryPending(true);
-          try { const page = await getMemories(cursor); setMemories((current) => [...current, ...page.memories]); setCursor(page.nextCursor); }
+          try { const page = await getMemories(cursor!); memoryPage.setData((current) => ({ memories: [...(current?.memories ?? []), ...page.memories], nextCursor: page.nextCursor })); }
           catch (error) { setMemoryError(error instanceof Error ? error.message : "读取失败"); }
           finally { setMemoryPending(false); }
         }}><ChevronDown size={15} />读取更多记忆</button>}
@@ -156,12 +160,15 @@ function SettingsPanel({ onUpdated }: { onUpdated?: () => void }) {
       <Tabs.Content value="care" className="settings-panel">
       <section className="settings-section">
         <div className="settings-section-title"><Heart size={20} /><div><h2 id="care-title">主动关怀</h2><p>让 Cow 在合适的时候，主动留一句话给你。</p></div>
-          <button className="cow-switch" type="button" role="switch" aria-label="启用主动关怀" aria-checked={careForm.enabled} disabled={carePending || careLoading}
+          <button className="cow-switch" type="button" role="switch" aria-label="启用主动关怀" aria-checked={careForm.enabled} disabled={carePending || careLoading || !careReady}
             onClick={() => setCareForm((current) => ({ ...current, enabled: !current.enabled }))}><span /></button>
         </div>
         <p className="settings-help">当前版本由你手动生成关怀消息；它会进入真实聊天记录，并在你打开聊天后标记为已读。</p>
-        {careError && <div className="error-notice" role="alert">{careError}<button className="text-link" onClick={() => setReload((current) => current + 1)}>重新读取</button></div>}
-        <div className="model-fields">
+        {workspace.error && <div className="error-notice" role="alert">{workspace.error}<button className="text-link" disabled={workspace.loading} onClick={workspace.retry}>重新读取设置</button></div>}
+        {carePlan.error && <div className="error-notice" role="alert">{carePlan.error}<button className="text-link" disabled={carePending || careLoading} onClick={carePlan.retry}>重新读取计划</button></div>}
+        {careError && <div className="error-notice" role="alert">{careError}</div>}
+        {careLoading && <p className="settings-help" role="status">正在读取关怀计划…</p>}
+        <fieldset className="model-fields care-fields" disabled={carePending || careLoading || !careReady}>
           <label className="field">频率<select value={careForm.frequency} onChange={(event) => setCareForm((current) => ({ ...current, frequency: event.target.value as UpsertAgentCarePlanRequest["frequency"] }))}>
             <option value="daily">每天</option><option value="weekly">每周</option><option value="custom">自定义（暂按每天计算）</option>
           </select></label>
@@ -176,34 +183,43 @@ function SettingsPanel({ onUpdated }: { onUpdated?: () => void }) {
             })} />{careSceneLabels[scene]}</label>
           )}</div></div>
           <label className="field full-field">自定义关怀文案（可选）<textarea value={careForm.customPrompt ?? ""} maxLength={800} rows={3} placeholder="例如：记得提醒我早点休息。" onChange={(event) => setCareForm((current) => ({ ...current, customPrompt: event.target.value || null }))} /></label>
-        </div>
+        </fieldset>
+        {careDirty && <p className="settings-help" role="status">计划有未保存的修改。生成前会先保存这些修改。</p>}
+        {carePending && <p className="settings-help" role="status">正在保存或生成，请稍候再关闭设置。</p>}
         {careNotice && <p className="success-notice" role="status"><Check size={16} />{careNotice}</p>}
         <div className="model-actions">
-          <button className="button button-secondary" type="button" disabled={carePending || careLoading || !agentId} onClick={async () => {
+          <button className="button button-secondary" type="button" disabled={carePending || careLoading || !careReady || !careDirty} onClick={async () => {
             if (!agentId || careForm.scenes.length === 0) return;
             setCarePending(true); setCareError(""); setCareNotice("");
             try {
               const result = await updateAgentCarePlan(agentId, careForm);
-              setCareForm({ enabled: result.plan.enabled, frequency: result.plan.frequency, preferredTime: result.plan.preferredTime, scenes: result.plan.scenes, tone: result.plan.tone, customPrompt: result.plan.customPrompt });
+              carePlan.setData(result); setCareDraft(null);
               setCareNotice("主动关怀计划已保存。");
               onUpdated?.();
             } catch (error) { setCareError(error instanceof Error ? error.message : "保存失败"); }
             finally { setCarePending(false); }
           }}>{carePending ? <LoaderCircle size={16} className="spinning" /> : <Save size={16} />}保存计划</button>
-          <button className="button button-primary" type="button" disabled={carePending || careLoading || !agentId} onClick={async () => {
+          <button className="button button-primary" type="button" disabled={carePending || careLoading || !careReady} onClick={async () => {
             if (!agentId || careForm.scenes.length === 0) return;
             setCarePending(true); setCareError(""); setCareNotice("");
             try {
+              if (careDirty) {
+                const saved = await updateAgentCarePlan(agentId, careForm);
+                carePlan.setData(saved); setCareDraft(null);
+                setCareNotice("计划已保存，正在生成关怀消息。");
+              }
               const result = await generateAgentCareEvent(agentId, { scene: careForm.scenes[0] });
-              setCareEvents((current) => [result.event, ...current.filter((event) => event.id !== result.event.id)]);
+              events.setData((current) => ({ events: [result.event, ...(current?.events ?? []).filter((event) => event.id !== result.event.id)] }));
               setCareNotice("关怀消息已经留在聊天里。");
+              onCareGenerated?.(result.event);
               onUpdated?.();
             } catch (error) { setCareError(error instanceof Error ? error.message : "生成失败"); }
             finally { setCarePending(false); }
-          }}><Send size={16} />现在生成一条</button>
+          }}><Send size={16} />{careDirty ? "保存并生成一条" : "现在生成一条"}</button>
         </div>
-        <div className="memory-list" aria-busy={careLoading}>
-          {careLoading ? <p className="memory-empty"><LoaderCircle className="spinning" size={17} />正在读取关怀记录</p> : careEvents.length === 0 ? <div className="memory-empty"><Heart size={24} /><p>还没有主动关怀记录。</p><span>保存计划后，可以先手动生成一条消息试试。</span></div> : careEvents.map((event) =>
+        {events.error && <div className="error-notice" role="alert">{events.error}<button className="text-link" disabled={events.loading || carePending} onClick={events.retry}>重新读取记录</button></div>}
+        <div className="memory-list" aria-busy={events.loading}>
+          {events.loading ? <p className="memory-empty"><LoaderCircle className="spinning" size={17} />正在读取关怀记录</p> : careEvents.length === 0 ? <div className="memory-empty"><Heart size={24} /><p>{events.error ? "暂时无法读取关怀记录。" : "还没有主动关怀记录。"}</p><span>保存计划后，可以先手动生成一条消息试试。</span></div> : careEvents.map((event) =>
             <div className="memory-row" key={event.id}><div><span className="memory-type">{careSceneLabels[event.scene]}</span><p>{event.message}</p><time dateTime={new Date(event.generatedAtMs).toISOString()}>{new Date(event.generatedAtMs).toLocaleString("zh-CN")}</time></div></div>
           )}
         </div>
@@ -265,7 +281,8 @@ function SettingsPanel({ onUpdated }: { onUpdated?: () => void }) {
           setMemoryPending(true); setMemoryError("");
           try {
             await deleteMemory(deleteTarget === "all" ? undefined : deleteTarget.id);
-            setDeleteOpen(false); setMemoryNotice("记忆已删除。"); setReload((current) => current + 1);
+            setDeleteOpen(false); setMemoryNotice("记忆已删除。");
+            memoryPage.setData((current) => current ? { ...current, memories: deleteTarget === "all" ? [] : current.memories.filter((item) => item.id !== deleteTarget.id), ...(deleteTarget === "all" ? { nextCursor: null } : {}) } : current);
           } catch (error) { setMemoryError(error instanceof Error ? error.message : "删除失败"); setDeleteOpen(false); }
           finally { setMemoryPending(false); }
         }}>{memoryPending ? <LoaderCircle size={16} className="spinning" /> : <Trash2 size={16} />}确认删除</button></div>
@@ -274,19 +291,21 @@ function SettingsPanel({ onUpdated }: { onUpdated?: () => void }) {
   </Tabs.Root>;
 }
 
-export function SettingsDialog({ open, onOpenChange, onCloseAutoFocus, onUpdated }: {
+export function SettingsDialog({ open, onOpenChange, onCloseAutoFocus, onUpdated, onCareGenerated }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus?: (event: Event) => void;
   onUpdated?: () => void;
+  onCareGenerated?: (event: AgentCareEvent) => void;
 }) {
-  return <Dialog open={open} onOpenChange={onOpenChange}>
+  const [pending, setPending] = useState(false);
+  return <Dialog open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
     <DialogContent className="workspace-dialog settings-dialog" overlayClassName="workspace-overlay" showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus}>
       <header className="workspace-dialog-heading">
         <div><DialogTitle>设置</DialogTitle><DialogDescription>让 Cow 更合你的习惯。</DialogDescription></div>
-        <DialogClose asChild><button className="icon-button" aria-label="关闭设置"><X size={20} /></button></DialogClose>
+        <DialogClose asChild><button className="icon-button" aria-label="关闭设置" disabled={pending}><X size={20} /></button></DialogClose>
       </header>
-      <SettingsPanel onUpdated={onUpdated} />
+      <SettingsPanel onUpdated={onUpdated} onCareGenerated={onCareGenerated} onPendingChange={setPending} />
     </DialogContent>
   </Dialog>;
 }

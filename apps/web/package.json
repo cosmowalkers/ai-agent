@@ -8,6 +8,8 @@
     "build": "next build && node scripts/normalize-static-segments.mjs && node scripts/check-deployment.mjs",
     "start": "next start",
     "lint": "eslint --max-warnings 0",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/workspace.browser.mjs",
     "check-types": "next typegen && tsc --noEmit"
   },
   "dependencies": {

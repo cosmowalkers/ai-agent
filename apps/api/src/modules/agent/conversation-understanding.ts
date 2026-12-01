@@ -185,7 +185,7 @@ const fallbackEmotionRoute: EmotionRoute = {
   routeGuidance: "先温和承接，再用一个轻问题确认用户想继续聊什么。",
 };
 
-const fallbackReplyPolicy: ReplyPolicy = {
+export const fallbackReplyPolicy: ReplyPolicy = {
   policy: "gentle_clarify",
   sentenceBudget: { min: 1, max: 3 },
   rhythm: "soft",

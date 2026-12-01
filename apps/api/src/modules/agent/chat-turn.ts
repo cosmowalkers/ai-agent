@@ -41,6 +41,10 @@ import {
   type EmotionRoute,
   type ReplyPolicy,
 } from "@/modules/agent/conversation-understanding";
+import {
+  evaluateReplyQuality,
+  toAssistantReplyQualityMetadata,
+} from "@/modules/agent/reply-quality";
 
 export async function runChatTurn(params: {
   db: ApiDb;
@@ -343,6 +347,15 @@ export async function runChatTurn(params: {
     const content = normalizeStoredMessage(assistantText);
     if (!content || !(await findOwnedConversation(db, userId, conversation.id)))
       return;
+    const replyQualityGuard = evaluateReplyQuality({
+      assistantText: content,
+      replyPolicy,
+    });
+    const assistantMetadata = toAssistantReplyQualityMetadata({
+      safety,
+      replyPolicy,
+      guard: replyQualityGuard,
+    });
     // Keep the last partial response until this attempt has replacement text.
     if (previousAssistantId) {
       await db
@@ -351,7 +364,7 @@ export async function runChatTurn(params: {
           content,
           status: completed ? "completed" : "failed",
           createdAtMs: Date.now(),
-          metadataJson: analysisMetadata,
+          metadataJson: assistantMetadata,
         })
         .where(
           and(
@@ -372,7 +385,7 @@ export async function runChatTurn(params: {
         content,
         status: completed ? "completed" : "failed",
         clientMessageId: assistantClientId,
-        metadataJson: analysisMetadata,
+        metadataJson: assistantMetadata,
         nowMs: Date.now(),
       });
     }

@@ -353,7 +353,7 @@ try {
   assert.equal(intentCalls, ordinaryIntentCalls, "refuse must skip intent classification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "refuse must skip emotion classification");
   const refusedRows = await db.prepare(
-    "SELECT role, content, metadata_json FROM agent_conversation_messages WHERE conversation_id=? AND client_message_id IN ('safety-refuse','safety-refuse:assistant') ORDER BY role",
+    "SELECT role, content, metadata_json FROM agent_conversation_messages WHERE conversation_id=? AND client_message_id IN ('safety-refuse','safety-refuse:assistant') ORDER BY CASE role WHEN 'user' THEN 0 ELSE 1 END",
   ).bind(second.id).all();
   assert.equal(refusedRows.results.length, 2);
   const refusedUserMetadata = JSON.parse(refusedRows.results[0].metadata_json);
@@ -364,7 +364,10 @@ try {
   assert.equal(refusedUserMetadata.emotion, null);
   assert.equal(refusedUserMetadata.route, null);
   assert.equal(refusedUserMetadata.replyPolicy, null);
+  assert.equal(refusedAssistantMetadata.analysisVersion, "reply-quality-guard-v1");
   assert.equal(refusedAssistantMetadata.safety.boundaryAction, "refuse");
+  assert.equal(refusedAssistantMetadata.replyPolicy, null);
+  assert.equal(refusedAssistantMetadata.guard.status, "pass");
   const memoryCountBeforeSafety = (await data("/memories")).memories.length;
   assert.equal(memoryCountBeforeSafety > 0, true);
   safetyMode = "crisis";
@@ -380,6 +383,17 @@ try {
     "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-crisis'",
   ).first();
   assert.equal(JSON.parse(crisisRow.metadata_json).safety.safetyLevel, "crisis");
+  const crisisAssistantRow = await db.prepare(
+    "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-crisis:assistant'",
+  ).first();
+  const crisisAssistantMetadata = JSON.parse(crisisAssistantRow.metadata_json);
+  assert.equal(crisisAssistantMetadata.analysisVersion, "reply-quality-guard-v1");
+  assert.equal(crisisAssistantMetadata.guard.status, "warn");
+  assert.ok(
+    crisisAssistantMetadata.guard.violations.some(
+      (violation) => violation.code === "too_many_questions",
+    ),
+  );
   assert.equal((await data("/memories")).memories.length, memoryCountBeforeSafety);
   safetyMode = "safe";
   const calls = upstreamCalls;

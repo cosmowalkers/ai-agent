@@ -436,7 +436,8 @@ export function hasMemorySafeAnalysis(metadataJson: string | null) {
     if (
       metadata.analysisVersion === "conversation-analysis-v1" ||
       metadata.analysisVersion === "conversation-understanding-v2" ||
-      metadata.analysisVersion === "conversation-understanding-v1"
+      metadata.analysisVersion === "conversation-understanding-v1" ||
+      metadata.analysisVersion === "reply-quality-guard-v1"
     ) {
       return metadata.safety?.allowMemoryExtraction === true;
     }

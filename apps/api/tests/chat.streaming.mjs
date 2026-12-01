@@ -143,6 +143,13 @@ try {
   assert.equal(metadataJson.emotion.primaryEmotion, "neutral", "Worker must persist emotion analysis");
   assert.equal(metadataJson.route.route, "light_companion", "Worker must persist emotion route");
   assert.equal(metadataJson.replyPolicy.policy, "warm_companion", "Worker must persist reply policy");
+  const assistantMetadata = await db.prepare(
+    "SELECT metadata_json FROM agent_conversation_messages WHERE role='assistant'",
+  ).first();
+  const assistantMetadataJson = JSON.parse(assistantMetadata.metadata_json);
+  assert.equal(assistantMetadataJson.analysisVersion, "reply-quality-guard-v1");
+  assert.equal(assistantMetadataJson.replyPolicy.policy, "warm_companion");
+  assert.equal(assistantMetadataJson.guard.status, "pass");
   console.log("PASS: HTTP client receives partial text before generation finishes, with browser compression negotiation; completed retries still replay.");
 } finally {
   tail.resolve();

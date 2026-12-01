@@ -10,6 +10,7 @@ import {
   type EmotionRoute,
   type ReplyPolicy,
 } from "./conversation-understanding";
+import { getRelationshipStageSystemInstruction, type ConversationRelationshipStage } from "./conversation-relationship";
 
 type PromptMessage = {
   role: "system" | "user" | "assistant";
@@ -56,6 +57,7 @@ export function buildAgentChatPrompt(params: {
   safety: ConversationSafety;
   intent: ConversationIntent | null;
   emotion?: ConversationEmotion | null;
+  relationshipStage?: ConversationRelationshipStage | null;
   route?: EmotionRoute | null;
   replyPolicy?: ReplyPolicy | null;
 }): PromptMessage[] {
@@ -87,6 +89,9 @@ export function buildAgentChatPrompt(params: {
           emotion: params.emotion ?? null,
           route: params.route ?? null,
         }),
+        getRelationshipStageSystemInstruction(
+          params.relationshipStage ?? null,
+        ),
         getReplyPolicySystemInstruction(params.replyPolicy ?? null),
       ]
         .filter(Boolean)

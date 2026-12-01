@@ -46,6 +46,7 @@ export const ConversationItemSchema = z.object({
   title: z.string(),
   messageCount: z.number(),
   updatedAtMs: z.number(),
+  relationship: z.string(),
 });
 
 export const ConversationListSchema = z.object({

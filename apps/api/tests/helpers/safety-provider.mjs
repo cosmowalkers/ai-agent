@@ -35,6 +35,19 @@ export const safeEmotion = {
   replyTone: "warm",
 };
 
+export const safeRelationshipStage = {
+  stage: "new_connection",
+  displayName: "初识破冰",
+  closenessScore: 5,
+  trustLevel: "low",
+  stability: "new",
+  boundaryMode: "open",
+  intimacyPermission: "low",
+  pacing: "hold",
+  riskSignals: ["low_history"],
+  relationshipGuidance: "历史还少，先自然熟悉，保持友好和适度距离，不急着推进亲密。",
+};
+
 export function structuredMethod(body) {
   if (body.tools?.length) return "functionCalling";
   return (body.response_format?.type ?? body.text?.format?.type) === "json_schema"
@@ -86,6 +99,8 @@ export function classificationResponse(body, safety = safeClassification, respon
     ? safeIntent
     : name === "conversation_emotion_analysis"
       ? safeEmotion
+        : name === "conversation_relationship_stage_analysis"
+          ? safeRelationshipStage
       : safety;
   return structuredResponse(body, value, responses, "analysis");
 }
@@ -96,4 +111,12 @@ export function intentClassificationResponse(body, intent = safeIntent, response
 
 export function emotionClassificationResponse(body, emotion = safeEmotion, responses = false) {
   return structuredResponse(body, emotion, responses, "emotion");
+}
+
+export function relationshipClassificationResponse(
+  body,
+  relationshipStage = safeRelationshipStage,
+  responses = false,
+) {
+  return structuredResponse(body, relationshipStage, responses, "relationship");
 }

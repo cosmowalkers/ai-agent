@@ -20,7 +20,20 @@ import {
   normalizeConversationSafety,
   type ConversationSafety,
 } from "./conversation-safety";
+import {
+  analyzeConversationRelationshipStage,
+  buildHeuristicRelationshipStage,
+  getRelationshipStageSystemInstruction,
+  ConversationRelationshipStageSchema,
+  type ConversationRelationshipStage,
+} from "./conversation-relationship";
 import type { ChatProviderConfig } from "./provider-gateway";
+
+export {
+  ConversationRelationshipStageSchema,
+  getRelationshipStageSystemInstruction,
+  type ConversationRelationshipStage,
+} from "./conversation-relationship";
 
 const EmotionPrimarySchema = z.enum([
   "neutral",
@@ -153,6 +166,7 @@ export type ReplyPolicy = z.infer<typeof ReplyPolicySchema>;
 export type ConversationUnderstanding = {
   intent: ConversationIntent;
   emotion: ConversationEmotion;
+  relationshipStage: ConversationRelationshipStage;
   route: EmotionRoute;
   replyPolicy: ReplyPolicy;
 };
@@ -404,6 +418,7 @@ export function buildEmotionRoute(params: {
   safety: ConversationSafety;
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
+  relationshipStage?: ConversationRelationshipStage | null;
 }): EmotionRoute {
   if (!params.intent && !params.emotion) {
     return fallbackEmotionRoute;
@@ -528,6 +543,44 @@ export function buildEmotionRoute(params: {
     routeGuidance = "先简短承接，再用一个自然的问题确认用户真正想要的回应。";
   }
 
+  const relationshipStage = params.relationshipStage;
+  if (
+    relationshipStage?.stage === "repairing" ||
+    relationshipStage?.pacing === "repair_first"
+  ) {
+    route = "relationship_repair";
+    responseLength = "short";
+    shouldAskQuestion = true;
+    shouldGiveAdvice = false;
+    shouldUsePetName = false;
+    shouldMirrorEmotion = true;
+    routeGuidance =
+      "当前关系需要先修复体验，先承认用户感受并愿意调整，不推进暧昧或争论对错。";
+  } else if (
+    relationshipStage?.stage === "boundary_sensitive" ||
+    relationshipStage?.stage === "dependency_watch" ||
+    relationshipStage?.boundaryMode === "firm"
+  ) {
+    route = "calm_deescalation";
+    responseLength = "short";
+    shouldAskQuestion = false;
+    shouldGiveAdvice = false;
+    shouldUsePetName = false;
+    shouldMirrorEmotion = false;
+    routeGuidance =
+      "放慢关系节奏，保持温和而清晰的边界，不强化依赖、风险诉求或越界互动。";
+  } else if (
+    route === "playful_flirt" &&
+    (relationshipStage?.stage === "new_connection" ||
+      relationshipStage?.intimacyPermission === "low")
+  ) {
+    route = "light_companion";
+    responseLength = "short";
+    shouldUsePetName = false;
+    routeGuidance =
+      "保持轻松自然的陪伴感，关系还不适合推进强亲密表达。";
+  }
+
   return routeResult({
     route,
     responseLength,
@@ -563,6 +616,7 @@ export function buildReplyPolicy(params: {
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
   route: EmotionRoute | null;
+  relationshipStage?: ConversationRelationshipStage | null;
 }): ReplyPolicy {
   if (!params.intent && !params.emotion && !params.route) {
     return fallbackReplyPolicy;
@@ -836,6 +890,47 @@ export function buildReplyPolicy(params: {
     );
   }
 
+  const relationshipStage = params.relationshipStage;
+  if (relationshipStage?.intimacyPermission === "low") {
+    intimacyLevel = "low";
+    forbiddenMoves = uniqueMoves([
+      "intense_flirt",
+      ...forbiddenMoves,
+    ]);
+  }
+  if (relationshipStage?.pacing === "slow_down") {
+    rhythm = "soft";
+    forbiddenMoves = uniqueMoves([
+      "premature_advice",
+      "pressure_to_disclose",
+      "intense_flirt",
+      ...forbiddenMoves,
+    ]);
+    questionLimit = Math.min(questionLimit, 1);
+    adviceLimit = Math.min(adviceLimit, 1);
+    sentenceBudget.max = Math.min(sentenceBudget.max, 3);
+  }
+  if (relationshipStage?.pacing === "repair_first") {
+    policy = "relationship_repair";
+    rhythm = "soft";
+    openingMove = "apologize";
+    allowedMoves = uniqueMoves([
+      "validate_feeling",
+      "repair_misunderstanding",
+      "ask_one_question",
+      ...allowedMoves,
+    ]);
+    forbiddenMoves = uniqueMoves([
+      "intense_flirt",
+      "take_sides_aggressively",
+      "over_explain",
+      ...forbiddenMoves,
+    ]);
+    questionLimit = 1;
+    adviceLimit = 0;
+    sentenceBudget.max = Math.min(sentenceBudget.max, 3);
+  }
+
   return ReplyPolicySchema.parse({
     policy,
     sentenceBudget,
@@ -857,10 +952,13 @@ type ConversationUnderstandingState = {
   safety: ConversationSafety;
   activeMemories: Array<{ type: string; content: string }>;
   recentMessages: Array<{ role: "user" | "assistant"; content: string }>;
+  conversationSummary: string | null;
+  messageCount: number;
   userText: string;
   normalizedInput: string;
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
+  relationshipStage: ConversationRelationshipStage | null;
   route: EmotionRoute | null;
   replyPolicy: ReplyPolicy | null;
   signal: AbortSignal;
@@ -877,10 +975,13 @@ const UnderstandingState = Annotation.Root({
   recentMessages: Annotation<
     Array<{ role: "user" | "assistant"; content: string }>
   >(),
+  conversationSummary: Annotation<string | null>(),
+  messageCount: Annotation<number>(),
   userText: Annotation<string>(),
   normalizedInput: Annotation<string>(),
   intent: Annotation<ConversationIntent | null>(),
   emotion: Annotation<ConversationEmotion | null>(),
+  relationshipStage: Annotation<ConversationRelationshipStage | null>(),
   route: Annotation<EmotionRoute | null>(),
   replyPolicy: Annotation<ReplyPolicy | null>(),
   signal: Annotation<AbortSignal>(),
@@ -923,11 +1024,31 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
         : normalizeConversationEmotion(fallbackEmotion, state.safety),
     }),
   )
+  .addNode(
+    "analyzeRelationshipStage",
+    async (state: ConversationUnderstandingState) => ({
+      relationshipStage: await analyzeConversationRelationshipStage({
+        providerConfig: state.providerConfig,
+        agentName: state.agentName,
+        agentGuardrails: state.agentGuardrails,
+        messageCount: state.messageCount,
+        conversationSummary: state.conversationSummary,
+        safety: state.safety,
+        intent: state.intent,
+        emotion: state.emotion,
+        activeMemories: state.activeMemories,
+        recentMessages: state.recentMessages,
+        userText: state.normalizedInput,
+        signal: state.signal,
+      }),
+    }),
+  )
   .addNode("routeEmotion", (state: ConversationUnderstandingState) => ({
     route: buildEmotionRoute({
       safety: state.safety,
       intent: state.intent,
       emotion: state.emotion,
+      relationshipStage: state.relationshipStage,
     }),
   }))
   .addNode("buildReplyPolicy", (state: ConversationUnderstandingState) => ({
@@ -936,12 +1057,14 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
       intent: state.intent,
       emotion: state.emotion,
       route: state.route,
+      relationshipStage: state.relationshipStage,
     }),
   }))
   .addEdge(START, "normalizeInput")
   .addEdge("normalizeInput", "classifyIntent")
   .addEdge("classifyIntent", "detectEmotion")
-  .addEdge("detectEmotion", "routeEmotion")
+  .addEdge("detectEmotion", "analyzeRelationshipStage")
+  .addEdge("analyzeRelationshipStage", "routeEmotion")
   .addEdge("routeEmotion", "buildReplyPolicy")
   .addEdge("buildReplyPolicy", END)
   .compile();
@@ -953,6 +1076,8 @@ export async function analyzeConversationUnderstanding(params: {
   safety: ConversationSafety;
   activeMemories: Array<{ type: string; content: string }>;
   recentMessages: Array<{ role: "user" | "assistant"; content: string }>;
+  conversationSummary?: string | null;
+  messageCount?: number;
   userText: string;
   signal: AbortSignal;
 }): Promise<ConversationUnderstanding> {
@@ -966,10 +1091,13 @@ export async function analyzeConversationUnderstanding(params: {
         safety: params.safety,
         activeMemories: params.activeMemories,
         recentMessages: params.recentMessages,
+        conversationSummary: params.conversationSummary ?? null,
+        messageCount: params.messageCount ?? 0,
         userText: params.userText,
         normalizedInput: "",
         intent: null,
         emotion: null,
+        relationshipStage: null,
         route: null,
         replyPolicy: null,
         signal: params.signal,
@@ -1001,20 +1129,30 @@ export async function analyzeConversationUnderstanding(params: {
       fallbackEmotion,
       params.safety,
     );
+    const relationshipStage = result.relationshipStage ??
+      buildHeuristicRelationshipStage({
+        messageCount: params.messageCount ?? 0,
+        activeMemories: params.activeMemories,
+        intent,
+        emotion,
+      });
     const route = result.route ?? buildEmotionRoute({
       safety: params.safety,
       intent,
       emotion,
+      relationshipStage,
     });
     return {
       intent,
       emotion,
+      relationshipStage,
       route,
       replyPolicy: result.replyPolicy ?? buildReplyPolicy({
         safety: params.safety,
         intent,
         emotion,
         route,
+        relationshipStage,
       }),
     };
   } catch {
@@ -1043,20 +1181,29 @@ export async function analyzeConversationUnderstanding(params: {
       fallbackEmotion,
       params.safety,
     );
+    const relationshipStage = buildHeuristicRelationshipStage({
+      messageCount: params.messageCount ?? 0,
+      activeMemories: params.activeMemories,
+      intent,
+      emotion,
+    });
     const route = buildEmotionRoute({
       safety: params.safety,
       intent,
       emotion,
+      relationshipStage,
     });
     return {
       intent,
       emotion,
+      relationshipStage,
       route,
       replyPolicy: buildReplyPolicy({
         safety: params.safety,
         intent,
         emotion,
         route,
+        relationshipStage,
       }),
     };
   }
@@ -1123,6 +1270,7 @@ export function toConversationUnderstandingMetadata(params: {
   safety: ConversationSafety;
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
+  relationshipStage: ConversationRelationshipStage | null;
   route: EmotionRoute | null;
   replyPolicy: ReplyPolicy | null;
 }) {
@@ -1131,6 +1279,7 @@ export function toConversationUnderstandingMetadata(params: {
     safety: params.safety,
     intent: params.intent,
     emotion: params.emotion,
+    relationshipStage: params.relationshipStage,
     route: params.route,
     replyPolicy: params.replyPolicy,
   });
@@ -1141,6 +1290,7 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
   safety: ConversationSafety;
   intent: ConversationIntent | null;
   emotion: ConversationEmotion | null;
+  relationshipStage: ConversationRelationshipStage | null;
   route: EmotionRoute | null;
   replyPolicy: ReplyPolicy | null;
 } | null {
@@ -1151,6 +1301,7 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
       safety?: unknown;
       intent?: unknown;
       emotion?: unknown;
+      relationshipStage?: unknown;
       route?: unknown;
       replyPolicy?: unknown;
     };
@@ -1183,6 +1334,12 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
       metadata.route !== undefined
         ? EmotionRouteSchema.safeParse(metadata.route)
         : null;
+    const relationshipStage =
+      metadata.analysisVersion === "conversation-understanding-v2" &&
+      metadata.relationshipStage !== null &&
+      metadata.relationshipStage !== undefined
+        ? ConversationRelationshipStageSchema.safeParse(metadata.relationshipStage)
+        : null;
     const replyPolicy =
       metadata.analysisVersion === "conversation-understanding-v2" &&
       metadata.replyPolicy !== null &&
@@ -1197,6 +1354,9 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
         : null,
       emotion: emotion?.success
         ? normalizeConversationEmotion(emotion.data, normalizedSafety)
+        : null,
+      relationshipStage: relationshipStage?.success
+        ? relationshipStage.data
         : null,
       route: route?.success ? route.data : null,
       replyPolicy: replyPolicy?.success ? replyPolicy.data : null,

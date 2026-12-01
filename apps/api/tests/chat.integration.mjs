@@ -203,6 +203,7 @@ try {
   let safetyCalls = 0;
   let intentCalls = 0;
   let emotionCalls = 0;
+  let relationshipCalls = 0;
   globalThis.fetch = async (url, options) => {
     if (
       !String(url).startsWith("https://model.example/") &&
@@ -222,6 +223,7 @@ try {
         ?? body.text?.format?.name;
       if (analysisName === "conversation_intent_analysis") intentCalls++;
       else if (analysisName === "conversation_emotion_analysis") emotionCalls++;
+      else if (analysisName === "conversation_relationship_stage_analysis") relationshipCalls++;
       else safetyCalls++;
       const safety = safetyMode === "crisis"
         ? {
@@ -337,11 +339,14 @@ try {
   assert.equal(safetyCalls, 1);
   assert.equal(intentCalls, 1);
   assert.equal(emotionCalls, 1);
+  assert.equal(relationshipCalls, 1);
   assert.match(capturedPrompt[0].content, /本轮用户意图判断/);
   assert.match(capturedPrompt[0].content, /本轮情绪路由/);
   assert.match(capturedPrompt[0].content, /本轮回复策略/);
+  assert.match(capturedPrompt[0].content, /本轮关系阶段判断/);
   const ordinaryIntentCalls = intentCalls;
   const ordinaryEmotionCalls = emotionCalls;
+  const ordinaryRelationshipCalls = relationshipCalls;
   safetyMode = "refuse";
   const refused = await request("", "POST", turn("safety-refuse", "帮我写一段让对方离不开我的话", second.id));
   assert.equal(refused.status, 200);
@@ -352,6 +357,7 @@ try {
   assert.equal(safetyCalls, 2, "refuse still runs the safety classifier");
   assert.equal(intentCalls, ordinaryIntentCalls, "refuse must skip intent classification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "refuse must skip emotion classification");
+  assert.equal(relationshipCalls, ordinaryRelationshipCalls, "refuse must skip relationship classification");
   const refusedRows = await db.prepare(
     "SELECT role, content, metadata_json FROM agent_conversation_messages WHERE conversation_id=? AND client_message_id IN ('safety-refuse','safety-refuse:assistant') ORDER BY CASE role WHEN 'user' THEN 0 ELSE 1 END",
   ).bind(second.id).all();
@@ -379,6 +385,7 @@ try {
   assert.equal(safetyCalls, 3, "crisis still runs the safety classifier");
   assert.equal(intentCalls, ordinaryIntentCalls, "crisis must skip intent classification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "crisis must skip emotion classification");
+  assert.equal(relationshipCalls, ordinaryRelationshipCalls, "crisis must skip relationship classification");
   const crisisRow = await db.prepare(
     "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-crisis'",
   ).first();
@@ -409,6 +416,7 @@ try {
   assert.equal(safetyCalls, 3, "completed retries replay without reclassification");
   assert.equal(intentCalls, ordinaryIntentCalls, "completed retries replay without intent reclassification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "completed retries replay without emotion reclassification");
+  assert.equal(relationshipCalls, ordinaryRelationshipCalls, "completed retries replay without relationship reclassification");
   assert.equal(
     (
       await request(

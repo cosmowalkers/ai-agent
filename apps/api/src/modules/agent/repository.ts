@@ -60,10 +60,19 @@ export async function findOwnedConversation(db: ApiDb, userId: string, id: strin
   )).get();
 }
 
+export function getInboxRelationshipStage(messageCount: number) {
+  if (messageCount >= 80) return "亲密连结";
+  if (messageCount >= 36) return "稳定信任";
+  if (messageCount >= 16) return "舒适陪伴";
+  if (messageCount >= 6) return "升温熟悉";
+  return "初识破冰";
+}
+
 export function toConversationItem(row: typeof agentConversations.$inferSelect) {
   return {
     id: row.id, title: row.title || "新对话",
     messageCount: row.messageCount, updatedAtMs: row.updatedAtMs,
+    relationship: getInboxRelationshipStage(row.messageCount),
   };
 }
 

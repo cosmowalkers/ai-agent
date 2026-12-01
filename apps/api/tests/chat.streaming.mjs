@@ -134,13 +134,14 @@ try {
   assert.equal(replay.status, 200);
   assert.equal(await replay.text(), "先说一点。再慢慢聊。");
   assert.equal(upstreamRequests, 1, "completed retries must replay stored text");
-  assert.equal(safetyRequests, 3, "Worker executes safety, intent and emotion analysis once and replays without reclassification");
+  assert.equal(safetyRequests, 4, "Worker executes safety, intent, emotion and relationship analysis once and replays without reclassification");
   const metadata = await db.prepare("SELECT metadata_json FROM agent_conversation_messages WHERE role='user'").first();
   const metadataJson = JSON.parse(metadata.metadata_json);
   assert.equal(metadataJson.analysisVersion, "conversation-understanding-v2");
   assert.equal(metadataJson.safety.safetyLevel, "safe", "Worker must parse structured output, not silently fall back");
   assert.equal(metadataJson.intent.primary, "casual_chat", "Worker must persist intent analysis");
   assert.equal(metadataJson.emotion.primaryEmotion, "neutral", "Worker must persist emotion analysis");
+  assert.equal(metadataJson.relationshipStage.stage, "new_connection", "Worker must persist relationship stage analysis");
   assert.equal(metadataJson.route.route, "light_companion", "Worker must persist emotion route");
   assert.equal(metadataJson.replyPolicy.policy, "warm_companion", "Worker must persist reply policy");
   const assistantMetadata = await db.prepare(

@@ -181,7 +181,7 @@ export function ChatWorkspace() {
         previousGroup = group;
         return <div key={conversation.id}>{heading && <p className="history-group">{heading}</p>}
           <div className={`history-row ${selectedId === conversation.id ? "active" : ""}`} data-conversation-id={conversation.id}>
-            <button className="history-select" disabled={busy} onClick={() => void selectConversation(conversation.id)} aria-current={selectedId === conversation.id ? "page" : undefined} title={conversation.title}>{conversation.title}</button>
+            <button className="history-select" disabled={busy} onClick={() => void selectConversation(conversation.id)} aria-current={selectedId === conversation.id ? "page" : undefined} title={conversation.title}><span>{conversation.title}</span><small>{conversation.relationship}</small></button>
             <DropdownMenu><DropdownMenuTrigger asChild><button className="icon-button history-more" aria-label={`${conversation.title}的操作`} disabled={busy}><MoreHorizontal size={17} /></button></DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="cow-dropdown"><DropdownMenuItem onSelect={() => openDialog("rename", conversation)}><Pencil />重命名</DropdownMenuItem><DropdownMenuItem variant="destructive" onSelect={() => openDialog("delete", conversation)}><Trash2 />删除对话</DropdownMenuItem></DropdownMenuContent>
             </DropdownMenu>

@@ -42,6 +42,11 @@ import {
   type ReplyPolicy,
 } from "@/modules/agent/conversation-understanding";
 import {
+  buildHeuristicRelationshipStage,
+  normalizeRelationshipStage,
+  type ConversationRelationshipStage,
+} from "@/modules/agent/conversation-relationship";
+import {
   evaluateReplyQuality,
   toAssistantReplyQualityMetadata,
 } from "@/modules/agent/reply-quality";
@@ -109,6 +114,7 @@ export async function runChatTurn(params: {
   let safety: ConversationSafety;
   let intent: ConversationIntent | null;
   let emotion: ConversationEmotion | null;
+  let relationshipStage: ConversationRelationshipStage | null;
   let route: EmotionRoute | null;
   let replyPolicy: ReplyPolicy | null;
   let analysisMetadata: string;
@@ -194,6 +200,7 @@ export async function runChatTurn(params: {
       if (persistedBoundaryResponse) {
         intent = null;
         emotion = null;
+        relationshipStage = null;
         route = null;
         replyPolicy = null;
       } else {
@@ -218,17 +225,37 @@ export async function runChatTurn(params: {
           userText,
           signal: abort.signal,
         });
-        route = persistedAnalysis.route ?? buildEmotionRoute({
-          safety,
-          intent,
-          emotion,
-        });
-        replyPolicy = persistedAnalysis.replyPolicy ?? buildReplyPolicy({
-          safety,
-          intent,
-          emotion,
-          route,
-        });
+        const persistedRelationshipStage = persistedAnalysis.relationshipStage;
+        relationshipStage = persistedRelationshipStage
+          ? normalizeRelationshipStage(persistedRelationshipStage, {
+              messageCount: conversation.messageCount,
+              safety,
+              intent,
+              emotion,
+            })
+          : buildHeuristicRelationshipStage({
+              messageCount: conversation.messageCount,
+              activeMemories: memories,
+              intent,
+              emotion,
+            });
+        route = persistedRelationshipStage && persistedAnalysis.route
+          ? persistedAnalysis.route
+          : buildEmotionRoute({
+              safety,
+              intent,
+              emotion,
+              relationshipStage,
+            });
+        replyPolicy = persistedRelationshipStage && persistedAnalysis.replyPolicy
+          ? persistedAnalysis.replyPolicy
+          : buildReplyPolicy({
+              safety,
+              intent,
+              emotion,
+              route,
+              relationshipStage,
+            });
       }
     } else {
       safety = await analyzeConversationSafety({
@@ -244,6 +271,7 @@ export async function runChatTurn(params: {
       if (boundaryResponse) {
         intent = null;
         emotion = null;
+        relationshipStage = null;
         route = null;
         replyPolicy = null;
       } else {
@@ -254,11 +282,14 @@ export async function runChatTurn(params: {
           safety,
           activeMemories: memories,
           recentMessages,
+          conversationSummary: conversation.summary,
+          messageCount: conversation.messageCount,
           userText,
           signal: abort.signal,
         });
         intent = understanding.intent;
         emotion = understanding.emotion;
+        relationshipStage = understanding.relationshipStage;
         route = understanding.route;
         replyPolicy = understanding.replyPolicy;
       }
@@ -268,6 +299,7 @@ export async function runChatTurn(params: {
       safety,
       intent,
       emotion,
+      relationshipStage,
       route,
       replyPolicy,
     });
@@ -326,6 +358,7 @@ export async function runChatTurn(params: {
         safety,
         intent,
         emotion,
+        relationshipStage,
         route,
         replyPolicy,
         summary: conversation.summary,

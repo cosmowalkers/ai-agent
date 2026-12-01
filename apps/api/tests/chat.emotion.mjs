@@ -10,6 +10,8 @@ import {
   safeClassification,
   safeEmotion,
   safeIntent,
+  safeRelationshipStage,
+  relationshipClassificationResponse,
   structuredMethod,
 } from "./helpers/safety-provider.mjs";
 
@@ -79,6 +81,8 @@ try {
     intent: neutralIntent,
     activeMemories: [{ type: "偏好", content: "用户不喜欢被连续追问" }],
     recentMessages: [{ role: "user", content: "最近有点累" }],
+    conversationSummary: "用户最近在聊日常。",
+    messageCount: 4,
     userText: "今天真的好累，不想说话",
     signal: signal(),
   });
@@ -353,7 +357,9 @@ try {
     calls.push(name);
     return name === "conversation_intent_analysis"
       ? intentClassificationResponse(body, safeIntent)
-      : emotionClassificationResponse(body, validEmotion);
+      : name === "conversation_emotion_analysis"
+        ? emotionClassificationResponse(body, validEmotion)
+        : relationshipClassificationResponse(body, safeRelationshipStage);
   };
   const provider = createModelGateway({
     env: { APP_ENV: "test" },
@@ -367,9 +373,11 @@ try {
   assert.deepEqual(calls, [
     "conversation_intent_analysis",
     "conversation_emotion_analysis",
+    "conversation_relationship_stage_analysis",
   ]);
   assert.equal(understanding.intent.primary, "casual_chat");
   assert.equal(understanding.emotion.primaryEmotion, "tired");
+  assert.equal(understanding.relationshipStage.stage, "new_connection");
   assert.equal(understanding.route.route, "quiet_presence");
   assert.equal(understanding.replyPolicy.policy, "quiet_presence");
 
@@ -377,12 +385,14 @@ try {
     safety,
     intent: neutralIntent,
     emotion: validEmotion,
+    relationshipStage: understanding.relationshipStage,
     route: understanding.route,
     replyPolicy: understanding.replyPolicy,
   });
   const parsed = readConversationUnderstandingMetadata(metadata);
   assert.equal(parsed.analysisVersion, "conversation-understanding-v2");
   assert.equal(parsed.emotion.primaryEmotion, "tired");
+  assert.equal(parsed.relationshipStage.stage, "new_connection");
   assert.equal(parsed.route.route, "quiet_presence");
   assert.equal(parsed.replyPolicy.policy, "quiet_presence");
   const old = readConversationUnderstandingMetadata(
@@ -394,6 +404,7 @@ try {
   );
   assert.equal(old.intent.primary, "casual_chat");
   assert.equal(old.emotion, null);
+  assert.equal(old.relationshipStage, null);
   assert.equal(old.route, null);
   assert.equal(old.replyPolicy, null);
   console.log("PASS: emotion normalization, deterministic route policy, LangChain compatibility fallback, abort handling, LangGraph understanding flow and metadata compatibility.");

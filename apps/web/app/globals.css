@@ -144,6 +144,9 @@ html[data-theme="dark"] {
 .care-scene input { width: 15px; min-height: 15px; accent-color: var(--brand); }
 .auth-footnote { margin-top: 25px; color: var(--muted-ink); text-align: center; font-size: 11px !important; }
 .auth-back { margin-top: 22px; }
+.auth-error-slot { height: 64px; display: flex; align-items: flex-start; }
+.auth-error-slot[aria-hidden="true"] { visibility: hidden; }
+.auth-error-slot .error-notice { width: 100%; }
 .error-notice { color: var(--danger); background: var(--danger-soft); border-radius: 10px; padding: 11px 13px; font-size: 13px; overflow-wrap: anywhere; }
 .error-notice .text-link { color: inherit; margin-left: 12px; }
 .success-notice { color: var(--brand); font-size: 13px; display: flex; align-items: center; gap: 8px; margin-top: 16px; }

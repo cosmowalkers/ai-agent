@@ -26,7 +26,7 @@ export default function LoginPage() {
             event.preventDefault();
             if (pending) return;
             const data = new FormData(event.currentTarget);
-            setPending(true); setError("");
+            setPending(true);
             try {
               await loginByPassword(String(data.get("email")), String(data.get("password")));
               router.replace("/chat");
@@ -36,7 +36,9 @@ export default function LoginPage() {
           }}>
             <label className="field">邮箱<input name="email" type="email" autoComplete="username" placeholder="你的登录邮箱" required disabled={pending} /></label>
             <label className="field">密码<input name="password" type="password" autoComplete="current-password" placeholder="输入密码" required disabled={pending} /></label>
-            {error && <p className="error-notice" role="alert">{error}</p>}
+            <div className="auth-error-slot" aria-hidden={!error} aria-live="polite">
+              {error && <p className="error-notice" role="alert">{error}</p>}
+            </div>
             <button className="button button-primary" disabled={pending} type="submit">{pending ? <><LoaderCircle className="spinning" size={18} />正在登录</> : <>登录 Cow <ArrowRight size={18} /></>}</button>
           </form>
           <p className="auth-footnote">目前使用已有账号登录，暂未开放注册。</p>

@@ -123,6 +123,16 @@ try {
       env,
     );
 
+  const invalidCredentials = await request("/auth/web/password/login", {
+    method: "POST",
+    body: { email: loginBody.email, password: "wrong-password" },
+  });
+  assert.equal(invalidCredentials.status, 401);
+  assert.deepEqual((await invalidCredentials.json()).error, {
+    code: "AUTH.INVALID_CREDENTIALS",
+    message: "Invalid credentials",
+  });
+
   const additionalOrigin = "https://cow-fallback.example";
   assert.equal(
     (

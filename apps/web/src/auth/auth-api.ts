@@ -7,6 +7,9 @@ import {
   clearClientSession,
   saveClientSessionMetadata,
 } from "@/auth/client-session";
+import { getAuthErrorMessage } from "@/auth/auth-messages";
+
+export { getAuthErrorMessage };
 
 export async function refreshAccessToken() {
   const response = await fetch(webApiUrl("/auth/web/token/refresh"), {
@@ -18,8 +21,10 @@ export async function refreshAccessToken() {
 
   if (!response.ok || !payload.ok) {
     if (response.status === 401 || response.status === 403) clearClientSession();
-    if (payload.ok) throw new Error("Session refresh failed");
-    throw new Error(payload.error.message);
+    if (payload.ok) throw new Error("登录状态已失效，请重新登录。");
+    throw new Error(
+      getAuthErrorMessage(payload.error.code, "登录状态已失效，请重新登录。"),
+    );
   }
 
   saveClientSessionMetadata(payload.data.session);
@@ -35,7 +40,13 @@ export async function loginByPassword(email: string, password: string) {
   });
   const payload = (await response.json()) as ApiResponse<WebClientAuthResponse>;
 
-  if (!response.ok || !payload.ok) throw new Error(!payload.ok ? payload.error.message : "登录失败，请重试");
+  if (!response.ok || !payload.ok) {
+    throw new Error(
+      payload.ok
+        ? "登录失败，请稍后重试。"
+        : getAuthErrorMessage(payload.error.code),
+    );
+  }
   saveClientSessionMetadata(payload.data.session);
   return payload.data;
 }

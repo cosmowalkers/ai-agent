@@ -22,18 +22,18 @@ type ProcessWriter = {
 };
 
 const titles: Record<ConversationProcessStage, string> = {
-  receive: "收到这句话",
-  context: "看看上下文",
-  safety: "安全边界",
-  intent: "听懂你的意思",
-  emotion: "感受语气",
-  relationship: "看看父子关系",
-  routing: "选择回应方向",
-  strategy: "定下周野的说法",
-  memory: "检查家庭记忆",
-  generation: "组织回复",
-  quality: "检查回复",
-  finish: "回复你",
+  receive: "接收信息",
+  context: "分析上下文",
+  safety: "分析安全边界",
+  intent: "意图识别",
+  emotion: "情绪识别",
+  relationship: "关系阶段分析",
+  routing: "情绪路由",
+  strategy: "回复策略生成",
+  memory: "记忆处理",
+  generation: "回复生成",
+  quality: "回复质量检查",
+  finish: "完成响应",
 };
 
 const publicLabels: Record<string, string> = {
@@ -154,6 +154,10 @@ export function createProcessTrace(params: {
 }) {
   let sequence = 0;
   const started = new Map<ConversationProcessStage, number>();
+  const completed = new Map<
+    ConversationProcessStage,
+    { completedAtMs: number; durationMs: number }
+  >();
 
   function emit(
     stage: ConversationProcessStage,
@@ -163,6 +167,19 @@ export function createProcessTrace(params: {
     timestamp = Date.now(),
   ) {
     const startedAtMs = started.get(stage);
+    const previousCompletion = completed.get(stage);
+    const terminal =
+      status === "completed" ||
+      status === "failed" ||
+      status === "canceled" ||
+      status === "skipped";
+    if (terminal && !previousCompletion && startedAtMs !== undefined) {
+      completed.set(stage, {
+        completedAtMs: timestamp,
+        durationMs: Math.max(0, timestamp - startedAtMs),
+      });
+    }
+    const completion = completed.get(stage);
     const event: ConversationProcessEvent = {
       version: 1,
       turnId: params.turnId,
@@ -173,8 +190,15 @@ export function createProcessTrace(params: {
       summary: summary.slice(0, 240),
       ...(details ? { details } : {}),
       ...(startedAtMs ? { startedAtMs } : {}),
-      ...(status === "completed" || status === "failed" || status === "canceled" || status === "skipped"
-        ? { completedAtMs: timestamp, ...(startedAtMs ? { durationMs: Math.max(0, timestamp - startedAtMs) } : {}) }
+      ...(terminal
+        ? {
+            completedAtMs: completion?.completedAtMs ?? timestamp,
+            ...(completion
+              ? { durationMs: completion.durationMs }
+              : startedAtMs !== undefined
+                ? { durationMs: Math.max(0, timestamp - startedAtMs) }
+                : {}),
+          }
         : {}),
     };
     params.writer.write({
@@ -249,11 +273,22 @@ export function processField(
       : typeof value === "boolean"
         ? (value ? "是" : "否")
         : undefined;
+  const displayArray = Array.isArray(value)
+    ? value.map((item) => publicLabel(item))
+    : null;
+  const sourceArray = Array.isArray(value) ? value : null;
+  const hasArrayTranslation = sourceArray !== null && displayArray?.some(
+    (item, index) => item !== sourceArray[index],
+  ) === true;
   return {
     key,
     label,
     value,
-    ...(displayValue !== undefined && displayValue !== value ? { displayValue } : {}),
+    ...(displayArray && hasArrayTranslation
+      ? { displayValue: displayArray }
+      : displayValue !== undefined && displayValue !== value
+        ? { displayValue }
+        : {}),
     ...(description ? { description } : {}),
   };
 }

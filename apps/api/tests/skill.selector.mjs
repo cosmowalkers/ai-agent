@@ -13,7 +13,11 @@ const temp = await mkdtemp(join(tmpdir(), "skill-selector-"));
 try {
   await build({
     stdin: {
-      contents: 'export * from "./src/modules/skill/selector";',
+      contents: [
+        'export * from "./src/modules/skill/registry";',
+        'export * from "./src/modules/skill/selector";',
+        'export * from "./src/modules/skill/prompt";',
+      ].join(" "),
       resolveDir: root,
     },
     tsconfig: join(root, "tsconfig.json"),
@@ -23,98 +27,88 @@ try {
     outfile: join(temp, "selector.mjs"),
     logLevel: "silent",
   });
-  const { selectPrimarySkill } = await import(
-    pathToFileURL(join(temp, "selector.mjs")),
-  );
-  const candidate = {
-    definition: {
-      id: "decision-clarification",
-      name: "决策澄清",
-      description: "帮助梳理选择",
-      kind: "prompt",
-      owner: "system",
-      status: "published",
-      currentVersion: "1.0.0",
-    },
-    version: {
-      skillId: "decision-clarification",
-      version: "1.0.0",
-      manifest: {
-        id: "decision-clarification",
-        version: "1.0.0",
-        name: "决策澄清",
-        description: "帮助梳理选择",
-        kind: "prompt",
-        scopes: ["single_chat"],
-        triggerExamples: ["怎么选"],
-        priority: 80,
-        enabledByDefault: true,
-      },
-      contentDigest: "test",
-      runtimeEntry: "builtin:test",
-      releasedAtMs: 0,
-    },
-    binding: {
-      skillId: "decision-clarification",
-      skillVersion: "1.0.0",
-      scopeType: "system",
-      scopeId: null,
-      enabled: true,
-      priorityOverride: null,
-      config: {},
-    },
-    priority: 80,
-  };
-  const safety = {
-    safetyLevel: "safe",
-    category: "normal",
-    boundaryAction: "continue",
-    reason: "",
-    responseGuidance: "",
-    allowMemoryExtraction: true,
-  };
-  const selected = selectPrimarySkill([candidate], {
-    userId: "u",
-    agentId: "a",
-    conversationId: "c",
-    userText: "两个工作机会我都喜欢，不知道怎么选",
-    intent: null,
-    safety,
-  });
-  assert.equal(selected?.candidate.definition.id, "decision-clarification");
-  assert.equal(selected?.trigger, "rule");
-  assert.equal(
-    selectPrimarySkill([candidate], {
-      userId: "u",
-      agentId: "a",
-      conversationId: "c",
-      userText: "帮我做普通聊天",
-      intent: null,
-      safety,
-    }),
+  const {
+    builtinSkillRegistry,
+    createBuiltinSkillRegistry,
+    selectSkill,
+    buildSkillPrompt,
+  } = await import(pathToFileURL(join(temp, "selector.mjs")));
+
+  assert.equal(builtinSkillRegistry.length, 4);
+  assert.deepEqual(
+    selectSkill({ text: "今天午饭吃了面。", scope: "single_chat" }),
     null,
   );
   assert.equal(
-    selectPrimarySkill([candidate], {
-      userId: "u",
-      agentId: "a",
-      conversationId: "c",
-      userText: "两个工作机会我都喜欢，不知道怎么选",
-      intent: null,
-      safety: { ...safety, boundaryAction: "refuse", category: "manipulation" },
+    selectSkill({
+      text: "两个工作机会我都喜欢，不知道怎么选。",
+      scope: "single_chat",
+    })?.id,
+    "decision-clarifier",
+  );
+  assert.equal(
+    selectSkill({
+      text: "我想学英语但无从下手，帮我做个计划。",
+      scope: "single_chat",
+    })?.id,
+    "goal-breakdown",
+  );
+  assert.equal(
+    selectSkill({
+      text: "你先听我说，别急着给建议，我最近很难过。",
+      scope: "single_chat",
+    })?.id,
+    "active-listening",
+  );
+  assert.equal(
+    selectSkill({
+      text: "大家分别从不同角度说说看法。",
+      scope: "group_chat",
+    })?.id,
+    "group-roundtable",
+  );
+  assert.equal(
+    selectSkill({
+      text: "/group-roundtable 大家分别说说。",
+      scope: "single_chat",
     }),
     null,
   );
-  const explicit = selectPrimarySkill([candidate], {
-    userId: "u",
-    agentId: "a",
-    conversationId: "c",
-    userText: "/skill decision-clarification 随便看看",
-    intent: null,
-    safety: { ...safety, boundaryAction: "continue" },
+  const explicit = selectSkill({
+    text: "/skill decision-clarifier 我该怎么选？",
+    scope: "single_chat",
   });
   assert.equal(explicit?.trigger, "explicit");
-  console.log("PASS: Skill selector uses explicit selection, deterministic rules and safety precedence.");
+  assert.equal(explicit?.score, 100);
+  assert.equal(
+    selectSkill({
+      text: "/decision-clarifier 我该怎么选？",
+      scope: "single_chat",
+    })?.id,
+    "decision-clarifier",
+  );
+  assert.match(buildSkillPrompt(explicit), /不要向用户暴露/u);
+  assert.throws(
+    () =>
+      createBuiltinSkillRegistry([
+        {
+          ...builtinSkillRegistry[0],
+          manifest: { ...builtinSkillRegistry[0].manifest, kind: "tool" },
+        },
+      ]),
+    /只允许 Prompt Skill/u,
+  );
+  assert.throws(
+    () =>
+      createBuiltinSkillRegistry([
+        builtinSkillRegistry[0],
+        builtinSkillRegistry[0],
+      ]),
+    /重复 ID/u,
+  );
+  console.log(
+    "PASS: Prompt Skill registry and selector cover default, explicit, scope, ranking and validation branches.",
+  );
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

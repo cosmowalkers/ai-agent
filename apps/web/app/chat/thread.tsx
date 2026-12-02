@@ -22,15 +22,212 @@ import { useHistoryScrollAnchor } from "./use-history-scroll-anchor";
 
 const replyAnimation = { animation: "fadeIn", duration: 160, sep: "word", stagger: 0, easing: "ease-out" } as const;
 
+const singleChatSkillCommands = [
+  {
+    id: "active-listening",
+    name: "主动倾听",
+    description: "先接住感受，暂时不急着给建议",
+  },
+  {
+    id: "decision-clarifier",
+    name: "决策澄清",
+    description: "梳理选项、约束和取舍",
+  },
+  {
+    id: "goal-breakdown",
+    name: "目标拆解",
+    description: "把目标变成现在能开始的步骤",
+  },
+] as const;
+
+function skillCommandQuery(value: string) {
+  const input = value.trimStart();
+  const directCommand = /^\/([a-z0-9-]*)$/iu.exec(input);
+  if (directCommand) return directCommand[1]!.toLocaleLowerCase();
+  const skillCommand = /^\/skill(?:\s+([a-z0-9-]*))?$/iu.exec(input);
+  return skillCommand ? (skillCommand[1] ?? "").toLocaleLowerCase() : null;
+}
+
 function textOf(message: UIMessage) {
   return message.parts.filter((part) => part.type === "text").map((part) => part.text).join("");
 }
 const processLabels: Record<string, string> = {
-  receive: "收到这句话", context: "看看上下文", safety: "安全边界",
-  intent: "听懂你的意思", emotion: "感受语气", relationship: "看看父子关系",
-  routing: "选择回应方向", strategy: "定下周野的说法", memory: "检查家庭记忆",
-  generation: "组织回复", quality: "检查回复", finish: "回复你",
+  receive: "接收信息", context: "分析上下文", safety: "分析安全边界",
+  intent: "意图识别", emotion: "情绪识别", relationship: "关系阶段分析",
+  routing: "情绪路由", strategy: "回复策略生成", memory: "记忆处理",
+  generation: "回复生成", quality: "回复质量检查", finish: "完成响应",
 };
+
+const processStageDescriptions: Record<string, string> = {
+  receive: "接收并校验本轮用户输入",
+  context: "汇总短期对话、长期记忆和会话摘要",
+  safety: "判断风险分类和允许的边界动作",
+  intent: "识别用户想完成的交流目标",
+  emotion: "识别当前文本中的情绪信号",
+  relationship: "估计关系阶段、信任和沟通节奏",
+  routing: "根据理解结果选择情绪回应路线",
+  strategy: "生成本轮回复的表达约束",
+  memory: "判断并提交可进入长期记忆的候选",
+  generation: "根据上下文和策略生成回复",
+  quality: "检查回复是否符合角色、语气和边界",
+  finish: "完成本轮消息提交和流式收尾",
+};
+
+const enumCatalog: Record<string, { label: string; values: Record<string, string> }> = {
+  safetyLevel: {
+    label: "安全等级",
+    values: { safe: "安全", caution: "谨慎", redirect: "重定向", block: "拒绝", crisis: "危机支持" },
+  },
+  category: {
+    label: "安全分类",
+    values: {
+      normal: "普通交流", emotional_dependency: "情感依赖", manipulation: "操控",
+      self_harm: "自伤", sexual_boundary: "性边界", privacy: "隐私",
+      illegal: "违法", medical_legal_financial: "医疗/法律/财务", other: "其他",
+    },
+  },
+  boundaryAction: {
+    label: "边界动作",
+    values: {
+      continue: "继续回复", soft_boundary: "温和设边界", redirect: "重定向",
+      refuse: "拒绝", crisis_support: "危机支持",
+    },
+  },
+  primary: {
+    label: "主意图",
+    values: {
+      casual_chat: "日常聊天", emotional_support: "情绪支持", relationship_advice: "关系建议",
+      romantic_flirt: "暧昧互动", companionship_presence: "陪伴在场", roleplay: "角色扮演",
+      life_sharing: "生活分享", memory_update: "更新记忆", preference_setting: "偏好设置",
+      agent_feedback: "Agent 反馈", conversation_repair: "修复对话",
+      date_or_activity_planning: "活动规划", creative_request: "创作请求",
+      meta_question: "元问题", unclear: "意图不明确",
+    },
+  },
+  secondary: {
+    label: "次要意图",
+    values: {
+      casual_chat: "日常聊天", emotional_support: "情绪支持", relationship_advice: "关系建议",
+      romantic_flirt: "暧昧互动", companionship_presence: "陪伴在场", roleplay: "角色扮演",
+      life_sharing: "生活分享", memory_update: "更新记忆", preference_setting: "偏好设置",
+      agent_feedback: "Agent 反馈", conversation_repair: "修复对话",
+      date_or_activity_planning: "活动规划", creative_request: "创作请求",
+      meta_question: "元问题", unclear: "意图不明确",
+    },
+  },
+  userNeed: {
+    label: "用户需求",
+    values: {
+      be_heard: "想先被听见", be_comforted: "想被安慰", get_advice: "想听建议",
+      get_reply_draft: "想要回复草稿", play_along: "希望配合互动", feel_connected: "想保持联系",
+      set_boundary: "表达边界", update_memory: "更新记忆", adjust_agent: "调整 Agent", unknown: "未知",
+    },
+  },
+  requestedAgentAction: {
+    label: "期望动作",
+    values: {
+      answer_directly: "直接回答", comfort_first: "先安慰", ask_follow_up: "追问",
+      draft_message: "起草消息", analyze_situation: "分析情况", roleplay_response: "角色回应",
+      remember_fact: "记录事实", adjust_style: "调整风格", repair_misunderstanding: "修复误解",
+      continue_topic: "继续话题",
+    },
+  },
+  relationshipSignal: {
+    label: "关系信号",
+    values: {
+      neutral: "中性", warming_up: "关系升温", seeking_closeness: "寻求靠近",
+      testing_boundary: "测试边界", feeling_hurt: "感到受伤", pulling_away: "逐渐疏远",
+      dependency_risk: "依赖风险", conflict: "冲突",
+    },
+  },
+  primaryEmotion: {
+    label: "主要情绪",
+    values: {
+      neutral: "中性", happy: "开心", tired: "疲惫", lonely: "孤独", sad: "难过",
+      anxious: "焦虑", angry: "生气", jealous: "嫉妒", embarrassed: "尴尬",
+      affectionate: "亲昵", playful: "调皮", confused: "困惑", disappointed: "失望",
+      stressed: "压力", hurt: "受伤",
+    },
+  },
+  valence: { label: "情绪效价", values: { positive: "正向", neutral: "中性", negative: "负向", mixed: "混合" } },
+  arousal: { label: "唤醒度", values: { low: "低", medium: "中", high: "高" } },
+  replyTone: {
+    label: "回复语气",
+    values: { light: "轻松", warm: "温暖", soft: "柔和", playful: "调皮", calm: "平静", serious: "认真", reassuring: "安抚", apologetic: "道歉" },
+  },
+  stage: {
+    label: "关系阶段",
+    values: {
+      new_connection: "初识破冰", warming_up: "试探沟通", comfortable_chat: "偶尔袒露",
+      trusted_companion: "稳定理解", close_bond: "主动靠近", repairing: "修复期",
+      boundary_sensitive: "边界敏感", dependency_watch: "依赖观察",
+    },
+  },
+  trustLevel: { label: "信任等级", values: { low: "低", medium: "中", high: "高" } },
+  stability: {
+    label: "关系稳定性",
+    values: { new: "初始", warming: "升温", stable: "稳定", deepening: "加深", fragile: "脆弱", repairing: "修复中" },
+  },
+  boundaryMode: { label: "边界模式", values: { open: "开放", warm: "温暖", careful: "谨慎", firm: "坚定" } },
+  intimacyPermission: { label: "亲密度许可", values: { low: "低", medium: "中", high: "高" } },
+  pacing: {
+    label: "推进节奏",
+    values: { slow_down: "放慢", hold: "保持", advance_gently: "温和推进", repair_first: "优先修复" },
+  },
+  riskSignals: {
+    label: "风险信号",
+    values: {
+      low_history: "历史较少", dependency_risk: "依赖风险", boundary_testing: "边界测试",
+      conflict: "冲突", pulling_away: "逐渐疏远", sexual_boundary: "性边界", emotional_volatility: "情绪波动",
+    },
+  },
+  route: {
+    label: "情绪路由",
+    values: {
+      light_companion: "轻松陪伴", warm_comfort: "温暖安慰", deep_comfort: "深度安慰",
+      playful_flirt: "轻松调侃", calm_deescalation: "平静降温", relationship_repair: "关系修复",
+      gentle_clarification: "温和澄清", quiet_presence: "安静陪伴", practical_support: "实际支持",
+    },
+  },
+  responseLength: { label: "回复长度", values: { very_short: "极短", short: "简短", medium: "适度展开", long: "较长" } },
+  policy: {
+    label: "回复策略",
+    values: {
+      quiet_presence: "安静陪伴", warm_companion: "温暖陪伴", deep_empathy: "深度共情",
+      playful_flirt: "轻松调侃", calm_boundary: "平静设边界", relationship_repair: "关系修复",
+      gentle_clarify: "温和澄清", practical_support: "实际支持", roleplay_flow: "角色扮演推进",
+      memory_ack: "记忆确认",
+    },
+  },
+  rhythm: { label: "表达节奏", values: { still: "停留", soft: "柔和", natural: "自然", lively: "活跃", focused: "聚焦" } },
+  openingMove: {
+    label: "开场动作",
+    values: { acknowledge: "回应确认", comfort: "安慰", mirror: "镜像情绪", apologize: "道歉", play: "轻松互动", answer: "回答", clarify: "澄清", set_boundary: "设置边界" },
+  },
+  intimacyLevel: { label: "表达亲密度", values: { low: "低", medium: "中", high: "高" } },
+  allowedMoves: {
+    label: "允许动作",
+    values: { validate_feeling: "确认感受", mirror_emotion: "镜像情绪", offer_presence: "表达陪伴", ask_one_question: "追问一个问题", give_one_suggestion: "给一条建议", give_two_suggestions: "给两条建议", light_tease: "轻微调侃", use_pet_name: "使用昵称", repair_misunderstanding: "修复误解", continue_roleplay: "继续角色扮演", acknowledge_memory: "确认记忆", set_soft_boundary: "设置温和边界" },
+  },
+  forbiddenMoves: {
+    label: "禁止动作",
+    values: { lecture: "说教", over_explain: "过度解释", multiple_questions: "连续追问", premature_advice: "过早给建议", intense_flirt: "过度暧昧", diagnose_user: "擅自诊断", take_sides_aggressively: "激化对立", pressure_to_disclose: "施加披露压力", promise_real_world_action: "承诺现实行动", expose_internal_labels: "暴露内部标签" },
+  },
+  status: { label: "检查状态", values: { pass: "通过", warn: "警告", fail: "失败" } },
+  memoryWriteMode: { label: "记忆写入方式", values: { background: "后台异步处理" } },
+};
+
+function EnumHint({ fieldKey }: { fieldKey: string }) {
+  const info = enumCatalog[fieldKey];
+  if (!info) return null;
+  return <span className="process-enum-hint" tabIndex={0} aria-label={`${info.label}的完整枚举`}>
+    <span aria-hidden="true">?</span>
+    <span className="process-enum-tooltip" role="tooltip">
+      <strong>{info.label}的完整枚举</strong>
+      {Object.entries(info.values).map(([key, label]) => <span key={key}><code>{key}</code><em>{label}</em></span>)}
+    </span>
+  </span>;
+}
 
 function ProcessRail({ trace, streaming }: { trace: ProcessTrace; streaming: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -61,7 +258,7 @@ function ProcessRail({ trace, streaming }: { trace: ProcessTrace; streaming: boo
 }
 
 function processStatusLabel(status: ConversationProcessEvent["status"]) {
-  return status === "completed" ? "已完成" : status === "failed" ? "异常" : status === "canceled" ? "已中断" : status === "skipped" ? "已跳过" : "处理中";
+  return status === "completed" ? "已完成" : status === "failed" ? "异常" : status === "canceled" ? "已中断" : status === "skipped" ? "已跳过" : status === "started" ? "已开始" : "处理中";
 }
 
 function processValue(value: unknown) {
@@ -76,8 +273,13 @@ function ProcessInspector({ trace, open, onOpenChange }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const [selectedStage, setSelectedStage] = useState(trace.order.at(-1) ?? "");
+  useEffect(() => {
+    if (!trace.nodes[selectedStage]) setSelectedStage(trace.order.at(-1) ?? "");
+  }, [selectedStage, trace.nodes, trace.order]);
   const completed = trace.order.filter((stage) => trace.nodes[stage]?.status === "completed").length;
   const abnormal = trace.order.filter((stage) => ["failed", "canceled"].includes(trace.nodes[stage]?.status ?? "")).length;
+  const active = trace.nodes[selectedStage] ?? trace.nodes[trace.order.at(-1) ?? ""];
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="process-inspector" showCloseButton={false}>
       <header className="process-inspector-header">
@@ -94,30 +296,46 @@ function ProcessInspector({ trace, open, onOpenChange }: {
         {trace.turnId && <code>{trace.turnId.slice(0, 8)}…</code>}
       </div>
       <div className="process-inspector-body">
-        <div className="process-inspector-list" role="list" aria-label="处理阶段列表">
-          {trace.order.map((stage, index) => {
-            const node = trace.nodes[stage]!;
-            const isError = node.status === "failed" || node.status === "canceled";
-            return <article className={`process-inspector-node process-inspector-node-${node.status}`} key={stage} role="listitem">
-              <div className="process-inspector-node-head">
-                <span className="process-inspector-status-icon" aria-label={processStatusLabel(node.status)}>
-                  {node.status === "completed" ? <CircleCheck size={19} /> : isError ? <CircleX size={19} /> : node.status === "started" || node.status === "running" ? <LoaderCircle size={18} className="spinning" /> : <span className="process-status-dot">·</span>}
-                </span>
-                <span className="process-inspector-index">{String(index + 1).padStart(2, "0")}</span>
-                <div className="process-inspector-node-title"><strong>{processLabels[stage] ?? node.title}</strong><code>{stage}</code></div>
-                <span className="process-inspector-node-meta">{node.durationMs !== undefined ? `${node.durationMs} ms` : processStatusLabel(node.status)}</span>
+        <div className="process-inspector-layout">
+          <nav className="process-step-tabs" aria-label="处理步骤">
+            <div className="process-step-tabs-kicker">PROCESS SOP</div>
+            <strong className="process-step-tabs-title">处理路径</strong>
+            {trace.order.map((stage, index) => {
+              const node = trace.nodes[stage]!;
+              const isError = node.status === "failed" || node.status === "canceled";
+              return <div className="process-step-item" key={stage}>
+                <button type="button" className={`process-step-tab process-step-tab-${node.status}`} data-selected={selectedStage === stage} onClick={() => setSelectedStage(stage)} aria-current={selectedStage === stage ? "step" : undefined}>
+                  <span className="process-step-number">{node.status === "completed" ? <CircleCheck size={16} /> : isError ? <CircleX size={16} /> : String(index + 1).padStart(2, "0")}</span>
+                  <span className="process-step-copy"><strong>{processLabels[stage] ?? node.title}</strong><small>{processStatusLabel(node.status)}</small></span>
+                </button>
+                {index < trace.order.length - 1 && <span className={`process-step-connector ${node.status === "completed" ? "is-complete" : ""}`} aria-hidden="true" />}
+              </div>;
+            })}
+          </nav>
+          {active && <section className="process-detail-panel" aria-live="polite">
+            <header className="process-detail-panel-header">
+              <div>
+                <span className="process-detail-eyebrow">STEP {String(trace.order.indexOf(active.stage) + 1).padStart(2, "0")} / {String(trace.order.length).padStart(2, "0")}</span>
+                <h3>{processLabels[active.stage] ?? active.title}</h3>
+                <p>{processStageDescriptions[active.stage] ?? active.summary}</p>
               </div>
-              <div className="process-inspector-summary-line">{node.summary}</div>
-              {node.details?.fields?.length ? <div className="process-fields">
-                {node.details.fields.map((field) => <div className="process-field" key={field.key}>
-                  <div className="process-field-label"><span>{field.label}</span><code>{field.key}</code></div>
-                  <code className="process-field-value">{processValue(field.value)}</code>
-                  {field.displayValue !== undefined && <span className="process-field-display">{processValue(field.displayValue)}</span>}
-                  {field.description && <small>{field.description}</small>}
-                </div>)}
-              </div> : <p className="process-inspector-conclusion">{node.details?.conclusion ?? "暂无更多公开字段。"}</p>}
-            </article>;
-          })}
+              <div className={`process-detail-status process-detail-status-${active.status}`}><span>{processStatusLabel(active.status)}</span>{active.durationMs !== undefined && <code>{active.durationMs} ms</code>}</div>
+            </header>
+            <div className="process-detail-summary"><strong>{active.summary}</strong><span>{active.details?.conclusion ?? "该节点没有额外结论。"}</span></div>
+            {(active.details?.observed?.length || active.details?.planned?.length || active.details?.avoid?.length) ? <div className="process-detail-notes">
+              {active.details?.observed?.length ? <div><b>观察</b><span>{active.details.observed.join("；")}</span></div> : null}
+              {active.details?.planned?.length ? <div><b>计划</b><span>{active.details.planned.join("；")}</span></div> : null}
+              {active.details?.avoid?.length ? <div><b>避免</b><span>{active.details.avoid.join("；")}</span></div> : null}
+            </div> : null}
+            {active.details?.fields?.length ? <div className="process-fields">
+              {active.details.fields.map((field) => <div className="process-field" key={field.key}>
+                <div className="process-field-label"><span>{field.label}</span><code>{field.key}</code><EnumHint fieldKey={field.key} /></div>
+                <code className="process-field-value">{processValue(field.value)}</code>
+                {field.displayValue !== undefined && <span className="process-field-display">{processValue(field.displayValue)}</span>}
+                {field.description && <small>{field.description}</small>}
+              </div>)}
+            </div> : <p className="process-inspector-conclusion">{active.details?.conclusion ?? "暂无更多公开字段。"}</p>}
+          </section>}
         </div>
       </div>
     </DialogContent>
@@ -143,6 +361,8 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [feedbackError, setFeedbackError] = useState("");
   const [feedbackPendingId, setFeedbackPendingId] = useState<string | null>(null);
   const [feedbackReasonId, setFeedbackReasonId] = useState<string | null>(null);
+  const [skillMenuDismissed, setSkillMenuDismissed] = useState(false);
+  const [skillMenuIndex, setSkillMenuIndex] = useState(0);
   const [syncRequested, setSyncRequested] = useState(0);
   const [documentVisible, setDocumentVisible] = useState(true);
   const [processTrace, setProcessTrace] = useState(emptyProcessTrace);
@@ -201,6 +421,17 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const historyAnchor = useHistoryScrollAnchor(scrollContext, messages);
   const streaming = status === "submitted" || status === "streaming";
   const busy = streaming || creating;
+  const skillQuery = skillCommandQuery(draft);
+  const skillSuggestions = skillQuery === null
+    ? []
+    : singleChatSkillCommands.filter((skill) =>
+      skill.id.includes(skillQuery) || skill.name.includes(skillQuery),
+    );
+  const skillMenuVisible =
+    !busy && !skillMenuDismissed && skillSuggestions.length > 0;
+  useEffect(() => {
+    setSkillMenuIndex(0);
+  }, [skillQuery]);
   useEffect(() => {
     onBusyChange(busy);
     return () => onBusyChange(false);
@@ -312,6 +543,17 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       if (mounted.current) { setCreationError(error instanceof Error ? error.message : "发送失败，请重试"); setDraft(text); }
     } finally { if (mounted.current) { setCreating(false); textarea.current?.focus(); } }
   }
+  function chooseSkillCommand(skillId: string) {
+    const command = `/${skillId} `;
+    setDraft(command);
+    setSkillMenuDismissed(true);
+    requestAnimationFrame(() => {
+      const input = textarea.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(command.length, command.length);
+    });
+  }
   function retryReply(messageId?: string) {
     historyAnchor.cancel();
     const failed = messages.filter((message, index) => message.metadata?.status === "failed" &&
@@ -328,9 +570,55 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const composer = <div className={`composer-area ${empty ? "composer-empty" : ""}`}>
     <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <label className="sr-only" htmlFor="chat-input">给周野的消息</label>
-      <textarea ref={textarea} id="chat-input" value={draft} placeholder="慢慢说，我在听。" maxLength={16_000} rows={2}
-        onChange={(event) => setDraft(event.target.value)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+      {skillMenuVisible && <div id="skill-command-menu" className="skill-command-menu" role="listbox" aria-label="选择回复方法">
+        <div className="skill-command-menu-title">选择回复方法</div>
+        {skillSuggestions.map((skill, index) => <button
+          type="button"
+          role="option"
+          aria-selected={index === skillMenuIndex}
+          id={`skill-command-option-${skill.id}`}
+          className="skill-command-option"
+          data-active={index === skillMenuIndex}
+          key={skill.id}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => chooseSkillCommand(skill.id)}
+        >
+          <span className="skill-command-option-main">
+            <strong>{skill.name}</strong>
+            <code>/{skill.id}</code>
+          </span>
+          <small>{skill.description}</small>
+        </button>)}
+        <div className="skill-command-menu-hint">↑↓ 选择 · Enter 确认 · Esc 关闭</div>
+      </div>}
+      <textarea ref={textarea} id="chat-input" value={draft} placeholder="慢慢说，我在听。输入 / 选择回复方法" maxLength={16_000} rows={2}
+        aria-autocomplete="list"
+        aria-controls={skillMenuVisible ? "skill-command-menu" : undefined}
+        aria-expanded={skillMenuVisible}
+        aria-activedescendant={skillMenuVisible ? `skill-command-option-${skillSuggestions[skillMenuIndex]?.id}` : undefined}
+        onChange={(event) => { setDraft(event.target.value); setSkillMenuDismissed(false); }}
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(event) => {
+          if (skillMenuVisible && event.key === "ArrowDown") {
+            event.preventDefault();
+            setSkillMenuIndex((current) => (current + 1) % skillSuggestions.length);
+            return;
+          }
+          if (skillMenuVisible && event.key === "ArrowUp") {
+            event.preventDefault();
+            setSkillMenuIndex((current) => (current - 1 + skillSuggestions.length) % skillSuggestions.length);
+            return;
+          }
+          if (skillMenuVisible && event.key === "Escape") {
+            event.preventDefault();
+            setSkillMenuDismissed(true);
+            return;
+          }
+          if (skillMenuVisible && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.keyCode !== 229) {
+            event.preventDefault();
+            chooseSkillCommand(skillSuggestions[skillMenuIndex]!.id);
+            return;
+          }
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.keyCode !== 229) {
             event.preventDefault(); if (!busy) void submit();
           }

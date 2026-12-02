@@ -1,98 +1,118 @@
+import {
+  SkillSelectionSchema,
+  type SkillSelection,
+} from "@repo/contracts";
+import { getBuiltinSkill, listBuiltinSkills } from "./registry";
 import type {
-  SkillCandidate,
-  SkillSelection,
-  SkillRuntimeContext,
+  BuiltinPromptSkill,
+  SkillCandidateScore,
+  SkillSelectorInput,
 } from "./types";
 
-const explicitSkillPattern = /^\/skill\s+([a-z0-9][a-z0-9-]{0,119})\b/iu;
+const automaticThreshold = 4;
+const explicitCommandPattern =
+  /^(?:\/skill\s+([a-z0-9]+(?:-[a-z0-9]+)*)|\/([a-z0-9]+(?:-[a-z0-9]+)*))\b/iu;
 
-const decisionPatterns = [
-  /怎么选/u,
-  /如何选择/u,
-  /不知道.*(选|决定|取舍)/u,
-  /两个.*(机会|方案|选择|工作)/u,
-  /(比较|权衡|取舍).*(选择|方案|机会)/u,
-  /该不该/u,
-  /纠结.*(选|决定)/u,
-];
-
-function explicitSkillId(userText: string) {
-  return explicitSkillPattern.exec(userText)?.[1] ?? null;
+function normalizeText(text: string) {
+  return text
+    .normalize("NFKC")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLocaleLowerCase();
 }
 
-function matchesDecisionClarification(userText: string) {
-  return decisionPatterns.some((pattern) => pattern.test(userText));
+function readExplicitSkillId(text: string) {
+  const match = explicitCommandPattern.exec(text);
+  return match?.[1] ?? match?.[2] ?? null;
 }
 
-export function shouldInspectSkill(
-  userText: string,
-  intent: SkillRuntimeContext["intent"],
-  hasActiveSession = false,
-) {
-  return Boolean(explicitSkillId(userText)) ||
-    hasActiveSession ||
-    matchesDecisionClarification(userText) ||
-    intent?.primary === "relationship_advice" ||
-    intent?.primary === "date_or_activity_planning";
+function scoreSkill(
+  skill: BuiltinPromptSkill,
+  text: string,
+): SkillCandidateScore {
+  const semanticMatches = skill.matcher.semanticPatterns.reduce(
+    (count, pattern) => count + (pattern.test(text) ? 1 : 0),
+    0,
+  );
+  const keywordMatches = skill.matcher.keywords.reduce(
+    (count, keyword) =>
+      count + (text.includes(keyword.toLocaleLowerCase()) ? 1 : 0),
+    0,
+  );
+  const keywordScore = Math.min(keywordMatches * 2, 8);
+  return {
+    skill,
+    score: semanticMatches * 6 + keywordScore,
+    semanticMatches,
+    keywordMatches,
+  };
 }
 
-/**
- * Selects at most one primary Skill. It only sees candidates' manifests and
- * the small intent/safety summary; instruction resources are loaded later.
- */
-export function selectPrimarySkill(
-  candidates: SkillCandidate[],
-  context: SkillRuntimeContext,
-): SkillSelection | null {
+function sortCandidates(left: SkillCandidateScore, right: SkillCandidateScore) {
+  const idOrder =
+    left.skill.manifest.id < right.skill.manifest.id
+      ? -1
+      : left.skill.manifest.id > right.skill.manifest.id
+        ? 1
+        : 0;
+  return (
+    right.score - left.score ||
+    right.skill.manifest.priority - left.skill.manifest.priority ||
+    idOrder
+  );
+}
+
+export function selectSkill({
+  text,
+  scope,
+}: SkillSelectorInput): SkillSelection | null {
+  const normalizedText = normalizeText(text);
+  if (!normalizedText) return null;
+
+  const explicitId = readExplicitSkillId(normalizedText);
+  if (explicitId) {
+    const explicitSkill = listBuiltinSkills(scope).find(
+      (skill) => skill.manifest.id === explicitId,
+    );
+    if (!explicitSkill) {
+      return null;
+    }
+    return SkillSelectionSchema.parse({
+      id: explicitSkill.manifest.id,
+      version: explicitSkill.manifest.version,
+      scope,
+      score: 100,
+      trigger: "explicit",
+      reason: "用户通过显式 Skill 命令选择了该能力。",
+    });
+  }
+
+  const selected = listBuiltinSkills(scope)
+    .map((skill) => scoreSkill(skill, normalizedText))
+    .filter((candidate) => candidate.score >= automaticThreshold)
+    .sort(sortCandidates)[0];
+  if (!selected) return null;
+
+  return SkillSelectionSchema.parse({
+    id: selected.skill.manifest.id,
+    version: selected.skill.manifest.version,
+    scope,
+    score: selected.score,
+    trigger: "rule",
+    reason: `命中 ${selected.semanticMatches} 个语义模式和 ${selected.keywordMatches} 个关键词。`,
+  });
+}
+
+export function getSkillForSelection(selection: SkillSelection) {
+  const skill = getBuiltinSkill(selection.id);
   if (
-    context.safety.boundaryAction !== "continue" ||
-    context.safety.category !== "normal"
+    !skill ||
+    !skill.manifest.enabledByDefault ||
+    skill.manifest.version !== selection.version ||
+    !skill.manifest.scopes.includes(selection.scope)
   ) {
     return null;
   }
-
-  const explicit = explicitSkillId(context.userText);
-  if (explicit) {
-    const candidate = candidates.find(
-      (item) => item.definition.id === explicit,
-    );
-    if (!candidate) return null;
-    return {
-      candidate,
-      trigger: "explicit",
-      reason: "用户通过显式 Skill 命令选择了该能力。",
-      candidateCount: candidates.length,
-    };
-  }
-
-  if (context.activeSkillId) {
-    const active = candidates.find(
-      (item) => item.definition.id === context.activeSkillId,
-    );
-    if (active) {
-      return {
-        candidate: active,
-        trigger: "rule",
-        reason: "当前消息正在继续已有的 Skill Session。",
-        candidateCount: candidates.length,
-      };
-    }
-  }
-
-  const decision = candidates
-    .filter((item) => item.definition.id === "decision-clarification")
-    .find((item) => {
-      const primary = context.intent?.primary;
-      return matchesDecisionClarification(context.userText) ||
-        primary === "relationship_advice" ||
-        primary === "date_or_activity_planning";
-    });
-  if (!decision) return null;
-  return {
-    candidate: decision,
-    trigger: "rule",
-    reason: "当前消息命中决策澄清的确定性场景规则。",
-    candidateCount: candidates.length,
-  };
+  return skill;
 }
 

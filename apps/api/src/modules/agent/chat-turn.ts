@@ -69,12 +69,7 @@ import {
   safetyProcessDetails,
   type AgentUIMessage,
 } from "@/modules/agent/process-trace";
-import {
-  finishSkillTurn,
-  prepareSkillTurn,
-  toSkillSelectionMetadata,
-  type PreparedSkillTurn,
-} from "@/modules/skill";
+import { buildSkillPrompt, selectSkill } from "@/modules/skill";
 
 export async function runChatTurn(params: {
   db: ApiDb;
@@ -173,7 +168,7 @@ export async function runChatTurn(params: {
   let cancelUpstream: () => Promise<void> = async () => {};
   let cancelPromise: Promise<void> | null = null;
   let modelGateway: ReturnType<typeof createModelGateway>;
-  let preparedSkill: PreparedSkillTurn | null = null;
+  let skillInstruction: string | null = null;
   try {
     modelGateway = createModelGateway({
       customConfig: payload.llmConfig,
@@ -261,10 +256,6 @@ export async function runChatTurn(params: {
         limit: 8,
       }),
     ]);
-    trace.complete("context", memories.length > 0 ? "已找到相关家庭上下文" : "没有需要补充的家庭上下文", {
-      conclusion: memories.length > 0 ? "本轮会参考相关家庭记忆。" : "本轮直接根据当前对话回应。",
-      observed: memories.length > 0 ? [`找到 ${memories.length} 条可用记忆`] : ["没有命中相关记忆"],
-    });
     recentFeedbacks = feedbacks;
     const priorMessages = history.filter(
       (message) => message.clientMessageId !== lastMessage.id,
@@ -278,6 +269,57 @@ export async function runChatTurn(params: {
     }).map((message) => ({
       role: message.role as "user" | "assistant", content: message.content,
     }));
+    const shortTermMemory = recentMessages.slice(-8).map((message) =>
+      `${message.role === "user" ? "用户" : "Agent"}：${message.content.slice(0, 110)}`,
+    );
+    const longTermMemory = memories.slice(0, 8).map((memory) =>
+      `[${memory.type}] ${memory.content.slice(0, 110)}`,
+    );
+    trace.complete(
+      "context",
+      memories.length > 0 ? "已完成上下文分析" : "已完成上下文分析，未命中长期记忆",
+      {
+        conclusion:
+          "上下文由短期对话、长期记忆和会话摘要组成，供后续分析节点参考。",
+        observed: [
+          `短期对话 ${recentMessages.length} 条`,
+          `长期记忆 ${memories.length} 条`,
+          conversation.summary ? "存在会话摘要" : "暂无会话摘要",
+        ],
+        fields: [
+          processField(
+            "shortTermMemory",
+            "短期记忆",
+            shortTermMemory.length > 0 ? shortTermMemory : ["暂无可用短期对话"],
+            "最近一组已完成的对话消息，帮助模型理解本轮上下文。",
+          ),
+          processField(
+            "longTermMemory",
+            "长期记忆",
+            longTermMemory.length > 0 ? longTermMemory : ["暂无可用长期记忆"],
+            "已经通过记忆准入、并且当前处于有效状态的用户事实。",
+          ),
+          processField(
+            "shortTermMemoryCount",
+            "短期消息数",
+            recentMessages.length,
+            "本轮上下文中参与分析的近期已完成消息数量。",
+          ),
+          processField(
+            "longTermMemoryCount",
+            "长期记忆数",
+            memories.length,
+            "本轮读取到的有效长期记忆数量。",
+          ),
+          processField(
+            "conversationSummary",
+            "会话摘要",
+            conversation.summary?.slice(0, 500) || "暂无会话摘要",
+            "对较长历史的压缩信息，用于补充近期消息之外的背景。",
+          ),
+        ],
+      },
+    );
     const persistedAnalysis = readConversationUnderstandingMetadata(
       existingUser?.metadataJson ?? null,
     );
@@ -285,6 +327,7 @@ export async function runChatTurn(params: {
     if (persistedAnalysis) {
       safety = persistedAnalysis.safety;
       const persistedBoundaryResponse = buildBoundaryResponse(safety);
+      trace.complete("safety", "已沿用这条消息已保存的安全判断", safetyProcessDetails(safety));
       if (persistedBoundaryResponse) {
         trace.skip("intent", "安全边界已决定本轮回应方式");
         trace.skip("emotion", "安全边界已决定本轮回应方式");
@@ -297,11 +340,7 @@ export async function runChatTurn(params: {
         route = null;
         replyPolicy = null;
       } else {
-        trace.start("intent", "正在理解爸爸这句话想聊什么");
-        trace.start("emotion", "正在感受这句话的语气");
-        trace.start("relationship", "正在结合当前父子关系");
-        trace.start("routing", "正在选择回应方向");
-        trace.start("strategy", "正在确定周野的说法");
+        trace.start("intent", "正在进行意图识别");
         intent = persistedAnalysis.intent ?? await analysisBudget.run("intent", (signal) => analyzeConversationIntent({
           providerConfig: modelGateway.providerConfig,
           agentName: agent.name,
@@ -312,6 +351,8 @@ export async function runChatTurn(params: {
           userText,
           signal,
         }), () => buildFallbackConversationUnderstanding({ safety, activeMemories: memories, messageCount: conversation.messageCount }).intent);
+        trace.complete("intent", intent ? "已完成意图识别" : "采用保守意图");
+        trace.start("emotion", "正在进行情绪识别");
         emotion = persistedAnalysis.emotion ?? await analysisBudget.run("emotion", (signal) => analyzeConversationEmotion({
           providerConfig: modelGateway.providerConfig,
           agentName: agent.name,
@@ -323,6 +364,8 @@ export async function runChatTurn(params: {
           userText,
           signal,
         }), () => buildFallbackConversationUnderstanding({ safety, activeMemories: memories, messageCount: conversation.messageCount }).emotion);
+        trace.complete("emotion", emotion ? "已完成情绪识别" : "采用保守情绪");
+        trace.start("relationship", "正在进行关系阶段分析");
         const persistedRelationshipStage = persistedAnalysis.relationshipStage;
         relationshipStage = normalizeRelationshipStage(
           persistedRelationshipStage ?? buildHeuristicRelationshipStage({
@@ -336,12 +379,16 @@ export async function runChatTurn(params: {
               intent,
               emotion,
             });
+        trace.complete("relationship", relationshipStage?.displayName ?? "采用关系阶段默认值");
+        trace.start("routing", "正在进行情绪路由");
         route = buildEmotionRoute({
               safety,
               intent,
               emotion,
               relationshipStage,
             });
+        trace.complete("routing", route ? "已完成情绪路由" : "采用默认路由");
+        trace.start("strategy", "正在生成回复策略");
         replyPolicy = buildReplyPolicy({
               safety,
               intent,
@@ -349,14 +396,7 @@ export async function runChatTurn(params: {
               route,
               relationshipStage,
             });
-      }
-      trace.complete("safety", "已沿用这条消息已保存的安全判断", safetyProcessDetails(safety));
-      if (!persistedBoundaryResponse) {
-        trace.complete("intent", intent ? "已识别主要聊天意图" : "采用保守理解");
-        trace.complete("emotion", emotion ? "已完成本轮语气推测" : "保持自然回应");
-        trace.complete("relationship", relationshipStage?.displayName ?? "沿用当前父子相处节奏");
-        trace.complete("routing", route ? "已选择本轮回应方向" : "采用保守回应方向");
-        trace.complete("strategy", replyPolicy ? "已确定周野的回应方式" : "采用默认回应方式");
+        trace.complete("strategy", replyPolicy ? "已完成回复策略生成" : "采用默认回复策略");
       }
     } else {
       safety = await analysisBudget.run("safety", (signal) => analyzeConversationSafety({
@@ -389,11 +429,6 @@ export async function runChatTurn(params: {
         route = null;
         replyPolicy = null;
       } else {
-        trace.start("intent", "正在理解爸爸这句话想聊什么");
-        trace.start("emotion", "正在感受这句话的语气");
-        trace.start("relationship", "正在结合当前父子关系");
-        trace.start("routing", "正在选择回应方向");
-        trace.start("strategy", "正在确定周野的说法");
         const understanding = await analysisBudget.run("understanding", (signal) => analyzeConversationUnderstanding({
           providerConfig: modelGateway.providerConfig,
           agentName: agent.name,
@@ -405,6 +440,19 @@ export async function runChatTurn(params: {
           messageCount: conversation.messageCount,
           userText,
           signal,
+          trace: {
+            start: (stage) => {
+              const summaries = {
+                intent: "正在进行意图识别",
+                emotion: "正在进行情绪识别",
+                relationship: "正在进行关系阶段分析",
+                routing: "正在进行情绪路由",
+                strategy: "正在生成回复策略",
+              } as const;
+              trace.start(stage, summaries[stage]);
+            },
+            complete: (stage, summary) => trace.complete(stage, summary),
+          },
         }), () => buildFallbackConversationUnderstanding({ safety, activeMemories: memories, messageCount: conversation.messageCount }));
         intent = understanding.intent;
         emotion = understanding.emotion;
@@ -493,41 +541,11 @@ export async function runChatTurn(params: {
       relationshipStage,
       route,
       replyPolicy,
-      skill: null,
     });
-    if (!buildBoundaryResponse(safety)) {
-      preparedSkill = await prepareSkillTurn({
-        db,
-        context: {
-          userId,
-          agentId: agent.id,
-          conversationId: conversation.id,
-          userText,
-          intent,
-          safety,
-          scope: "single_chat",
-          agentIds: [agent.id],
-          understanding: {
-            intent,
-            emotion,
-            relationshipStage,
-            route,
-            replyPolicy,
-          },
-          memories,
-          signal: abort.signal,
-        },
-      });
-      const skillMetadata = toSkillSelectionMetadata(preparedSkill);
-      analysisMetadata = toConversationUnderstandingMetadata({
-        safety,
-        intent,
-        emotion,
-        relationshipStage,
-        route,
-        replyPolicy,
-        skill: skillMetadata,
-      });
+    const boundaryResponse = buildBoundaryResponse(safety);
+    if (!boundaryResponse) {
+      const selection = selectSkill({ text: userText, scope: "single_chat" });
+      skillInstruction = selection ? buildSkillPrompt(selection) : null;
     }
     const persistedUser = await insertAgentConversationMessage({
       db,
@@ -570,7 +588,6 @@ export async function runChatTurn(params: {
       })
       .where(eq(agentConversations.id, conversation.id))
       .run();
-    const boundaryResponse = buildBoundaryResponse(safety);
     if (safety.allowMemoryExtraction && !boundaryResponse) {
       trace.start("memory", "正在确认是否需要整理新的家庭记忆");
     } else {
@@ -596,7 +613,7 @@ export async function runChatTurn(params: {
         history: recentMessages,
         latestUserText: userText,
         recentFeedbacks,
-        skillInstruction: preparedSkill?.instruction ?? null,
+        skillInstruction,
       }),
       signal: abort.signal,
     });
@@ -652,7 +669,34 @@ export async function runChatTurn(params: {
       throw new HTTPException(409, { message: "对话已变化，请重新发送" });
     }
     if (completed && safety.allowMemoryExtraction && !canceled) {
-      trace.complete("memory", "已提交后台家庭记忆整理");
+      trace.complete("memory", "已提交后台家庭记忆整理", {
+        conclusion: "本轮回复已进入后台记忆候选流程，后台任务不会阻塞回复完成。",
+        observed: [
+          "安全边界允许进入记忆候选流程",
+          `已保存回复 ${content.length} 个字符`,
+        ],
+        planned: ["判断是否存在稳定、明确且未来有用的用户事实"],
+        fields: [
+          processField(
+            "memoryExtractionAllowed",
+            "允许记忆候选",
+            safety.allowMemoryExtraction,
+            "安全分析决定本轮内容是否可以进入记忆候选流程。",
+          ),
+          processField(
+            "memoryWriteMode",
+            "写入方式",
+            "background",
+            "记忆抽取在回复提交后异步执行，不阻塞当前回复。",
+          ),
+          processField(
+            "sourceMessageLength",
+            "回复字符数",
+            content.length,
+            "本轮已提交的 Agent 回复长度。",
+          ),
+        ],
+      });
       // Memory work runs after persistence without holding the reply stream or
       // turn lease open. Its lifetime is bounded independently of generation.
       params.waitUntil(
@@ -687,14 +731,6 @@ export async function runChatTurn(params: {
         await release();
         await reader.cancel().catch(() => {});
         reader.releaseLock();
-        if (preparedSkill) {
-          params.waitUntil(finishSkillTurn({
-            db,
-            prepared: preparedSkill,
-            status: completed ? "completed" : "failed",
-            errorCode: completed ? undefined : "REPLY_INCOMPLETE",
-          }).catch(() => {}));
-        }
       }
     })();
     return finalization;
@@ -795,6 +831,21 @@ export async function runChatTurn(params: {
         trace.complete("quality", quality.status === "pass" ? "回复检查通过" : "已调整回复表达", {
           conclusion: quality.status === "pass" ? "语气、角色和边界符合本轮策略。" : "回复已按父子对话的温度和边界进行调整。",
           confidence: quality.status === "pass" ? "high" : "medium",
+          fields: [
+            processField("status", "检查状态", quality.status, "规则检查的最终状态。"),
+            processField("score", "质量评分", quality.score, "基于规则违规项计算的确定性评分。"),
+            processField("sentenceCount", "句子数量", quality.sentenceCount, "本轮回复被识别出的句子数量。"),
+            processField("questionCount", "问题数量", quality.questionCount, "本轮回复中的问句数量。"),
+            processField("adviceCount", "建议数量", quality.adviceCount, "本轮回复中的建议型表达数量。"),
+            processField(
+              "violations",
+              "违规项",
+              quality.violations.length > 0
+                ? quality.violations.map((violation) => `${violation.code}：${violation.evidence}`)
+                : ["无"],
+              "如果存在违规项，会显示规则代码和命中证据。",
+            ),
+          ],
         });
         trace.complete("finish", "本轮回复已完成");
       } else {

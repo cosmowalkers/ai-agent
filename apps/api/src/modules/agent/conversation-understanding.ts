@@ -172,6 +172,14 @@ export type ConversationUnderstanding = {
   replyPolicy: ReplyPolicy;
 };
 
+export type ConversationUnderstandingTrace = {
+  start(stage: "intent" | "emotion" | "relationship" | "routing" | "strategy"): void;
+  complete(
+    stage: "intent" | "emotion" | "relationship" | "routing" | "strategy",
+    summary: string,
+  ): void;
+};
+
 type StructuredOutputMethod =
   | "jsonSchema"
   | "functionCalling"
@@ -987,6 +995,7 @@ type ConversationUnderstandingState = {
   relationshipStage: ConversationRelationshipStage | null;
   route: EmotionRoute | null;
   replyPolicy: ReplyPolicy | null;
+  trace: ConversationUnderstandingTrace | null;
   signal: AbortSignal;
 };
 
@@ -1010,6 +1019,7 @@ const UnderstandingState = Annotation.Root({
   relationshipStage: Annotation<ConversationRelationshipStage | null>(),
   route: Annotation<EmotionRoute | null>(),
   replyPolicy: Annotation<ReplyPolicy | null>(),
+  trace: Annotation<ConversationUnderstandingTrace | null>(),
   signal: Annotation<AbortSignal>(),
 });
 
@@ -1019,8 +1029,9 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
   }))
   .addNode(
     "classifyIntent",
-    async (state: ConversationUnderstandingState) => ({
-      intent: await analyzeConversationIntent({
+    async (state: ConversationUnderstandingState) => {
+      state.trace?.start("intent");
+      const intent = await analyzeConversationIntent({
         providerConfig: state.providerConfig,
         agentName: state.agentName,
         agentGuardrails: state.agentGuardrails,
@@ -1029,13 +1040,16 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
         recentMessages: state.recentMessages,
         userText: state.normalizedInput,
         signal: state.signal,
-      }),
-    }),
+      });
+      state.trace?.complete("intent", "已完成意图识别");
+      return { intent };
+    },
   )
   .addNode(
     "detectEmotion",
-    async (state: ConversationUnderstandingState) => ({
-      emotion: state.normalizedInput
+    async (state: ConversationUnderstandingState) => {
+      state.trace?.start("emotion");
+      const emotion = state.normalizedInput
         ? await analyzeConversationEmotion({
             providerConfig: state.providerConfig,
             agentName: state.agentName,
@@ -1047,13 +1061,16 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
             userText: state.normalizedInput,
             signal: state.signal,
           })
-        : normalizeConversationEmotion(fallbackEmotion, state.safety),
-    }),
+        : normalizeConversationEmotion(fallbackEmotion, state.safety);
+      state.trace?.complete("emotion", "已完成情绪识别");
+      return { emotion };
+    },
   )
   .addNode(
     "analyzeRelationshipStage",
-    async (state: ConversationUnderstandingState) => ({
-      relationshipStage: await analyzeConversationRelationshipStage({
+    async (state: ConversationUnderstandingState) => {
+      state.trace?.start("relationship");
+      const relationshipStage = await analyzeConversationRelationshipStage({
         providerConfig: state.providerConfig,
         agentName: state.agentName,
         agentGuardrails: state.agentGuardrails,
@@ -1066,26 +1083,34 @@ const conversationUnderstandingGraph = new StateGraph(UnderstandingState)
         recentMessages: state.recentMessages,
         userText: state.normalizedInput,
         signal: state.signal,
-      }),
-    }),
+      });
+      state.trace?.complete("relationship", "已完成关系阶段分析");
+      return { relationshipStage };
+    },
   )
-  .addNode("routeEmotion", (state: ConversationUnderstandingState) => ({
-    route: buildEmotionRoute({
+  .addNode("routeEmotion", (state: ConversationUnderstandingState) => {
+    state.trace?.start("routing");
+    const route = buildEmotionRoute({
       safety: state.safety,
       intent: state.intent,
       emotion: state.emotion,
       relationshipStage: state.relationshipStage,
-    }),
-  }))
-  .addNode("buildReplyPolicy", (state: ConversationUnderstandingState) => ({
-    replyPolicy: buildReplyPolicy({
+    });
+    state.trace?.complete("routing", "已完成情绪路由");
+    return { route };
+  })
+  .addNode("buildReplyPolicy", (state: ConversationUnderstandingState) => {
+    state.trace?.start("strategy");
+    const replyPolicy = buildReplyPolicy({
       safety: state.safety,
       intent: state.intent,
       emotion: state.emotion,
       route: state.route,
       relationshipStage: state.relationshipStage,
-    }),
-  }))
+    });
+    state.trace?.complete("strategy", "已完成回复策略生成");
+    return { replyPolicy };
+  })
   .addEdge(START, "normalizeInput")
   .addEdge("normalizeInput", "classifyIntent")
   .addEdge("classifyIntent", "detectEmotion")
@@ -1152,6 +1177,7 @@ export async function analyzeConversationUnderstanding(params: {
   messageCount?: number;
   userText: string;
   signal: AbortSignal;
+  trace?: ConversationUnderstandingTrace;
 }): Promise<ConversationUnderstanding> {
   params.signal.throwIfAborted();
   try {
@@ -1172,6 +1198,7 @@ export async function analyzeConversationUnderstanding(params: {
         relationshipStage: null,
         route: null,
         replyPolicy: null,
+        trace: params.trace ?? null,
         signal: params.signal,
       },
       { signal: params.signal },
@@ -1281,13 +1308,6 @@ export function toConversationUnderstandingMetadata(params: {
   relationshipStage: ConversationRelationshipStage | null;
   route: EmotionRoute | null;
   replyPolicy: ReplyPolicy | null;
-  skill?: {
-    id: string;
-    version: string;
-    trigger: string;
-    reason: string;
-    sessionId: string | null;
-  } | null;
 }) {
   return JSON.stringify({
     analysisVersion: "conversation-understanding-v2",
@@ -1297,7 +1317,6 @@ export function toConversationUnderstandingMetadata(params: {
     relationshipStage: params.relationshipStage,
     route: params.route,
     replyPolicy: params.replyPolicy,
-    skill: params.skill ?? null,
   });
 }
 

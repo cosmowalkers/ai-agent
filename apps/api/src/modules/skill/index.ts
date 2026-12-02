@@ -1,6 +1,4 @@
 export * from "./types";
-export * from "./manifest";
+export * from "./registry";
 export * from "./selector";
-export * from "./runtime";
-export * from "./release";
-
+export * from "./prompt";

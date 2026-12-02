@@ -1,8 +1,8 @@
-import type { ConversationHistory, ConversationItem } from "@repo/contracts";
+import type { ConversationHistory, ConversationItem, ConversationProcessEvent } from "@repo/contracts";
 import type { UIMessage } from "ai";
 
 export type StoredMessage = ConversationHistory["messages"][number];
-export type ThreadMessage = UIMessage<StoredMessage>;
+export type ThreadMessage = UIMessage<StoredMessage, { process: ConversationProcessEvent }>;
 
 // Updating the first page must leave previously loaded pages in place.
 export function mergeConversations(current: ConversationItem[], incoming: ConversationItem[]) {

@@ -27,6 +27,7 @@
     "@langchain/langgraph": "1.4.1",
     "@langchain/openai": "1.8.5",
     "@repo/contracts": "workspace:*",
+    "ai": "^7.0.184",
     "bcryptjs": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",

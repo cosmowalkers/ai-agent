@@ -111,8 +111,16 @@ try {
   assert.equal(response.status, 200);
   reader = response.body.getReader();
   let timer;
+  let firstChunk = "";
   const first = await Promise.race([
-    reader.read(),
+    (async () => {
+      while (!firstChunk.includes('"type":"text-delta"')) {
+        const next = await reader.read();
+        if (next.done) return next;
+        firstChunk += new TextDecoder().decode(next.value, { stream: true });
+      }
+      return { done: false, value: new TextEncoder().encode(firstChunk) };
+    })(),
     new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error(
         "Stream buffered: first text did not arrive before the remaining text was generated",
@@ -120,7 +128,9 @@ try {
     }),
   ]).finally(() => clearTimeout(timer));
   assert.equal(first.done, false);
-  assert.equal(new TextDecoder().decode(first.value), "先说一点。");
+  assert.match(firstChunk, /"type":"data-process"/);
+  assert.match(firstChunk, /"type":"text-delta"/);
+  assert.match(firstChunk, /先说一点。/);
   tail.resolve();
   let rest = "";
   const decoder = new TextDecoder();
@@ -130,12 +140,27 @@ try {
     rest += decoder.decode(value, { stream: true });
   }
   rest += decoder.decode();
-  assert.equal(rest, "再慢慢聊。");
+  assert.match(rest, /再慢慢聊。/);
+  const streamPayload = `${firstChunk}${rest}`;
+  const parts = streamPayload
+    .split(/\r?\n\r?\n/)
+    .filter((part) => part.startsWith("data: "))
+    .map((part) => part.slice(6).trim())
+    .filter((part) => part !== "[DONE]")
+    .map((part) => JSON.parse(part));
+  assert.equal(parts.filter((part) => part.type === "text-delta").map((part) => part.delta).join(""), "先说一点。再慢慢聊。");
+  assert.ok(parts.some((part) => part.type === "data-process" && part.data.stage === "safety"));
   const replay = await fetch(new URL("/rpc/chat", origin), {
     method: "POST", headers, body,
   });
   assert.equal(replay.status, 200);
-  assert.equal(await replay.text(), "先说一点。再慢慢聊。");
+  const replayParts = (await replay.text())
+    .split(/\r?\n\r?\n/)
+    .filter((part) => part.startsWith("data: "))
+    .map((part) => part.slice(6).trim())
+    .filter((part) => part !== "[DONE]")
+    .map((part) => JSON.parse(part));
+  assert.equal(replayParts.filter((part) => part.type === "text-delta").map((part) => part.delta).join(""), "先说一点。再慢慢聊。");
   assert.equal(upstreamRequests, 1, "completed retries must replay stored text");
   assert.equal(safetyRequests, 4, "Worker executes safety, intent, emotion and relationship analysis once and replays without reclassification");
   const metadata = await db.prepare("SELECT metadata_json FROM agent_conversation_messages WHERE role='user'").first();

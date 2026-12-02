@@ -1,11 +1,12 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { TextStreamChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import type { ConversationProcessEvent } from "@repo/contracts";
 import type { AgentCareEvent, AgentMessageFeedback, AgentMessageFeedbackReason, ConversationHistory } from "@repo/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
-import { ArrowUp, Check, ChevronUp, Copy, Leaf, LoaderCircle, MessageCircle, RotateCcw, Square, Sunrise, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Activity, ArrowUp, Check, ChevronUp, CircleCheck, CircleX, Copy, Leaf, LoaderCircle, MessageCircle, RotateCcw, Square, Sunrise, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 import { readEnabledLocalLlmConfig } from "@/auth/local-llm-config";
@@ -13,14 +14,114 @@ import { deleteMessageFeedback, getConversation, submitMessageFeedback } from "@
 import { CowMark } from "@/src/components/cow-brand";
 import { MessageResponse } from "@/src/components/ai-elements/message";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/src/components/ai-elements/conversation";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
 import { useReducedMotion } from "@/src/hooks/use-reduced-motion";
 import { mergeThreadMessages, uiMessages, type ThreadMessage } from "./state";
+import { applyProcessEvent, emptyProcessTrace, type ProcessTrace } from "./process-trace";
 import { useHistoryScrollAnchor } from "./use-history-scroll-anchor";
 
 const replyAnimation = { animation: "fadeIn", duration: 160, sep: "word", stagger: 0, easing: "ease-out" } as const;
 
 function textOf(message: UIMessage) {
   return message.parts.filter((part) => part.type === "text").map((part) => part.text).join("");
+}
+const processLabels: Record<string, string> = {
+  receive: "收到这句话", context: "看看上下文", safety: "安全边界",
+  intent: "听懂你的意思", emotion: "感受语气", relationship: "看看父子关系",
+  routing: "选择回应方向", strategy: "定下周野的说法", memory: "检查家庭记忆",
+  generation: "组织回复", quality: "检查回复", finish: "回复你",
+};
+
+function ProcessRail({ trace, streaming }: { trace: ProcessTrace; streaming: boolean }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const active = selected ? trace.nodes[selected] : trace.nodes[trace.order.at(-1) ?? ""];
+  if (trace.order.length === 0) return null;
+  return <section className="process-trace" aria-label="本轮对话处理过程">
+    <div className="process-trace-heading"><span>{streaming ? "周野正在想一想" : "这句话是这样接住的"}</span><span>{trace.order.length} 个节点</span></div>
+    <div className="process-rail" role="list">
+      {trace.order.map((stage) => {
+        const node = trace.nodes[stage]!;
+        return <button type="button" role="listitem" className={`process-node process-node-${node.status}`} data-selected={selected === stage}
+          aria-pressed={selected === stage} key={stage} onClick={() => setSelected((value) => value === stage ? null : stage)}>
+          <span className="process-node-icon" aria-hidden="true">{node.status === "completed" ? "✓" : node.status === "started" || node.status === "running" ? "◌" : node.status === "skipped" ? "–" : "!"}</span>
+          <span className="process-node-copy"><strong>{processLabels[stage] ?? node.title}</strong><small>{node.summary}</small></span>
+        </button>;
+      })}
+    </div>
+    {active && <div className="process-detail">
+      <div><strong>{processLabels[active.stage] ?? active.title}</strong><span className={`process-status process-status-${active.status}`}>{active.status === "completed" ? "已完成" : active.status === "skipped" ? "已跳过" : active.status === "failed" ? "已降级" : active.status === "canceled" ? "已中断" : "进行中"}</span></div>
+      <p>{active.details?.conclusion ?? active.summary}</p>
+      {(active.details?.observed?.length || active.details?.planned?.length || active.details?.avoid?.length) ? <dl>
+        {active.details?.observed?.length ? <><dt>我观察到</dt><dd>{active.details.observed.join("；")}</dd></> : null}
+        {active.details?.planned?.length ? <><dt>我准备</dt><dd>{active.details.planned.join("；")}</dd></> : null}
+        {active.details?.avoid?.length ? <><dt>我会避免</dt><dd>{active.details.avoid.join("；")}</dd></> : null}
+      </dl> : null}
+    </div>}
+  </section>;
+}
+
+function processStatusLabel(status: ConversationProcessEvent["status"]) {
+  return status === "completed" ? "已完成" : status === "failed" ? "异常" : status === "canceled" ? "已中断" : status === "skipped" ? "已跳过" : "处理中";
+}
+
+function processValue(value: unknown) {
+  if (Array.isArray(value)) return value.length ? value.join("、") : "[]";
+  if (value === null) return "null";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return String(value);
+}
+
+function ProcessInspector({ trace, open, onOpenChange }: {
+  trace: ProcessTrace;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const completed = trace.order.filter((stage) => trace.nodes[stage]?.status === "completed").length;
+  const abnormal = trace.order.filter((stage) => ["failed", "canceled"].includes(trace.nodes[stage]?.status ?? "")).length;
+  return <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent className="process-inspector" showCloseButton={false}>
+      <header className="process-inspector-header">
+        <div>
+          <DialogTitle>本轮处理详情</DialogTitle>
+          <DialogDescription>Agent Runtime Trace · 结构化公开字段</DialogDescription>
+        </div>
+        <DialogClose asChild><button className="icon-button" aria-label="关闭处理详情"><X size={19} /></button></DialogClose>
+      </header>
+      <div className="process-inspector-summary">
+        <span className={abnormal ? "process-summary-danger" : "process-summary-ok"}>{abnormal ? "存在异常" : "处理完成"}</span>
+        <span>{trace.order.length} 个阶段</span>
+        <span>{completed} 个完成</span>
+        {trace.turnId && <code>{trace.turnId.slice(0, 8)}…</code>}
+      </div>
+      <div className="process-inspector-body">
+        <div className="process-inspector-list" role="list" aria-label="处理阶段列表">
+          {trace.order.map((stage, index) => {
+            const node = trace.nodes[stage]!;
+            const isError = node.status === "failed" || node.status === "canceled";
+            return <article className={`process-inspector-node process-inspector-node-${node.status}`} key={stage} role="listitem">
+              <div className="process-inspector-node-head">
+                <span className="process-inspector-status-icon" aria-label={processStatusLabel(node.status)}>
+                  {node.status === "completed" ? <CircleCheck size={19} /> : isError ? <CircleX size={19} /> : node.status === "started" || node.status === "running" ? <LoaderCircle size={18} className="spinning" /> : <span className="process-status-dot">·</span>}
+                </span>
+                <span className="process-inspector-index">{String(index + 1).padStart(2, "0")}</span>
+                <div className="process-inspector-node-title"><strong>{processLabels[stage] ?? node.title}</strong><code>{stage}</code></div>
+                <span className="process-inspector-node-meta">{node.durationMs !== undefined ? `${node.durationMs} ms` : processStatusLabel(node.status)}</span>
+              </div>
+              <div className="process-inspector-summary-line">{node.summary}</div>
+              {node.details?.fields?.length ? <div className="process-fields">
+                {node.details.fields.map((field) => <div className="process-field" key={field.key}>
+                  <div className="process-field-label"><span>{field.label}</span><code>{field.key}</code></div>
+                  <code className="process-field-value">{processValue(field.value)}</code>
+                  {field.displayValue !== undefined && <span className="process-field-display">{processValue(field.displayValue)}</span>}
+                  {field.description && <small>{field.description}</small>}
+                </div>)}
+              </div> : <p className="process-inspector-conclusion">{node.details?.conclusion ?? "暂无更多公开字段。"}</p>}
+            </article>;
+          })}
+        </div>
+      </div>
+    </DialogContent>
+  </Dialog>;
 }
 export function ChatThread({ history, careEvents, visible, ensureConversation, onBusyChange, onUpdated }: {
   history: ConversationHistory | null;
@@ -44,6 +145,8 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [feedbackReasonId, setFeedbackReasonId] = useState<string | null>(null);
   const [syncRequested, setSyncRequested] = useState(0);
   const [documentVisible, setDocumentVisible] = useState(true);
+  const [processTrace, setProcessTrace] = useState(emptyProcessTrace);
+  const [processDialogOpen, setProcessDialogOpen] = useState(false);
   const syncFinished = useRef(0);
   const mergedCareIds = useRef(new Set<string>());
   const readCareIds = useRef(new Set<string>());
@@ -67,7 +170,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const initialMessageIds = useRef(new Set(history?.messages.map((message) => message.id)));
   const scrollContext = useRef<StickToBottomContext | null>(null);
   const reducedMotion = useReducedMotion();
-  const transport = useMemo(() => new TextStreamChatTransport<ThreadMessage>({
+  const transport = useMemo(() => new DefaultChatTransport<ThreadMessage>({
     api: webApiUrl("/rpc/chat").toString(),
     fetch: async (input, init) => {
       const response = await authFetch(input, init);
@@ -87,6 +190,11 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   }), []);
   const { messages, sendMessage, setMessages, status, error, stop, regenerate, clearError } = useChat<ThreadMessage>({
     transport, messages: uiMessages(history?.messages ?? []), throttle: 40,
+    onData: (part) => {
+      if (part.type === "data-process") {
+        setProcessTrace((current) => applyProcessEvent(current, part.data as ConversationProcessEvent));
+      }
+    },
     onFinish: ({ isAbort, isError }) => { setInterrupted(isAbort || isError); setSyncRequested((current) => current + 1); onUpdated(); },
     onError: () => { setInterrupted(true); setSyncRequested((current) => current + 1); onUpdated(); },
   });
@@ -190,6 +298,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     const content = text.trim();
     if (!content || busy) return;
     setCreationError(""); setInterrupted(false); clearError();
+    setProcessTrace(emptyProcessTrace);
     try {
       if (!conversationId.current) {
         setCreating(true);
@@ -279,7 +388,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             {message.role === "assistant" && <CowMark />}
             <div className="message-body">{message.role === "user" ? <p>{text}</p> : <MessageResponse className="reply-content" isAnimating={generating}
               animated={!reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>}
-              {message.role === "assistant" && <div className="message-actions" data-generating={generating} inert={generating} aria-hidden={generating}>
+              {message.role === "assistant" && <div className="message-actions" data-generating={generating}>
                 {!generating && !!text && <button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} title={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(text); setCopiedId(message.id); setCopyError("");
@@ -287,6 +396,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
                   copyTimer.current = setTimeout(() => setCopiedId(null), 1800);
                 } catch { setCopyError("复制失败，请手动选择回复内容复制。"); }
               }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</span></button>}
+                {message === messages.at(-1) && processTrace.order.length > 0 && <button type="button" className="icon-button process-details-button" aria-label="查看本轮处理详情" title="查看本轮处理详情" onClick={() => setProcessDialogOpen(true)}><Activity size={16} /></button>}
                 {!generating &&
                   message.metadata?.status === "completed" && (
                     <>
@@ -328,11 +438,12 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             </div>
           </article>;
         })}
-        {status === "submitted" && <div className="thinking" role="status"><CowMark /><LoaderCircle size={17} className="spinning" /><span>周野正在想一想</span></div>}
+        {streaming && <div className="process-inline-status" role="status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>}
         {(copyError || feedbackError) && <p className="error-notice" role="status">{copyError || feedbackError}</p>}
       </ConversationContent>
       <ConversationScrollButton aria-label="回到最新消息" className="scroll-bottom-button" />
     </Conversation>
     {composer}
+    <ProcessInspector trace={processTrace} open={processDialogOpen} onOpenChange={setProcessDialogOpen} />
   </div>;
 }

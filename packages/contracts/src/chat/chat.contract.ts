@@ -33,6 +33,66 @@ export const ChatRequestSchema = z.object({
   llmConfig: ChatLlmConfigSchema.optional(),
 });
 
+export const ConversationProcessStageSchema = z.enum([
+  "receive",
+  "context",
+  "safety",
+  "intent",
+  "emotion",
+  "relationship",
+  "routing",
+  "strategy",
+  "memory",
+  "generation",
+  "quality",
+  "finish",
+]);
+
+export const ConversationProcessStatusSchema = z.enum([
+  "started",
+  "running",
+  "completed",
+  "skipped",
+  "failed",
+  "canceled",
+]);
+
+export const ConversationProcessDetailsSchema = z.object({
+  conclusion: z.string().max(240).optional(),
+  observed: z.array(z.string().max(160)).max(5).optional(),
+  planned: z.array(z.string().max(160)).max(5).optional(),
+  avoid: z.array(z.string().max(160)).max(5).optional(),
+  confidence: z.enum(["low", "medium", "high"]).optional(),
+  fallback: z.boolean().optional(),
+  fields: z.array(z.object({
+    key: z.string().min(1).max(80),
+    label: z.string().min(1).max(80),
+    value: z.union([
+      z.string().max(500),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(z.string().max(120)).max(12),
+    ]),
+    displayValue: z.union([z.string().max(500), z.array(z.string().max(120)).max(12)]).optional(),
+    description: z.string().max(160).optional(),
+  })).max(24).optional(),
+});
+
+export const ConversationProcessEventSchema = z.object({
+  version: z.literal(1),
+  turnId: z.string().min(1).max(160),
+  sequence: z.number().int().nonnegative(),
+  stage: ConversationProcessStageSchema,
+  title: z.string().min(1).max(40),
+  status: ConversationProcessStatusSchema,
+  summary: z.string().min(1).max(240),
+  details: ConversationProcessDetailsSchema.optional(),
+  startedAtMs: z.number().int().nonnegative().optional(),
+  completedAtMs: z.number().int().nonnegative().optional(),
+  durationMs: z.number().int().nonnegative().optional(),
+});
+
 export const RenameConversationRequestSchema = z.object({
   title: z.string().trim().min(1).max(120),
 });
@@ -111,6 +171,10 @@ export const ChatWorkspaceSchema = z.object({
 
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 export type ChatLlmConfig = z.infer<typeof ChatLlmConfigSchema>;
+export type ConversationProcessStage = z.infer<typeof ConversationProcessStageSchema>;
+export type ConversationProcessStatus = z.infer<typeof ConversationProcessStatusSchema>;
+export type ConversationProcessDetails = z.infer<typeof ConversationProcessDetailsSchema>;
+export type ConversationProcessEvent = z.infer<typeof ConversationProcessEventSchema>;
 export type ConversationItem = z.infer<typeof ConversationItemSchema>;
 export type ConversationList = z.infer<typeof ConversationListSchema>;
 export type ConversationHistory = z.infer<typeof ConversationHistorySchema>;

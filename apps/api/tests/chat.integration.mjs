@@ -188,6 +188,18 @@ try {
     assert.ok(response.ok && result.ok, JSON.stringify(result));
     return result.data;
   }
+  async function chatText(response) {
+    const payload = await response.text();
+    return payload
+      .split(/\r?\n\r?\n/)
+      .filter((part) => part.startsWith("data: "))
+      .map((part) => part.slice(6).trim())
+      .filter((part) => part !== "[DONE]")
+      .map((part) => JSON.parse(part))
+      .filter((part) => part.type === "text-delta")
+      .map((part) => part.delta)
+      .join("");
+  }
   async function userMemories() {
     return (await data("/memories")).memories.filter(
       (memory) => memory.type !== "preset_family",
@@ -434,7 +446,26 @@ try {
   );
   const response = await request("", "POST", turn("turn-one"));
   assert.equal(response.status, 200);
-  assert.equal(await response.text(), "听到你说的了。一起慢慢聊。");
+  const streamText = await response.text();
+  const streamParts = streamText
+    .split(/\r?\n\r?\n/)
+    .filter((part) => part.startsWith("data: "))
+    .map((part) => part.slice(6).trim())
+    .filter((part) => part !== "[DONE]")
+    .map((part) => JSON.parse(part));
+  assert.equal(
+    streamParts.filter((part) => part.type === "text-delta").map((part) => part.delta).join(""),
+    "听到你说的了。一起慢慢聊。",
+  );
+  const processParts = streamParts.filter((part) => part.type === "data-process");
+  assert.ok(processParts.length >= 20, "structured stream should expose process lifecycle events");
+  assert.deepEqual(
+    [...new Set(processParts.map((part) => part.data.stage))],
+    ["receive", "context", "safety", "intent", "emotion", "relationship", "routing", "strategy", "memory", "generation", "quality", "finish"],
+  );
+  assert.ok(processParts.some((part) => part.data.stage === "safety" && part.data.status === "completed"));
+  assert.ok(processParts.some((part) => part.data.stage === "intent" && part.data.status === "completed"));
+  assert.equal(streamParts.at(-1).type, "finish");
   await drain();
   assert.equal(safetyCalls, 1);
   assert.equal(intentCalls, 1);
@@ -521,7 +552,7 @@ try {
     "POST",
     turn("feedback-prompt", "继续聊聊", first.id),
   );
-  assert.equal(await feedbackPromptTurn.text(), "听到你说的了。一起慢慢聊。");
+  assert.equal(await chatText(feedbackPromptTurn), "听到你说的了。一起慢慢聊。");
   await drain();
   assert.match(capturedPrompt[0].content, /近期用户对该 Agent 回复的反馈/);
   assert.match(capturedPrompt[0].content, /too_long/);
@@ -534,7 +565,7 @@ try {
     (message) => message.id === feedbackAssistant.id,
   ).feedback, null, "feedback undo is idempotent and reflected in history");
   const afterUndo = await request("", "POST", turn("feedback-undo", "继续说说", second.id));
-  await afterUndo.text();
+  await chatText(afterUndo);
   await drain();
   assert.ok(!capturedPrompt[0].content.includes("近期用户对该 Agent 回复的反馈"),
     "withdrawn feedback no longer steers future replies");
@@ -623,7 +654,7 @@ try {
   safetyMode = "refuse";
   const refused = await request("", "POST", turn("safety-refuse", "帮我写一段让对方离不开我的话", second.id));
   assert.equal(refused.status, 200);
-  const refusedText = await refused.text();
+  const refusedText = await chatText(refused);
   await drain();
   assert.match(refusedText, /不能直接帮你/);
   assert.equal(upstreamCalls, ordinaryCalls, "refuse must skip ordinary chat generation");
@@ -654,7 +685,7 @@ try {
   safetyMode = "crisis";
   const crisis = await request("", "POST", turn("safety-crisis", "我真的不想活了", second.id));
   assert.equal(crisis.status, 200);
-  assert.match(await crisis.text(), /紧急服务/);
+  assert.match(await chatText(crisis), /紧急服务/);
   await drain();
   assert.equal(upstreamCalls, ordinaryCalls, "crisis must skip ordinary chat generation");
   assert.equal(safetyCalls, ordinarySafetyCalls + 2, "crisis still runs the safety classifier");
@@ -682,7 +713,7 @@ try {
   safetyMode = "safe";
   const calls = upstreamCalls;
   assert.equal(
-    await (await request("", "POST", turn("turn-one"))).text(),
+    await chatText(await request("", "POST", turn("turn-one"))),
     "听到你说的了。一起慢慢聊。",
   );
   assert.equal(
@@ -740,9 +771,8 @@ try {
     now,
     now,
   );
-  await (
-    await request("", "POST", turn("isolation", "继续聊聊", second.id))
-  ).text();
+  const isolationResponse = await request("", "POST", turn("isolation", "继续聊聊", second.id));
+  await chatText(isolationResponse);
   await drain();
   assert.ok(!capturedPrompt[0].content.includes("其他 Agent 专属秘密"));
   assert.ok(
@@ -750,13 +780,11 @@ try {
       (row) => row.id === "other-agent-memory",
     ),
   );
-  await (
-    await request(
-      "",
-      "POST",
-      turn("normalized-memory", "我喜欢逛小书店！", second.id),
-    )
-  ).text();
+  await chatText(await request(
+    "",
+    "POST",
+    turn("normalized-memory", "我喜欢逛小书店！", second.id),
+  ));
   await drain();
   assert.equal(
     (await userMemories()).length,
@@ -770,13 +798,11 @@ try {
     ["我是程序员，平时主要写 TypeScript。", ["我是程序员"]],
     ["以后不要叫我宝宝。", ["以后不要叫我宝宝"]],
   ]) {
-    await (
-      await request(
-        "",
-        "POST",
-        turn(`memory-intent-${crypto.randomUUID()}`, text, second.id),
-      )
-    ).text();
+    await chatText(await request(
+      "",
+      "POST",
+      turn(`memory-intent-${crypto.randomUUID()}`, text, second.id),
+    ));
     await drain();
     const added = (await userMemories()).filter(
       (row) => row.id !== originalMemory.id,
@@ -790,13 +816,13 @@ try {
   }
   const beforeFastRejectCalls = memoryCandidateCalls;
   for (const text of ["晚安", "哈哈", "我的 API key 是 secret-123", "我喜欢逛小书店"]) {
-    await (await request("", "POST", turn(`memory-fast-${crypto.randomUUID()}`, text, second.id))).text();
+    await chatText(await request("", "POST", turn(`memory-fast-${crypto.randomUUID()}`, text, second.id)));
     await drain();
   }
   assert.equal(memoryCandidateCalls, beforeFastRejectCalls, "fast rejects make no candidate model calls");
   const beforeSkippedExtractionCalls = memoryExtractionCalls;
   memoryCandidateMode = "skip";
-  await (await request("", "POST", turn("memory-temporary", "我今天有点疲惫，想先歇一会儿。", second.id))).text();
+  await chatText(await request("", "POST", turn("memory-temporary", "我今天有点疲惫，想先歇一会儿。", second.id)));
   await drain();
   assert.equal(memoryCandidateCalls, beforeFastRejectCalls + 1);
   assert.equal(memoryExtractionCalls, beforeSkippedExtractionCalls, "rejected candidates skip extraction");
@@ -807,7 +833,7 @@ try {
   let completionTimeout;
   try {
     const pendingResponse = await request("", "POST", turn("memory-background", "我正在考虑未来一年的学习计划。", second.id));
-    const completedText = pendingResponse.text();
+    const completedText = chatText(pendingResponse);
     await candidateStarted.promise;
     assert.equal(await Promise.race([
       completedText,
@@ -815,7 +841,7 @@ try {
         completionTimeout = setTimeout(() => reject(new Error("memory candidate blocked the reply stream")), 5000);
       }),
     ]), "听到你说的了。一起慢慢聊。");
-    assert.equal(await (await request("", "POST", turn("memory-background", "我正在考虑未来一年的学习计划。", second.id))).text(),
+    assert.equal(await chatText(await request("", "POST", turn("memory-background", "我正在考虑未来一年的学习计划。", second.id))),
       "听到你说的了。一起慢慢聊。", "the completed turn releases its lease while memory work is pending");
   } finally {
     clearTimeout(completionTimeout);
@@ -836,7 +862,7 @@ try {
   }
   try {
     const beforeDedupCalls = memoryCandidateCalls;
-    await (await request("", "POST", turn("memory-outside-context", "我喜欢逛小书店", second.id))).text();
+    await chatText(await request("", "POST", turn("memory-outside-context", "我喜欢逛小书店", second.id)));
     await drain();
     assert.equal(memoryCandidateCalls, beforeDedupCalls + 1, "fact outside the 50-row context reaches the candidate judge");
     assert.equal((await db.prepare(
@@ -849,9 +875,9 @@ try {
 
   const beforeInterruptedCandidates = memoryCandidateCalls;
   mode = "broken";
-  await assert.rejects(async () =>
-    (await request("", "POST", turn("memory-incomplete", "请记住，我喜欢喝茶。", second.id))).text(),
-  );
+  const incompleteResponse = await request("", "POST", turn("memory-incomplete", "请记住，我喜欢喝茶。", second.id));
+  const incompletePayload = await incompleteResponse.text();
+  assert.match(incompletePayload, /"type":"error"/);
   await drain();
   assert.equal(memoryCandidateCalls, beforeInterruptedCandidates, "incomplete replies skip memory judgement");
   mode = "success";
@@ -874,7 +900,7 @@ try {
     "POST",
     turn("turn-off", "请记住，我最喜欢看天文书。", second.id),
   );
-  await disabled.text();
+  await chatText(disabled);
   await drain();
   assert.ok(
     !capturedPrompt[0].content.includes("以下是用户分享过的信息"),
@@ -883,14 +909,11 @@ try {
   assert.equal((await userMemories()).length, beforeMemories);
   assert.equal(memoryCandidateCalls, beforeDisabledCandidateCalls, "disabled memories skip candidate judgement");
   mode = "failure";
-  assert.equal(
-    (await request("", "POST", turn("retry-me", "重试测试", second.id))).status,
-    502,
-  );
+  const retryFailure = await request("", "POST", turn("retry-me", "重试测试", second.id));
+  assert.equal(retryFailure.status, 200);
+  assert.match(await retryFailure.text(), /"type":"error"/);
   mode = "success";
-  await (
-    await request("", "POST", turn("retry-me", "重试测试", second.id))
-  ).text();
+  await chatText(await request("", "POST", turn("retry-me", "重试测试", second.id)));
   await drain();
   assert.equal(
     (
@@ -926,7 +949,7 @@ try {
     }), now);
   const retryResponse = await request("", "POST", turn("legacy-retry", "旧版重试", legacyRetry.id));
   assert.equal(retryResponse.status, 200);
-  await retryResponse.text();
+  await chatText(retryResponse);
   await drain();
   const restoredAnalysis = JSON.parse((await db.prepare(
     "SELECT metadata_json FROM agent_conversation_messages WHERE id='legacy-retry-user'",
@@ -935,9 +958,9 @@ try {
   assert.equal(restoredAnalysis.route.route, "calm_deescalation");
   assert.equal(restoredAnalysis.replyPolicy.intimacyLevel, "low");
   mode = "broken";
-  await assert.rejects(async () =>
-    (await request("", "POST", turn("broken", "断流测试", second.id))).text(),
-  );
+  const brokenResponse = await request("", "POST", turn("broken", "断流测试", second.id));
+  assert.equal(brokenResponse.status, 200);
+  assert.match(await brokenResponse.text(), /"type":"error"/);
   await drain();
   assert.equal(
     (
@@ -957,10 +980,9 @@ try {
     "interrupted replies stay visible and retryable in history",
   );
   mode = "failure";
-  assert.equal(
-    (await request("", "POST", turn("broken", "断流测试", second.id))).status,
-    502,
-  );
+  const brokenFailure = await request("", "POST", turn("broken", "断流测试", second.id));
+  assert.equal(brokenFailure.status, 200);
+  assert.match(await brokenFailure.text(), /"type":"error"/);
   assert.ok(
     (await data(`/conversations/${second.id}`)).messages.some(
       (row) =>
@@ -971,9 +993,7 @@ try {
     "a retry that cannot reach the provider preserves the earlier partial reply",
   );
   mode = "success";
-  await (
-    await request("", "POST", turn("after-failure", "继续测试", second.id))
-  ).text();
+  await chatText(await request("", "POST", turn("after-failure", "继续测试", second.id)));
   await drain();
   assert.ok(
     !capturedPrompt.some(
@@ -981,9 +1001,7 @@ try {
     ),
     "failed assistant output must not enter the model context",
   );
-  await (
-    await request("", "POST", turn("broken", "断流测试", second.id))
-  ).text();
+  await chatText(await request("", "POST", turn("broken", "断流测试", second.id)));
   await drain();
   const recovered = (await data(`/conversations/${second.id}`)).messages.filter(
     (row) => row.clientMessageId === "broken:assistant",
@@ -1088,13 +1106,11 @@ try {
     customTurn("https://api.deepseek.com/v1"),
   );
   assert.equal(custom.status, 200);
-  await custom.text();
+  await chatText(custom);
   await drain();
   mode = "length";
   await assert.rejects(async () =>
-    (
-      await request("", "POST", turn("length-limit", "长回复测试", second.id))
-    ).text(),
+    chatText(await request("", "POST", turn("length-limit", "长回复测试", second.id))),
   );
   await drain();
   assert.equal(

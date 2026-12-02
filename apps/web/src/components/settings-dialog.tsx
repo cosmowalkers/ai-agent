@@ -30,6 +30,15 @@ const careSceneLabels: Record<AgentCareScene, string> = {
   relationship_warmup: "关系升温",
   anniversary: "特别节点",
 };
+const memoryTypeLabels: Record<string, string> = {
+  preset_family: "家庭设定",
+  family_context: "家庭信息",
+  relationship_context: "关系信息",
+};
+
+function getMemoryTypeLabel(type: string) {
+  return memoryTypeLabels[type] ?? (/[\u3400-\u9fff]/u.test(type) ? type : "其他记忆");
+}
 type Notice = { error?: boolean; text: string };
 
 function useSettingsResource<T>(enabled: boolean, load: () => Promise<T>) {
@@ -145,7 +154,7 @@ function SettingsPanel({ onUpdated, onCareGenerated, onPendingChange }: {
         {memoryNotice && <p className="success-notice" role="status"><Check size={16} />{memoryNotice}</p>}
         <div className="memory-list" aria-busy={loading}>
           {loading ? <p className="memory-empty"><LoaderCircle className="spinning" size={17} />正在读取家庭记忆</p> : memories.length === 0 ? <div className="memory-empty"><Brain size={24} /><p>{memoryPage.error ? "暂时无法读取家庭记忆。" : "还没有家庭记忆。"}</p><span>聊到家人的近况，或告诉周野「记住这件事」时，它会尝试记下来。</span></div> : memories.map((memory) =>
-            <div className="memory-row" key={memory.id}><div><span className="memory-type">{memory.type}</span><p>{memory.content}</p><time dateTime={new Date(memory.createdAtMs).toISOString()}>{new Date(memory.createdAtMs).toLocaleDateString("zh-CN")}</time></div><button className="icon-button danger-text" type="button" aria-label={`删除记忆：${memory.content.slice(0, 20)}`} disabled={memoryPending} onClick={() => { setDeleteTarget(memory); setDeleteOpen(true); }}><Trash2 size={17} /></button></div>
+            <div className="memory-row" key={memory.id}><div><span className="memory-type">{getMemoryTypeLabel(memory.type)}</span><p>{memory.content}</p><time dateTime={new Date(memory.createdAtMs).toISOString()}>{new Date(memory.createdAtMs).toLocaleDateString("zh-CN")}</time></div><button className="icon-button danger-text" type="button" aria-label={`删除记忆：${memory.content.slice(0, 20)}`} disabled={memoryPending} onClick={() => { setDeleteTarget(memory); setDeleteOpen(true); }}><Trash2 size={17} /></button></div>
           )}
         </div>
         {cursor && <button className="load-more" disabled={loading || memoryPending} onClick={async () => {

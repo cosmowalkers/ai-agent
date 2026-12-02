@@ -72,11 +72,11 @@ function SearchContent({ onSelect, busy, selectedId }: {
 
   return <>
     <header className="workspace-dialog-heading search-heading">
-      <div><DialogTitle>搜索对话</DialogTitle><DialogDescription>找回聊过的话题。</DialogDescription></div>
+      <div><DialogTitle>搜索父子对话</DialogTitle><DialogDescription>找回和周野聊过的学校、考试和家庭话题。</DialogDescription></div>
       <DialogClose asChild><button className="icon-button" aria-label="关闭搜索"><X size={20} /></button></DialogClose>
     </header>
     <div className="search-input-row"><Search size={20} aria-hidden="true" />
-      <input ref={inputRef} autoFocus type="search" aria-label="搜索标题或聊天内容" placeholder="搜索标题或聊天内容" value={query} maxLength={200}
+      <input ref={inputRef} autoFocus type="search" aria-label="搜索和周野聊过的内容" placeholder="搜索和周野聊过的内容" value={query} maxLength={200}
         role="combobox" aria-expanded="true" aria-controls="conversation-search-results" aria-autocomplete="list"
         aria-activedescendant={!loading && !busy && items[active] ? `search-result-${items[active].id}` : undefined}
         onChange={(event) => { if (event.target.value.trim() !== normalized) setLoading(true); setQuery(event.target.value); }}
@@ -93,7 +93,7 @@ function SearchContent({ onSelect, busy, selectedId }: {
       <p className="search-results-label" role="status">{loading ? "正在查找" : normalized ? "搜索结果" : "最近的对话"}</p>
       {loading && items.length === 0 ? <div className="search-empty" role="status"><LoaderCircle className="spinning" size={22} /><p>正在查找对话</p></div> :
         !loading &&
-        !error && items.length === 0 ? <div className="search-empty"><MessageCircle size={28} /><p>{normalized ? "没有找到相关对话" : "还没有对话"}</p><span>{normalized ? "换个关键词，试试聊过的话题。" : "和 Cow 说说今天的事吧。"}</span></div> : null}
+        !error && items.length === 0 ? <div className="search-empty"><MessageCircle size={28} /><p>{normalized ? "没有找到相关对话" : "还没有对话"}</p><span>{normalized ? "换个关键词，试试聊过的话题。" : "和周野说说今天的事吧。"}</span></div> : null}
       <div id="conversation-search-results" role="listbox" aria-label="对话搜索结果" aria-busy={loading}>
         {items.map((item, index) => <button key={item.id} type="button" id={`search-result-${item.id}`} role="option" aria-selected={active === index}
           data-result-index={index} className={`search-result ${active === index ? "is-active" : ""}`} disabled={busy || loading}
@@ -105,6 +105,6 @@ function SearchContent({ onSelect, busy, selectedId }: {
       {error && <div className="error-notice" role="alert">{error}<button className="text-link" onClick={() => { if (items.length) void loadMore(); else setReload((value) => value + 1); }}>重新查找</button></div>}
       {!loading && cursor && <button className="load-more" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore && <LoaderCircle size={15} className="spinning" />}{loadingMore ? "正在加载" : "加载更多对话"}</button>}
     </div>
-    <footer className="search-footer">{busy ? <span role="status">Cow 正在回复，完成后可切换对话。</span> : <span className="search-keyboard-hint"><kbd><ArrowUp size={12} /><ArrowDown size={12} /></kbd>选择<kbd><CornerDownLeft size={12} /></kbd>打开</span>}<span><kbd>Esc</kbd>关闭</span></footer>
+    <footer className="search-footer">{busy ? <span role="status">周野正在回复，完成后可切换对话。</span> : <span className="search-keyboard-hint"><kbd><ArrowUp size={12} /><ArrowDown size={12} /></kbd>选择<kbd><CornerDownLeft size={12} /></kbd>打开</span>}<span><kbd>Esc</kbd>关闭</span></footer>
   </>;
 }

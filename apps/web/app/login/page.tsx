@@ -20,8 +20,8 @@ export default function LoginPage() {
       <main className="auth-main" id="main-content">
         <div className="auth-card">
           <CowMark className="auth-mark" />
-          <h1>回到 Cow，接着聊。</h1>
-          <p className="muted">用已有账号登录，继续你的对话。</p>
+          <h1>回到父子模拟器，继续聊。</h1>
+          <p className="muted">登录后，接着和周野聊学校、考试，还有你们之间没说完的话。</p>
           <form className="auth-form" onSubmit={async (event) => {
             event.preventDefault();
             if (pending) return;
@@ -39,7 +39,7 @@ export default function LoginPage() {
             <div className="auth-error-slot" aria-hidden={!error} aria-live="polite">
               {error && <p className="error-notice" role="alert">{error}</p>}
             </div>
-            <button className="button button-primary" disabled={pending} type="submit">{pending ? <><LoaderCircle className="spinning" size={18} />正在登录</> : <>登录 Cow <ArrowRight size={18} /></>}</button>
+            <button className="button button-primary" disabled={pending} type="submit">{pending ? <><LoaderCircle className="spinning" size={18} />正在登录</> : <>进入父子模拟器 <ArrowRight size={18} /></>}</button>
           </form>
           <p className="auth-footnote">目前使用已有账号登录，暂未开放注册。</p>
         </div>

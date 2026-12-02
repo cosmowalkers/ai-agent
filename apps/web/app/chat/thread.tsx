@@ -212,13 +212,13 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   }
   const empty = messages.length === 0;
   const prompts = [
-    { icon: Sunrise, title: "分享今天的小事", text: "今天有件小事，我想和你分享。" },
-    { icon: Leaf, title: "理一理最近的想法", text: "最近脑子里有些乱，陪我一起理一理好吗？" },
-    { icon: MessageCircle, title: "随便聊点什么", text: "我们随便聊聊吧，你先开个话题。" },
+    { icon: Sunrise, title: "爸爸刚下班", text: "爸刚下班，今天有点累，但想和你聊两句。" },
+    { icon: Leaf, title: "聊聊最近的考试", text: "最近考试有点多，你是不是也有压力？" },
+    { icon: MessageCircle, title: "问问奶奶近况", text: "奶奶今天怎么样？你有没有和她聊会儿？" },
   ];
   const composer = <div className={`composer-area ${empty ? "composer-empty" : ""}`}>
     <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <label className="sr-only" htmlFor="chat-input">给 Cow 的消息</label>
+      <label className="sr-only" htmlFor="chat-input">给周野的消息</label>
       <textarea ref={textarea} id="chat-input" value={draft} placeholder="慢慢说，我在听。" maxLength={16_000} rows={2}
         onChange={(event) => setDraft(event.target.value)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(event) => {
@@ -226,19 +226,19 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             event.preventDefault(); if (!busy) void submit();
           }
         }} />
-      <div className="composer-toolbar"><span>Cow <span className="toolbar-divider">/</span> 陪你聊聊</span><div><span className="enter-hint">Shift + Enter 换行</span>
+      <div className="composer-toolbar"><span>周野 <span className="toolbar-divider">/</span> 父子聊聊</span><div><span className="enter-hint">Shift + Enter 换行</span>
         {streaming ? <button type="button" className="send-button stop-button" onClick={() => void stop()} aria-label="停止回复"><Square size={16} fill="currentColor" /></button> :
           <button type="submit" className="send-button" aria-label="发送消息" disabled={!draft.trim() || busy}>{creating ? <LoaderCircle className="spinning" size={19} /> : <ArrowUp size={21} />}</button>}
       </div></div>
     </form>
     {(creationError || error || (interrupted && !busy)) && <div className="chat-error error-notice" role="alert"><span>{creationError || error?.message || "上次回复未完成，可以重新回复。"}</span>{(error || interrupted) && <button className="text-link" type="button" disabled={busy} onClick={() => retryReply()}><RotateCcw size={14} />重新回复</button>}</div>}
-    <p className="composer-footnote">Cow 是 AI，重要信息请再确认。<span>按你的节奏聊。</span></p>
+    <p className="composer-footnote">周野是 AI 角色，重要信息请再确认。<span>按你的节奏聊。</span></p>
   </div>;
 
   if (empty) return <div className="empty-thread"><div className="empty-thread-inner">
-    <div className="empty-greeting"><CowMark /><span>很高兴，今天也能和你聊聊。</span></div>
-    <h1>今天，想从哪里说起？</h1>
-    <p className="empty-description">一件小事，一个念头，都可以。</p>
+    <div className="empty-greeting"><CowMark /><span>周野在这儿，爸。</span></div>
+    <h1>今天，想从哪句开始？</h1>
+    <p className="empty-description">你可以先说一句近况，他会接住这个话题。</p>
     {composer}
     <div className="starter-prompts">{prompts.map(({ icon: Icon, title, text }) => <button type="button" key={title} disabled={busy} onClick={() => { setDraft(text); textarea.current?.focus(); }}><Icon size={17} /><span>{title}</span></button>)}</div>
   </div></div>;
@@ -275,7 +275,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
           const persistedId = message.metadata?.id;
           const feedback = persistedId && Object.hasOwn(feedbackByMessageId, persistedId) ? feedbackByMessageId[persistedId] : message.metadata?.feedback;
           const retryable = failed && !messages.slice(index + 1).some((item) => item.role === "user");
-          return <article className={`chat-message ${message.role === "user" ? "user-message" : "assistant-message"}`} key={message.id} data-message-id={persistedId ?? message.id} data-message-status={message.metadata?.status ?? (generating ? "streaming" : "pending")} aria-label={message.role === "user" ? "你的消息" : "Cow 的回复"}>
+          return <article className={`chat-message ${message.role === "user" ? "user-message" : "assistant-message"}`} key={message.id} data-message-id={persistedId ?? message.id} data-message-status={message.metadata?.status ?? (generating ? "streaming" : "pending")} aria-label={message.role === "user" ? "你的消息" : "周野的回复"}>
             {message.role === "assistant" && <CowMark />}
             <div className="message-body">{message.role === "user" ? <p>{text}</p> : <MessageResponse className="reply-content" isAnimating={generating}
               animated={!reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>}
@@ -328,7 +328,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             </div>
           </article>;
         })}
-        {status === "submitted" && <div className="thinking" role="status"><CowMark /><LoaderCircle size={17} className="spinning" /><span>Cow 正在想一想</span></div>}
+        {status === "submitted" && <div className="thinking" role="status"><CowMark /><LoaderCircle size={17} className="spinning" /><span>周野正在想一想</span></div>}
         {(copyError || feedbackError) && <p className="error-notice" role="status">{copyError || feedbackError}</p>}
       </ConversationContent>
       <ConversationScrollButton aria-label="回到最新消息" className="scroll-bottom-button" />

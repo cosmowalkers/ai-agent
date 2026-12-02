@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "设置与记忆",
+  title: "家庭设置与记忆",
   robots: { index: false, follow: false },
   alternates: { canonical: "/settings" },
 };

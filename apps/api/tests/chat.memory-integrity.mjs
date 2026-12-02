@@ -254,8 +254,11 @@ try {
       VALUES(?,?,'alice','agent','user',?,?)`, id, conversation, content, time ?? now + sequence);
     return id;
   }
-  const active = () => m.listActiveAgentMemories({ ...scope, limit: 100 });
-  const all = async () => (await d1.prepare("SELECT * FROM agent_memories ORDER BY created_at_ms,id").all()).results;
+  const active = async () => (await m.listActiveAgentMemories({ ...scope, limit: 100 }))
+    .filter((row) => row.type !== "preset_family");
+  const all = async () => (await d1.prepare(
+    "SELECT * FROM agent_memories WHERE type != 'preset_family' ORDER BY created_at_ms,id",
+  ).all()).results;
   const revision = async () => (await d1.prepare("SELECT memory_revision FROM user_agent_companions WHERE id='agent'").first()).memory_revision;
   function model({ barrier, arrived, fact = "我喜欢喝茶", failCandidate = false, failExtractor = false } = {}) {
     globalThis.fetch = async (_url, options) => {

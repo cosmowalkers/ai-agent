@@ -13,9 +13,9 @@ export function CowMark({ className = "" }: { className?: string }) {
 
 export function CowBrand({ href = "/", compact = false }: { href?: string; compact?: boolean }) {
   return (
-    <Link className="cow-brand" href={href} aria-label="Cow 首页">
+    <Link className="cow-brand" href={href} aria-label="父子模拟器首页">
       <CowMark />
-      {!compact && <span>Cow<span className="brand-dot">.</span></span>}
+      {!compact && <span>父子模拟器<span className="brand-dot">.</span></span>}
     </Link>
   );
 }

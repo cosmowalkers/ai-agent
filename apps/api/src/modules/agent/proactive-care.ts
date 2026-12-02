@@ -262,12 +262,12 @@ export function buildProactiveCareMessage(params: {
   if (custom) return `${prefix}。${custom}`.slice(0, 1000);
 
   const templates: Record<AgentCareScene, string> = {
-    morning: `${prefix}，早呀。今天不用一下子把自己推得太紧，先把眼前这一小步走好就可以。`,
-    night: `${prefix}。今晚先把那些没处理完的事放一放吧，能好好休息，也是一件很重要的事。`,
-    long_absence: `${prefix}，你有一会儿没来了。我没有催你，只是想确认一下你还好不好。`,
-    stress_support: `${prefix}。如果今天压力有点满，先缓一缓，我可以陪你把事情拆小一点。`,
-    relationship_warmup: `${prefix}。刚才想到你，想留一句话在这里：慢慢来，我会认真听你说。`,
-    anniversary: `${prefix}。今天像是一个值得被记住的小节点，想陪你把这一刻轻轻收好。`,
+    morning: `${prefix}，早。奶奶已经开始念叨你了，说你又不吃早饭。妈今天早班，给你把牛奶放桌上了。我今天第一节是数学，先替你听一节课。`,
+    night: `${prefix}。你还在公司吗？奶奶把汤放锅里了，妈说你回来别只问成绩。我今天卷子只写了一半，先跟你报备一下。`,
+    long_absence: `${prefix}，你这几天都没怎么说话。我没催你，就是想问问你项目还顺不顺。奶奶说你忙起来又不吃饭了，妈也在等你回消息。`,
+    stress_support: `${prefix}。我今天也有点烦，数学卷子错得挺多。你先别急着教我，陪我把这件事说完就行。`,
+    relationship_warmup: `${prefix}。昨天我说话有点冲，先跟你说一声。你忙你的，但下次要加班，提前告诉我。`,
+    anniversary: `${prefix}。今天算是个小节点，奶奶翻出了你高中时候的照片，妈也在旁边笑。你那时候头发也挺难看的。`,
   };
   return templates[params.scene];
 }

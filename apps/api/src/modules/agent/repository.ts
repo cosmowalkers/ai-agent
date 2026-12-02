@@ -8,6 +8,7 @@ import {
   agentMemories,
   userAgentCompanions,
 } from "@/db/schema";
+import { sonSimulatorScript } from "./son-simulator-script";
 
 export type StoredAgentMessageFeedback = {
   id: string;
@@ -54,19 +55,70 @@ export async function ensureCowCompanion(db: ApiDb, userId: string) {
     eq(userAgentCompanions.handle, "cow"),
   );
   const existing = await db.select().from(userAgentCompanions).where(predicate).get();
-  if (existing) return existing;
+  if (existing && existing.defaultPrompt === sonSimulatorScript.defaultPrompt) {
+    return existing;
+  }
+  if (existing) {
+    await syncSonSimulator(db, existing, true);
+    return (await db.select().from(userAgentCompanions).where(predicate).get())!;
+  }
   const nowMs = Date.now();
   await db.insert(userAgentCompanions).values({
-    id: crypto.randomUUID(), userId, name: "Cow", handle: "cow",
-    headline: "陪你聊聊日常，也一起理清想法",
-    relationship: "AI 陪伴助手", topic: "日常聊天",
-    chemistry: "", chemistryLabel: "", rhythm: "自然、温和、克制",
-    profileNote: "尊重用户的表达节奏，不假装真人，不主动建立恋爱关系。",
+    id: crypto.randomUUID(), userId, name: sonSimulatorScript.name, handle: "cow",
+    headline: sonSimulatorScript.headline,
+    relationship: sonSimulatorScript.relationship,
+    topic: sonSimulatorScript.topic,
+    chemistry: sonSimulatorScript.chemistry,
+    chemistryLabel: sonSimulatorScript.chemistryLabel,
+    rhythm: sonSimulatorScript.rhythm,
+    profileNote: sonSimulatorScript.profileNote,
+    defaultPrompt: sonSimulatorScript.defaultPrompt,
+    guardrailsPrompt: sonSimulatorScript.guardrailsPrompt,
     createdAtMs: nowMs, updatedAtMs: nowMs,
   }).onConflictDoNothing();
   const agent = await db.select().from(userAgentCompanions).where(predicate).get();
   if (!agent) throw new Error("Cow could not be initialized");
-  return agent;
+  await syncSonSimulator(db, agent, true);
+  return (await db.select().from(userAgentCompanions).where(predicate).get())!;
+}
+
+async function syncSonSimulator(
+  db: ApiDb,
+  agent: typeof userAgentCompanions.$inferSelect,
+  seedMemories: boolean,
+) {
+  const nowMs = Date.now();
+  await db.update(userAgentCompanions).set({
+    name: sonSimulatorScript.name,
+    headline: sonSimulatorScript.headline,
+    relationship: sonSimulatorScript.relationship,
+    topic: sonSimulatorScript.topic,
+    chemistry: sonSimulatorScript.chemistry,
+    chemistryLabel: sonSimulatorScript.chemistryLabel,
+    rhythm: sonSimulatorScript.rhythm,
+    profileNote: sonSimulatorScript.profileNote,
+    defaultPrompt: sonSimulatorScript.defaultPrompt,
+    guardrailsPrompt: sonSimulatorScript.guardrailsPrompt,
+    updatedAtMs: nowMs,
+  }).where(eq(userAgentCompanions.id, agent.id)).run();
+
+  if (!seedMemories) return;
+  const existingPreset = await db.$client.prepare(
+    "SELECT id FROM agent_memories WHERE user_id = ? AND agent_id = ? AND type = 'preset_family' LIMIT 1",
+  ).bind(agent.userId, agent.id).first();
+  if (existingPreset) return;
+  for (const memory of sonSimulatorScript.defaultMemories) {
+    const key = memory.content.replace(/[\s，。！？、,.!?：:；;]+/gu, "");
+    await db.$client.prepare(`
+      INSERT INTO agent_memories
+        (id,user_id,agent_id,type,content,normalized_key,importance,status,created_at_ms,updated_at_ms)
+      VALUES (?,?,?,?,?,?,?,'active',?,?)
+      ON CONFLICT DO NOTHING
+    `).bind(
+      crypto.randomUUID(), agent.userId, agent.id, "preset_family",
+      `[${memory.type}] ${memory.content}`, key, memory.importance, nowMs, nowMs,
+    ).run();
+  }
 }
 
 export async function findOwnedConversation(db: ApiDb, userId: string, id: string) {

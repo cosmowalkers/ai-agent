@@ -199,7 +199,7 @@ export function ChatWorkspace() {
   const sidebar = <aside className="chat-sidebar" aria-label="会话侧栏">
     <div className="sidebar-brand"><CowBrand /><button ref={sidebarCloseRef} className="icon-button" aria-label="收起侧栏" aria-expanded={sidebarOpen} onClick={() => toggleSidebar(false)}><PanelLeftClose size={19} /></button></div>
     <button className="new-chat-button" onClick={newConversation} disabled={busy}><Plus size={19} /><span>开启新对话</span><span className="shortcut-hint">New</span></button>
-    <button className="sidebar-search-button" aria-haspopup="dialog" aria-expanded={workspaceDialog === "search"} aria-keyshortcuts="Control+k Meta+k" onClick={() => openWorkspaceDialog("search")}><Search size={18} /><span>搜索对话</span><kbd className="search-shortcut">⌘ / Ctrl K</kbd></button>
+    <button className="sidebar-search-button" aria-haspopup="dialog" aria-expanded={workspaceDialog === "search"} aria-keyshortcuts="Control+k Meta+k" onClick={() => openWorkspaceDialog("search")}><Search size={18} /><span>搜索父子对话</span><kbd className="search-shortcut">⌘ / Ctrl K</kbd></button>
     <div className="history-list" aria-busy={loadingList}>
       {loadingList && conversations.length === 0 ? <p className="sidebar-status"><LoaderCircle className="spinning" size={15} />读取对话中</p> : conversations.length === 0 ? <div className="history-empty"><MessageCircle size={22} /><p>第一段对话，从这里开始。</p></div> : conversations.map((conversation) => {
         const group = groupDate(conversation.updatedAtMs);
@@ -233,9 +233,9 @@ export function ChatWorkspace() {
     </div>
     <div className="sidebar-bottom">
       <a className="sidebar-blog" href="https://blog.cosmowalkers.top" target="_blank" rel="noreferrer"><BookOpen size={17} /><span>宇航编辑部</span><ArrowUpRight size={15} /></a>
-      <div className="sidebar-account"><span className="account-avatar">你</span><span className="account-name">我的 Cow<span>日常，有话可聊</span></span>
+      <div className="sidebar-account"><span className="account-avatar">爸</span><span className="account-name">我的父子模拟器<span>和周野慢慢聊</span></span>
         <DropdownMenu><DropdownMenuTrigger asChild><button className="icon-button" aria-label="账号与设置"><Settings2 size={18} /></button></DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="end" className="cow-dropdown" onCloseAutoFocus={(event) => { if (workspaceDialog) event.preventDefault(); }}><DropdownMenuItem onSelect={() => openWorkspaceDialog("settings")}><Settings2 />设置与记忆</DropdownMenuItem><DropdownMenuItem disabled={busy} onSelect={() => {
+          <DropdownMenuContent side="top" align="end" className="cow-dropdown" onCloseAutoFocus={(event) => { if (workspaceDialog) event.preventDefault(); }}><DropdownMenuItem onSelect={() => openWorkspaceDialog("settings")}><Settings2 />家庭设置与记忆</DropdownMenuItem><DropdownMenuItem disabled={busy} onSelect={() => {
             void logout().catch((error) => {
               setError(error instanceof Error ? error.message : "退出失败，请重试");
             });
@@ -253,8 +253,8 @@ export function ChatWorkspace() {
     <main className="chat-main" id="main-content">
       <header className="chat-header">
         <div>{(!sidebarOpen || isMobile) && <button ref={sidebarToggleRef} className="icon-button sidebar-open-button" aria-label="展开侧栏" aria-expanded={sidebarOpen} onClick={() => toggleSidebar(true)}><PanelLeftOpen size={20} /></button>}
-          <span className="chat-header-title">Cow <span>/</span><span>{selected?.title ?? history?.conversation.title ?? "新对话"}</span></span></div>
-        <div><button ref={settingsButtonRef} className="header-settings icon-button" aria-label="设置与记忆" aria-haspopup="dialog" onClick={() => openWorkspaceDialog("settings")}><Settings2 size={17} /></button><ThemeToggle /></div>
+          <span className="chat-header-title">周野 <span>/</span><span>{selected?.title ?? history?.conversation.title ?? "新父子对话"}</span></span></div>
+        <div><button ref={settingsButtonRef} className="header-settings icon-button" aria-label="家庭设置与记忆" aria-haspopup="dialog" onClick={() => openWorkspaceDialog("settings")}><Settings2 size={17} /></button><ThemeToggle /></div>
       </header>
       {error && <div className="workspace-error error-notice" role="alert">{error}<button className="text-link" onClick={() => { setError(""); if (selectedId && loadingHistory === false && !history) void selectConversation(selectedId); else refreshList(); }}>重试</button></div>}
       {loadingHistory ? <div className="chat-loading" role="status"><LoaderCircle className="spinning" size={22} />正在读取对话</div> : historyFailed && selectedId ? <div className="chat-loading"><MessageCircle size={24} /><p>暂时无法打开这段对话。</p><button className="button button-secondary" onClick={() => void selectConversation(selectedId)}>重新读取对话</button><button className="text-link" onClick={newConversation}>开启新对话</button></div> :
@@ -266,7 +266,7 @@ export function ChatWorkspace() {
     <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!mutationPending) setEditDialogOpen(open); }}>
       <DialogContent className="cow-dialog" onCloseAutoFocus={restoreDialogFocus}>
         <DialogTitle>{dialog?.kind === "rename" ? "重命名对话" : "删除这段对话？"}</DialogTitle>
-        <DialogDescription>{dialog?.kind === "rename" ? "起一个方便下次找到的名字。" : "对话和消息会被永久删除。长期记忆会保留，你可以在设置中单独清除。"}</DialogDescription>
+        <DialogDescription>{dialog?.kind === "rename" ? "给这段父子对话起一个方便下次找到的名字。" : "这段父子对话和消息会被永久删除。家庭记忆会保留，你可以在设置中单独清除。"}</DialogDescription>
         <form onSubmit={async (event) => {
           event.preventDefault();
           if (!dialog || mutationPending) return;

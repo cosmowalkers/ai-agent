@@ -8,15 +8,15 @@ const themeScript = `(function(){try{var t=localStorage.getItem('cow:theme');doc
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://cow.cosmowalkers.top"),
-  title: { default: "Cow · 陪你聊日常的 AI 助手", template: "%s · Cow" },
-  description: "和 Cow 分享日常、梳理想法，继续每一段对话。长期记忆由你管理。",
+  title: { default: "父子模拟器 · 和儿子重新聊起来", template: "%s · 父子模拟器" },
+  description: "和周野聊高考、学校、朋友、奶奶，以及那些父子之间没说出口的话。",
   alternates: { canonical: "/" },
   icons: { icon: "/cow.svg" },
   openGraph: {
-    title: "Cow · 陪你聊日常的 AI 助手",
-    description: "今天发生的小事，暂时理不清的想法，都可以和 Cow 说说。",
-    type: "website", locale: "zh_CN", siteName: "Cow",
-    images: [{ url: "/share.jpg", width: 1440, height: 900, alt: "Cow，陪你聊日常的 AI 助手" }],
+    title: "父子模拟器 · 和儿子重新聊起来",
+    description: "高考前两个月，从一句聊天开始，慢慢听懂你的儿子。",
+    type: "website", locale: "zh_CN", siteName: "父子模拟器",
+    images: [{ url: "/share.jpg", width: 1440, height: 900, alt: "父子模拟器，和儿子重新聊起来" }],
   },
   other: { "page-type": "software", "site-kind": "software" },
 };

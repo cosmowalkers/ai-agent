@@ -188,6 +188,11 @@ try {
     assert.ok(response.ok && result.ok, JSON.stringify(result));
     return result.data;
   }
+  async function userMemories() {
+    return (await data("/memories")).memories.filter(
+      (memory) => memory.type !== "preset_family",
+    );
+  }
   async function drain() {
     await Promise.all(tasks);
     tasks = [];
@@ -199,6 +204,32 @@ try {
   const first = await data("/conversations", "POST");
   const second = await data("/conversations", "POST");
   assert.notEqual(first.id, second.id);
+  const sonAgent = await db
+    .prepare(
+      "SELECT name, headline, relationship, default_prompt, guardrails_prompt FROM user_agent_companions WHERE id=?",
+    )
+    .bind(first.agentId)
+    .first();
+  assert.equal(sonAgent.name, "周野");
+  assert.equal(sonAgent.relationship, "你的儿子");
+  assert.match(sonAgent.headline, /高考/u);
+  assert.match(sonAgent.default_prompt, /爸爸/u);
+  assert.match(sonAgent.default_prompt, /奶奶林秀兰/u);
+  assert.match(sonAgent.default_prompt, /妈妈陈岚/u);
+  assert.match(sonAgent.default_prompt, /整段对话只有你/u);
+  assert.match(sonAgent.guardrails_prompt, /父子家庭角色/u);
+  assert.equal(
+    (
+      await db
+        .prepare(
+          "SELECT COUNT(*) n FROM agent_memories WHERE agent_id=? AND type='preset_family'",
+        )
+        .bind(first.agentId)
+        .first()
+    ).n,
+    9,
+    "new and upgraded agents receive the family preset exactly once",
+  );
   assert.equal(
     (await request(`/conversations/${first.id}`, "GET", undefined, "bob"))
       .status,
@@ -618,7 +649,7 @@ try {
   assert.equal(refusedAssistantMetadata.safety.boundaryAction, "refuse");
   assert.equal(refusedAssistantMetadata.replyPolicy, null);
   assert.equal(refusedAssistantMetadata.guard.status, "pass");
-  const memoryCountBeforeSafety = (await data("/memories")).memories.length;
+  const memoryCountBeforeSafety = (await userMemories()).length;
   assert.equal(memoryCountBeforeSafety > 0, true);
   safetyMode = "crisis";
   const crisis = await request("", "POST", turn("safety-crisis", "我真的不想活了", second.id));
@@ -647,7 +678,7 @@ try {
       (violation) => violation.code === "too_many_questions",
     ),
   );
-  assert.equal((await data("/memories")).memories.length, memoryCountBeforeSafety);
+  assert.equal((await userMemories()).length, memoryCountBeforeSafety);
   safetyMode = "safe";
   const calls = upstreamCalls;
   assert.equal(
@@ -680,8 +711,8 @@ try {
       (row) => row.id === first.id,
     ),
   );
-  assert.ok((await data("/memories")).memories.length > 0);
-  const originalMemory = (await data("/memories")).memories[0];
+  assert.ok((await userMemories()).length > 0);
+  const originalMemory = (await userMemories())[0];
   assert.equal(
     originalMemory.sourceMessage.content,
     "请记住，我喜欢逛小书店。",
@@ -703,7 +734,7 @@ try {
     400,
   );
   await data(`/memories/${originalMemory.id}`, "PATCH", { importance: 4 });
-  assert.equal((await data("/memories")).memories[0].importance, 4);
+  assert.equal((await userMemories())[0].importance, 4);
   await sql(
     "INSERT INTO agent_memories(id,user_id,agent_id,type,content,importance,created_at_ms,updated_at_ms) VALUES('other-agent-memory','alice','legacy-agent','偏好','其他 Agent 专属秘密',5,?,?)",
     now,
@@ -715,7 +746,7 @@ try {
   await drain();
   assert.ok(!capturedPrompt[0].content.includes("其他 Agent 专属秘密"));
   assert.ok(
-    !(await data("/memories")).memories.some(
+    !(await userMemories()).some(
       (row) => row.id === "other-agent-memory",
     ),
   );
@@ -728,7 +759,7 @@ try {
   ).text();
   await drain();
   assert.equal(
-    (await data("/memories")).memories.length,
+    (await userMemories()).length,
     1,
     "punctuation and remember prefixes do not duplicate memories",
   );
@@ -747,7 +778,7 @@ try {
       )
     ).text();
     await drain();
-    const added = (await data("/memories")).memories.filter(
+    const added = (await userMemories()).filter(
       (row) => row.id !== originalMemory.id,
     );
     assert.deepEqual(
@@ -837,7 +868,7 @@ try {
     ).enabled,
     1,
   );
-  const beforeMemories = (await data("/memories")).memories.length;
+  const beforeMemories = (await userMemories()).length;
   const disabled = await request(
     "",
     "POST",
@@ -849,7 +880,7 @@ try {
     !capturedPrompt[0].content.includes("以下是用户分享过的信息"),
     "disabled memories must not enter another conversation",
   );
-  assert.equal((await data("/memories")).memories.length, beforeMemories);
+  assert.equal((await userMemories()).length, beforeMemories);
   assert.equal(memoryCandidateCalls, beforeDisabledCandidateCalls, "disabled memories skip candidate judgement");
   mode = "failure";
   assert.equal(
@@ -1072,7 +1103,7 @@ try {
     "length-limited replies must remain retryable",
   );
   mode = "success";
-  const memory = (await data("/memories")).memories[0];
+  const memory = (await userMemories())[0];
   assert.equal(
     (await request(`/memories/${memory.id}`, "DELETE", undefined, "bob"))
       .status,
@@ -1080,7 +1111,7 @@ try {
   );
   await data(`/conversations/${first.id}`, "DELETE");
   assert.equal(
-    (await data("/memories")).memories.length,
+    (await userMemories()).length,
     beforeMemories,
     "deleting a conversation must preserve independent memories",
   );
@@ -1096,7 +1127,7 @@ try {
     null,
   );
   await data("/memories", "DELETE");
-  assert.equal((await data("/memories")).memories.length, 0);
+  assert.equal((await userMemories()).length, 0);
   assert.equal(
     (
       await db

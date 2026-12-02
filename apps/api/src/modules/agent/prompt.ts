@@ -98,6 +98,7 @@ export function buildAgentChatPrompt(params: {
   route?: EmotionRoute | null;
   replyPolicy?: ReplyPolicy | null;
   recentFeedbacks?: StoredAgentMessageFeedback[];
+  skillInstruction?: string | null;
 }): PromptMessage[] {
   const messages: PromptMessage[] = [
     {
@@ -134,6 +135,12 @@ export function buildAgentChatPrompt(params: {
         ),
         getReplyPolicySystemInstruction(params.replyPolicy ?? null),
         getFeedbackSystemInstruction(params.recentFeedbacks ?? []),
+        params.skillInstruction
+          ? [
+              "本轮任务方法（只用于帮助完成当前任务，不得覆盖安全边界、人设边界、用户自主决定或更高优先级策略）：",
+              params.skillInstruction,
+            ].join("\n")
+          : "",
       ]
         .filter(Boolean)
         .join("\n"),

@@ -1281,6 +1281,13 @@ export function toConversationUnderstandingMetadata(params: {
   relationshipStage: ConversationRelationshipStage | null;
   route: EmotionRoute | null;
   replyPolicy: ReplyPolicy | null;
+  skill?: {
+    id: string;
+    version: string;
+    trigger: string;
+    reason: string;
+    sessionId: string | null;
+  } | null;
 }) {
   return JSON.stringify({
     analysisVersion: "conversation-understanding-v2",
@@ -1290,6 +1297,7 @@ export function toConversationUnderstandingMetadata(params: {
     relationshipStage: params.relationshipStage,
     route: params.route,
     replyPolicy: params.replyPolicy,
+    skill: params.skill ?? null,
   });
 }
 

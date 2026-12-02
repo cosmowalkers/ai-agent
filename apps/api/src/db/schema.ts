@@ -527,3 +527,193 @@ export const userSubscriptionBindings = sqliteTable(
     index("idx_user_subscription_bindings_status").on(table.status),
   ],
 );
+
+// Skill control-plane and run-plane records. Built-in implementations are
+// registered in code; these tables store their published index, scoped
+// configuration, state and audit trail.
+export const skillDefinitions = sqliteTable(
+  "skill_definitions",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    kind: text("kind").notNull(),
+    owner: text("owner").notNull(),
+    status: text("status").notNull(),
+    currentVersion: text("current_version").notNull(),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    index("idx_skill_definitions_status").on(table.status),
+  ],
+);
+
+export const skillVersions = sqliteTable(
+  "skill_versions",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skillDefinitions.id, { onDelete: "cascade" }),
+    version: text("version").notNull(),
+    manifestJson: text("manifest_json").notNull(),
+    contentDigest: text("content_digest").notNull(),
+    runtimeEntry: text("runtime_entry").notNull(),
+    releasedAtMs: integer("released_at_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_skill_versions_skill_version_unique").on(
+      table.skillId,
+      table.version,
+    ),
+    index("idx_skill_versions_skill_released").on(
+      table.skillId,
+      table.releasedAtMs,
+    ),
+  ],
+);
+
+export const skillBindings = sqliteTable(
+  "skill_bindings",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skillDefinitions.id, { onDelete: "cascade" }),
+    skillVersion: text("skill_version").notNull().default("latest-compatible"),
+    scopeType: text("scope_type").notNull(),
+    scopeId: text("scope_id"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    priorityOverride: integer("priority_override"),
+    configJson: text("config_json"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_skill_bindings_scope_unique").on(
+      table.skillId,
+      table.scopeType,
+      table.scopeId,
+    ),
+    index("idx_skill_bindings_scope").on(
+      table.scopeType,
+      table.scopeId,
+      table.updatedAtMs,
+    ),
+  ],
+);
+
+export const skillSessions = sqliteTable(
+  "skill_sessions",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skillDefinitions.id, { onDelete: "cascade" }),
+    skillVersion: text("skill_version").notNull(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => agentConversations.id, { onDelete: "cascade" }),
+    status: text("status").notNull(),
+    currentStep: text("current_step").notNull(),
+    stateJson: text("state_json").notNull(),
+    expiresAtMs: integer("expires_at_ms"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  (table) => [
+    index("idx_skill_sessions_conversation_status").on(
+      table.conversationId,
+      table.status,
+      table.updatedAtMs,
+    ),
+    index("idx_skill_sessions_expiry").on(table.status, table.expiresAtMs),
+  ],
+);
+
+export const skillRuns = sqliteTable(
+  "skill_runs",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skillDefinitions.id, { onDelete: "cascade" }),
+    skillVersion: text("skill_version").notNull(),
+    sessionId: text("session_id").references(() => skillSessions.id, {
+      onDelete: "set null",
+    }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => agentConversations.id, { onDelete: "cascade" }),
+    trigger: text("trigger").notNull(),
+    selectionReason: text("selection_reason").notNull(),
+    status: text("status").notNull(),
+    latencyMs: integer("latency_ms"),
+    tokenUsage: integer("token_usage"),
+    errorCode: text("error_code"),
+    metadataJson: text("metadata_json"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    completedAtMs: integer("completed_at_ms"),
+  },
+  (table) => [
+    index("idx_skill_runs_conversation_created").on(
+      table.conversationId,
+      table.createdAtMs,
+    ),
+    index("idx_skill_runs_skill_created").on(
+      table.skillId,
+      table.createdAtMs,
+    ),
+    index("idx_skill_runs_user_created").on(table.userId, table.createdAtMs),
+  ],
+);
+
+export const skillArtifacts = sqliteTable(
+  "skill_artifacts",
+  {
+    id: text("id").primaryKey(),
+    skillRunId: text("skill_run_id")
+      .notNull()
+      .references(() => skillRuns.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    contentJson: text("content_json").notNull(),
+    createdAtMs: integer("created_at_ms").notNull(),
+  },
+  (table) => [
+    index("idx_skill_artifacts_run_created").on(
+      table.skillRunId,
+      table.createdAtMs,
+    ),
+  ],
+);
+
+export const skillPermissionGrants = sqliteTable(
+  "skill_permission_grants",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skillDefinitions.id, { onDelete: "cascade" }),
+    skillVersion: text("skill_version").notNull(),
+    permission: text("permission").notNull(),
+    scopeType: text("scope_type").notNull(),
+    scopeId: text("scope_id"),
+    grantedByUserId: text("granted_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    expiresAtMs: integer("expires_at_ms"),
+    createdAtMs: integer("created_at_ms").notNull(),
+  },
+  (table) => [
+    index("idx_skill_permission_grants_scope").on(
+      table.skillId,
+      table.scopeType,
+      table.scopeId,
+    ),
+  ],
+);

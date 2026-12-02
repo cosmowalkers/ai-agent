@@ -73,6 +73,7 @@ try {
     "0009_agent_message_feedbacks.sql",
     "0010_agent_proactive_care.sql",
     "0011_memory_integrity.sql",
+    "0012_skills.sql",
   ]) {
     const migration = await readFile(join(root, "migrations", name), "utf8");
     for (const statement of migration.split(";").filter((part) => part.trim())) {

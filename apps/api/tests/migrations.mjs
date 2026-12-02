@@ -41,7 +41,7 @@ try {
   assert.equal(history.status, 0, history.stderr);
   assert.equal(
     JSON.parse(history.stdout)[0].results[0].count,
-    11,
+    12,
     "repeated setup does not reapply migrations",
   );
   const legacy = join(temp, "legacy");

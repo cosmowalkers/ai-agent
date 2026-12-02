@@ -17,9 +17,10 @@
     "db:setup:local": "pnpm run db:migrate:local && pnpm run db:seed:local",
     "check-types": "tsc --noEmit",
     "test:chat": "node tests/chat.safety.mjs && node tests/chat.intent.mjs && node tests/chat.emotion.mjs && node tests/chat.relationship.mjs && node tests/chat.strategy.mjs && node tests/chat.memory-candidate.mjs && node tests/chat.memory-integrity.mjs && node tests/chat.quality.mjs && node tests/chat.analysis-budget.mjs && node tests/chat.care-integrity.mjs && node tests/chat.integration.mjs && node tests/chat.streaming.mjs",
+    "test:skills": "node tests/skill.selector.mjs",
     "test:auth": "node tests/auth.integration.mjs && node tests/admin-proxy.mjs && node tests/admin-pages-proxy.mjs && node tests/web-session.mjs",
     "test:migrations": "node tests/migrations.mjs",
-    "test": "pnpm test:auth && pnpm test:chat && pnpm test:migrations"
+    "test": "pnpm test:auth && pnpm test:skills && pnpm test:chat && pnpm test:migrations"
   },
   "dependencies": {
     "@hono/zod-validator": "catalog:",

@@ -69,6 +69,13 @@ import {
   safetyProcessDetails,
   type AgentUIMessage,
 } from "@/modules/agent/process-trace";
+import {
+  finishSkillTurn,
+  prepareSkillTurn,
+  shouldInspectSkill,
+  toSkillSelectionMetadata,
+  type PreparedSkillTurn,
+} from "@/modules/skill";
 
 export async function runChatTurn(params: {
   db: ApiDb;
@@ -151,6 +158,7 @@ export async function runChatTurn(params: {
   let memoryProviderConfig: ChatProviderConfig;
   let cancelUpstream: () => Promise<void> = async () => {};
   let modelGateway: ReturnType<typeof createModelGateway>;
+  let preparedSkill: PreparedSkillTurn | null = null;
   try {
     modelGateway = createModelGateway({
       customConfig: payload.llmConfig,
@@ -470,7 +478,34 @@ export async function runChatTurn(params: {
       relationshipStage,
       route,
       replyPolicy,
+      skill: null,
     });
+    if (
+      !buildBoundaryResponse(safety) &&
+      shouldInspectSkill(userText, intent)
+    ) {
+      preparedSkill = await prepareSkillTurn({
+        db,
+        context: {
+          userId,
+          agentId: agent.id,
+          conversationId: conversation.id,
+          userText,
+          intent,
+          safety,
+        },
+      });
+      const skillMetadata = toSkillSelectionMetadata(preparedSkill);
+      analysisMetadata = toConversationUnderstandingMetadata({
+        safety,
+        intent,
+        emotion,
+        relationshipStage,
+        route,
+        replyPolicy,
+        skill: skillMetadata,
+      });
+    }
     const persistedUser = await insertAgentConversationMessage({
       db,
       id: crypto.randomUUID(),
@@ -538,6 +573,7 @@ export async function runChatTurn(params: {
         history: recentMessages,
         latestUserText: userText,
         recentFeedbacks,
+        skillInstruction: preparedSkill?.instruction ?? null,
       }),
       signal: abort.signal,
     });
@@ -625,6 +661,14 @@ export async function runChatTurn(params: {
         await reader.cancel().catch(() => {});
         reader.releaseLock();
         await release();
+        if (preparedSkill) {
+          params.waitUntil(finishSkillTurn({
+            db,
+            prepared: preparedSkill,
+            status: completed ? "completed" : "failed",
+            errorCode: completed ? undefined : "REPLY_INCOMPLETE",
+          }).catch(() => {}));
+        }
       }
     })();
     return finalization;

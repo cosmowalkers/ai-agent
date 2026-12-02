@@ -27,8 +27,10 @@ function matchesDecisionClarification(userText: string) {
 export function shouldInspectSkill(
   userText: string,
   intent: SkillRuntimeContext["intent"],
+  hasActiveSession = false,
 ) {
   return Boolean(explicitSkillId(userText)) ||
+    hasActiveSession ||
     matchesDecisionClarification(userText) ||
     intent?.primary === "relationship_advice" ||
     intent?.primary === "date_or_activity_planning";
@@ -42,6 +44,13 @@ export function selectPrimarySkill(
   candidates: SkillCandidate[],
   context: SkillRuntimeContext,
 ): SkillSelection | null {
+  if (
+    context.safety.boundaryAction !== "continue" ||
+    context.safety.category !== "normal"
+  ) {
+    return null;
+  }
+
   const explicit = explicitSkillId(context.userText);
   if (explicit) {
     const candidate = candidates.find(
@@ -52,14 +61,22 @@ export function selectPrimarySkill(
       candidate,
       trigger: "explicit",
       reason: "用户通过显式 Skill 命令选择了该能力。",
+      candidateCount: candidates.length,
     };
   }
 
-  if (
-    context.safety.boundaryAction !== "continue" ||
-    context.safety.category !== "normal"
-  ) {
-    return null;
+  if (context.activeSkillId) {
+    const active = candidates.find(
+      (item) => item.definition.id === context.activeSkillId,
+    );
+    if (active) {
+      return {
+        candidate: active,
+        trigger: "rule",
+        reason: "当前消息正在继续已有的 Skill Session。",
+        candidateCount: candidates.length,
+      };
+    }
   }
 
   const decision = candidates
@@ -75,6 +92,7 @@ export function selectPrimarySkill(
     candidate: decision,
     trigger: "rule",
     reason: "当前消息命中决策澄清的确定性场景规则。",
+    candidateCount: candidates.length,
   };
 }
 

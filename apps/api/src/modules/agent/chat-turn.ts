@@ -72,7 +72,6 @@ import {
 import {
   finishSkillTurn,
   prepareSkillTurn,
-  shouldInspectSkill,
   toSkillSelectionMetadata,
   type PreparedSkillTurn,
 } from "@/modules/skill";
@@ -120,7 +119,9 @@ export async function runChatTurn(params: {
   const onDisconnect = () => {
     canceled = true;
     abort.abort();
-    void cancelUpstream();
+    const task = cancelUpstream();
+    params.waitUntil(task);
+    void task;
   };
   params.signal.addEventListener("abort", onDisconnect, { once: true });
   if (canceled) abort.abort();
@@ -129,11 +130,24 @@ export async function runChatTurn(params: {
     () => abort.abort(new DOMException("Model timeout", "TimeoutError")),
     150_000,
   );
+  let resolveTurnLifecycle!: () => void;
+  const turnLifecycle = new Promise<void>((resolve) => {
+    resolveTurnLifecycle = resolve;
+  });
+  params.waitUntil(turnLifecycle);
+  let releasePromise: Promise<void> | null = null;
   const release = async () => {
-    analysisBudget.dispose();
-    clearTimeout(timeout);
-    params.signal.removeEventListener("abort", onDisconnect);
-    await releaseConversationTurn(db, conversation.id, turnId);
+    releasePromise ??= (async () => {
+      try {
+        analysisBudget.dispose();
+        clearTimeout(timeout);
+        params.signal.removeEventListener("abort", onDisconnect);
+        await releaseConversationTurn(db, conversation.id, turnId);
+      } finally {
+        resolveTurnLifecycle();
+      }
+    })();
+    await releasePromise;
   };
   let sourceMessageId: string;
   let previousAssistantId: string | undefined;
@@ -157,6 +171,7 @@ export async function runChatTurn(params: {
   let upstream: Response;
   let memoryProviderConfig: ChatProviderConfig;
   let cancelUpstream: () => Promise<void> = async () => {};
+  let cancelPromise: Promise<void> | null = null;
   let modelGateway: ReturnType<typeof createModelGateway>;
   let preparedSkill: PreparedSkillTurn | null = null;
   try {
@@ -480,10 +495,7 @@ export async function runChatTurn(params: {
       replyPolicy,
       skill: null,
     });
-    if (
-      !buildBoundaryResponse(safety) &&
-      shouldInspectSkill(userText, intent)
-    ) {
+    if (!buildBoundaryResponse(safety)) {
       preparedSkill = await prepareSkillTurn({
         db,
         context: {
@@ -493,6 +505,17 @@ export async function runChatTurn(params: {
           userText,
           intent,
           safety,
+          scope: "single_chat",
+          agentIds: [agent.id],
+          understanding: {
+            intent,
+            emotion,
+            relationshipStage,
+            route,
+            replyPolicy,
+          },
+          memories,
+          signal: abort.signal,
         },
       });
       const skillMetadata = toSkillSelectionMetadata(preparedSkill);
@@ -585,10 +608,13 @@ export async function runChatTurn(params: {
 
     const reader = upstream.body!.getReader();
     cancelUpstream = async () => {
-      canceled = true;
-      abort.abort();
-      await reader.cancel().catch(() => {});
-      await finalize(false).catch(() => {});
+      cancelPromise ??= (async () => {
+        canceled = true;
+        abort.abort();
+        await reader.cancel().catch(() => {});
+        await finalize(false).catch(() => {});
+      })();
+      await cancelPromise;
     };
   let assistantText = "";
   let finished = false;
@@ -658,9 +684,9 @@ export async function runChatTurn(params: {
         await persist(completed);
       } finally {
         abort.abort();
+        await release();
         await reader.cancel().catch(() => {});
         reader.releaseLock();
-        await release();
         if (preparedSkill) {
           params.waitUntil(finishSkillTurn({
             db,
@@ -784,10 +810,17 @@ export async function runChatTurn(params: {
         })().catch((error) => controller.error(error));
       },
       cancel() {
-        void cancelUpstream();
+        return cancelUpstream();
       },
     });
     writer.merge(generationStream);
+    },
+    onFinish: async ({ isCancelled }) => {
+      if (isCancelled) {
+        const task = cancelUpstream();
+        params.waitUntil(task);
+        await task;
+      }
     },
     onError: () => "回复中断，请重试",
   });

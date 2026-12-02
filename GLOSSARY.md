@@ -45,3 +45,18 @@ Skill 的一次不可变实现。一次运行和进行中的 **Skill Session** �
 
 **Safety Policy**：
 对所有 Skill 和回复都生效的全局安全约束，优先级高于 Skill 指令；Skill 不能通过提示词或配置放宽它。
+
+**Skill Executor**：
+接收统一 **Skill Execution Context** 并调用对应 Runner 的运行模块，集中处理版本校验、超时、取消、错误映射和策略门禁。
+
+**Skill Runner**：
+实现某一种 Skill 类型执行方式的适配器。Prompt、Workflow、Tool 和 Background Runner 共享 Executor 的生命周期约束。
+
+**Skill Execution Context**：
+一次 Skill 执行所需的最小上下文，包含用户、会话、场景、Agent、当前输入、安全判断、理解结果、记忆和取消信号。
+
+**Risk Level**：
+Skill 接触数据或执行动作的风险等级，从 L0 只读 Prompt 指令到 L4 高风险现实世界操作；运行时必须先满足对应授权才能执行。
+
+**Skill Release**：
+Skill 新版本从草稿经过 Schema、触发、执行、安全回归和灰度检查，最终发布或回滚的生命周期。

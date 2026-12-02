@@ -10,6 +10,9 @@ export const SkillKindSchema = z.enum([
 ]);
 export type SkillKind = z.infer<typeof SkillKindSchema>;
 
+export const SkillRiskLevelSchema = z.enum(["L0", "L1", "L2", "L3", "L4"]);
+export type SkillRiskLevel = z.infer<typeof SkillRiskLevelSchema>;
+
 export const SkillOwnerSchema = z.enum(["system", "user", "organization"]);
 export type SkillOwner = z.infer<typeof SkillOwnerSchema>;
 
@@ -42,6 +45,7 @@ export const SkillManifestSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().min(1).max(500),
   kind: SkillKindSchema,
+  riskLevel: SkillRiskLevelSchema.default("L0"),
   scopes: z.array(SkillScopeSchema).min(1).max(3),
   triggerExamples: z.array(z.string().trim().min(1).max(160)).max(12),
   priority: z.number().int().min(-1000).max(1000),
@@ -100,6 +104,15 @@ export type SkillBinding = {
   config: Record<string, unknown>;
 };
 
+export type SkillSessionState = {
+  input: string | null;
+  slots: Record<string, unknown>;
+  currentStep: string;
+  pendingQuestion: string | null;
+  artifacts: string[];
+  checkpoint: unknown;
+};
+
 export type SkillSessionStatus =
   | "active"
   | "waiting_user"
@@ -121,6 +134,51 @@ export type SkillRunStatus =
   | "skipped"
   | "failed";
 
+export const SkillExecutionScopeSchema = z.enum([
+  "single_chat",
+  "group_chat",
+]);
+export type SkillExecutionScope = z.infer<typeof SkillExecutionScopeSchema>;
+
+export type SkillArtifact = {
+  id?: string;
+  kind: string;
+  name: string;
+  content: unknown;
+};
+
+export type SkillSuggestedMessage = {
+  role: "user" | "assistant" | "system";
+  content: string;
+};
+
+export type SkillExecutionContext = {
+  userId: string;
+  conversationId: string;
+  scope: SkillExecutionScope;
+  agentIds: string[];
+  userText: string;
+  safety: ConversationSafety;
+  understanding: unknown;
+  memories: unknown[];
+  signal: AbortSignal;
+};
+
+export type SkillExecutionResult = {
+  systemInstructions?: string[];
+  statePatch?: unknown;
+  artifacts?: SkillArtifact[];
+  suggestedMessages?: SkillSuggestedMessage[];
+  completionStatus: "completed" | "waiting_user" | "skipped";
+};
+
+export type SkillRunner = {
+  run: (
+    candidate: SkillCandidate,
+    context: SkillExecutionContext,
+  ) => Promise<SkillExecutionResult>;
+};
+
 export type SkillSelectionMetadata = {
   id: string;
   version: string;
@@ -140,21 +198,29 @@ export type SkillSelection = {
   candidate: SkillCandidate;
   trigger: SkillRunTrigger;
   reason: string;
+  candidateCount: number;
 };
 
 export type SkillRuntimeContext = {
   userId: string;
   agentId: string;
+  agentIds?: string[];
   conversationId: string;
   userText: string;
   explicitSkillId?: string | null;
   intent: ConversationIntent | null;
   safety: ConversationSafety;
+  understanding?: unknown;
+  memories?: unknown[];
+  signal?: AbortSignal;
+  scope?: SkillExecutionScope;
+  activeSkillId?: string | null;
 };
 
 export type PreparedSkillTurn = {
   selection: SkillSelection;
   instruction: string;
+  execution: SkillExecutionResult;
   sessionId: string | null;
   runId: string;
   startedAtMs: number;

@@ -7,6 +7,7 @@ export const decisionClarificationManifest = SkillManifestSchema.parse({
   description:
     "帮助用户梳理目标、现实约束、不可接受项和选项取舍，保留用户自己的决定权。",
   kind: "prompt",
+  riskLevel: "L0",
   scopes: ["single_chat"],
   triggerExamples: [
     "两个工作机会都喜欢，不知道怎么选",

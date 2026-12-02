@@ -3,7 +3,11 @@ import type { ApiDb } from "@/db/client";
 import { skillDefinitions, skillVersions } from "@/db/schema";
 import { builtinSkillEntries } from "./manifest";
 import type { BuiltinSkillEntry } from "./manifest";
-import type { SkillDefinition, SkillVersion } from "./types";
+import {
+  SkillManifestSchema,
+  type SkillDefinition,
+  type SkillVersion,
+} from "./types";
 
 const initializedDatabases = new WeakSet<object>();
 
@@ -43,14 +47,7 @@ export async function ensureBuiltinSkillCatalog(db: ApiDb) {
         runtimeEntry: entry.version.runtimeEntry,
         releasedAtMs: entry.version.releasedAtMs,
       })
-      .onConflictDoUpdate({
-        target: skillVersions.id,
-        set: {
-          manifestJson: JSON.stringify(entry.version.manifest),
-          contentDigest: entry.version.contentDigest,
-          runtimeEntry: entry.version.runtimeEntry,
-        },
-      })
+      .onConflictDoNothing()
       .run();
   }
   initializedDatabases.add(db.$client);
@@ -76,7 +73,7 @@ export function parseSkillVersion(
   row: typeof skillVersions.$inferSelect,
 ): SkillVersion | null {
   try {
-    const manifest = JSON.parse(row.manifestJson);
+    const manifest = SkillManifestSchema.parse(JSON.parse(row.manifestJson));
     return {
       skillId: row.skillId,
       version: row.version,

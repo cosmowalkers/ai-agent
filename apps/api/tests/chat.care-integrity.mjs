@@ -102,6 +102,7 @@ try {
   await migrate("0010_agent_proactive_care.sql");
   await migrate("0011_memory_integrity.sql");
   await migrate("0012_skills.sql");
+  await migrate("0013_skill_runtime.sql");
   assert.deepEqual(
     await db
       .prepare(

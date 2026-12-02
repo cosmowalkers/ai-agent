@@ -12,6 +12,12 @@ Skill 是一套可复用的任务方法。它补充当前聊天回复的处理�
 6. 选中后才加载过程指令，并将它追加到回复 Prompt 的低优先级任务方法区域。
 7. 用户消息元数据和 `skill_runs` 记录 Skill ID、固定版本、触发方式、选择原因和 Session ID。
 
+当前统一 Executor 的执行结果包含系统指令、状态补丁、产物、建议消息和完成状态。Prompt Runner 已支持 L0 执行、固定版本校验、取消、超时和错误码映射；Workflow、Tool、Background Runner 会返回明确的未支持错误，不会被当作普通 Prompt 执行。
+
+支持 Session 的 Skill 会保存 `input`、`slots`、`currentStep`、`pendingQuestion`、`artifacts` 和 `checkpoint`。后续消息会优先检查当前对话的打开 Session，再决定是否继续该 Skill；Session 使用固定版本、TTL 和 revision 乐观锁，过期或版本替换会被取消。
+
+当前运行时仅允许自动执行风险等级 L0。L1 到 L4 已进入 Manifest 风险契约，但需要后续的数据范围、用户授权、工具审批、幂等键和二次确认实现后才能开放。
+
 第一阶段内置：
 
 - `decision-clarification@1.0.0`：帮助梳理选项、目标、约束、不可接受项、可逆性和下一步验证动作，把最终决定留给用户。

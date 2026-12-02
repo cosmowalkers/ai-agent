@@ -50,6 +50,7 @@ try {
     "0010_agent_proactive_care.sql",
     "0011_memory_integrity.sql",
     "0012_skills.sql",
+    "0013_skill_runtime.sql",
   ]) {
     const text = await readFile(join(root, "migrations", name), "utf8");
     for (const statement of text.split(";").filter((part) => part.trim()))

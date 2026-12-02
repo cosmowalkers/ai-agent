@@ -112,6 +112,7 @@ try {
   await migrate("0010_agent_proactive_care.sql");
   await migrate("0011_memory_integrity.sql");
   await migrate("0012_skills.sql");
+  await migrate("0013_skill_runtime.sql");
   assert.deepEqual(
     await db.prepare("SELECT default_prompt, guardrails_prompt FROM user_agent_companions WHERE id='legacy-agent'").first(),
     { default_prompt: null, guardrails_prompt: null },
@@ -1095,10 +1096,15 @@ try {
   } while (cursor);
   assert.equal(messageIds.size, 49);
   mode = "redirect";
-  assert.equal(
-    (await request("", "POST", customTurn("https://api.deepseek.com/v1")))
-      .status,
-    502,
+  const redirected = await request(
+    "",
+    "POST",
+    customTurn("https://api.deepseek.com/v1"),
+  );
+  assert.equal(redirected.status, 200);
+  assert.match(
+    await redirected.text(),
+    /"type":"error"/,
   );
   mode = "success";
   const custom = await request(
@@ -1110,9 +1116,13 @@ try {
   await chatText(custom);
   await drain();
   mode = "length";
-  await assert.rejects(async () =>
-    chatText(await request("", "POST", turn("length-limit", "长回复测试", second.id))),
+  const lengthResponse = await request(
+    "",
+    "POST",
+    turn("length-limit", "长回复测试", second.id),
   );
+  assert.equal(lengthResponse.status, 200);
+  assert.match(await lengthResponse.text(), /"type":"error"/);
   await drain();
   assert.equal(
     (await data(`/conversations/${second.id}`)).messages.at(-1).status,

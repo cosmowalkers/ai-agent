@@ -69,7 +69,7 @@ export const ConversationEmptyState = ({
   </div>
 );
 
-export type ConversationScrollButtonProps = ComponentProps<typeof Button>;
+export type ConversationScrollButtonProps = ComponentProps<"button">;
 
 export const ConversationScrollButton = ({
   className,
@@ -81,22 +81,20 @@ export const ConversationScrollButton = ({
     scrollToBottom();
   }, [scrollToBottom]);
 
+  // Stays mounted so hiding is an exit rather than a pop; data-hidden also
+  // removes it from the tab order and the accessibility tree while away.
   return (
-    !isAtBottom && (
-      <Button
-        className={cn(
-          "absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full dark:bg-background dark:hover:bg-muted",
-          className,
-        )}
-        onClick={handleScrollToBottom}
-        size="icon"
-        type="button"
-        variant="outline"
-        {...props}
-      >
-        <ArrowDownIcon className="size-4" />
-      </Button>
-    )
+    <button
+      type="button"
+      className={cn("scroll-bottom-button", className)}
+      data-hidden={isAtBottom}
+      aria-hidden={isAtBottom}
+      tabIndex={isAtBottom ? -1 : 0}
+      onClick={handleScrollToBottom}
+      {...props}
+    >
+      <ArrowDownIcon className="size-4" />
+    </button>
   );
 };
 

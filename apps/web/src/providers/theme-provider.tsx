@@ -2,12 +2,22 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/src/components/ui/tooltip";
 
 type Theme = "system" | "light" | "dark";
 const ThemeContext = createContext<{ theme: Theme; setTheme: (theme: Theme) => void }>({
   theme: "system", setTheme: () => {},
 });
 
+// One short crossfade per flip. The attribute is removed again afterwards so
+// the ordinary hover transitions are never overridden outside the fade window.
+let themeCrossfadeTimer: number | undefined;
+function startThemeCrossfade() {
+  const root = document.documentElement;
+  root.dataset.themeAnim = "true";
+  window.clearTimeout(themeCrossfadeTimer);
+  themeCrossfadeTimer = window.setTimeout(() => { delete root.dataset.themeAnim; }, 260);
+}
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, updateTheme] = useState<Theme>("system");
@@ -18,6 +28,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (event.key !== "cow:theme") return;
       const next = event.newValue === "light" || event.newValue === "dark" ? event.newValue : "system";
       updateTheme(next);
+      startThemeCrossfade();
       document.documentElement.dataset.theme = next;
     };
     window.addEventListener("storage", sync);
@@ -25,6 +36,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
   function setTheme(next: Theme) {
     updateTheme(next);
+    startThemeCrossfade();
     document.documentElement.dataset.theme = next;
     try { window.localStorage.setItem("cow:theme", next); } catch { /* Still applies for this visit. */ }
   }
@@ -36,8 +48,11 @@ export function ThemeToggle() {
   const next = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
   const label = theme === "system" ? "跟随系统" : theme === "light" ? "浅色" : "深色";
   const Icon = theme === "system" ? Monitor : theme === "light" ? Sun : Moon;
-  return <button type="button" className="icon-button" title={`当前${label}，切换为${next === "system" ? "跟随系统" : next === "light" ? "浅色" : "深色"}`}
-    aria-label={`主题：${label}，点击切换`} onClick={() => setTheme(next)}><Icon size={18} /></button>;
+  const hint = `当前${label}，切换为${next === "system" ? "跟随系统" : next === "light" ? "浅色" : "深色"}`;
+  return <Tooltip><TooltipTrigger asChild>
+    <button type="button" className="icon-button"
+      aria-label={`主题：${label}，点击切换`} onClick={() => setTheme(next)}><Icon size={18} /></button>
+  </TooltipTrigger><TooltipContent side="bottom">{hint}</TooltipContent></Tooltip>;
 }
 
 export function ThemeSelector() {

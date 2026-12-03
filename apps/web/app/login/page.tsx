@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
@@ -13,7 +13,15 @@ export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  // The slot collapses over --motion-slide, so the outgoing message has to stay
+  // mounted for that long; otherwise it snaps away and the button jumps.
+  const lastError = useRef("");
+  useEffect(() => { if (error) lastError.current = error; }, [error]);
   useEffect(() => { if (readClientSession()) router.replace("/chat"); }, [router]);
+  const shownError = error || lastError.current;
+  // Retyping is the visitor retracting the failed attempt; the notice leaves
+  // then rather than surviving until the next failure replaces it.
+  const clearErrorOnEdit = () => { if (error) setError(""); };
   return (
     <div className="auth-page">
       <header className="simple-header wrap"><CowBrand /><ThemeToggle /></header>
@@ -34,12 +42,16 @@ export default function LoginPage() {
               setError(error instanceof Error ? error.message : "登录失败，请重试");
             } finally { setPending(false); }
           }}>
-            <label className="field">邮箱<input name="email" type="email" autoComplete="username" placeholder="你的登录邮箱" required disabled={pending} /></label>
-            <label className="field">密码<input name="password" type="password" autoComplete="current-password" placeholder="输入密码" required disabled={pending} /></label>
-            <div className="auth-error-slot" aria-hidden={!error} aria-live="polite">
-              {error && <p className="error-notice" role="alert">{error}</p>}
+            <label className="field">邮箱<input name="email" type="email" autoComplete="username" placeholder="你的登录邮箱" required disabled={pending} onChange={clearErrorOnEdit} /></label>
+            <label className="field">密码<input name="password" type="password" autoComplete="current-password" placeholder="输入密码" required disabled={pending} onChange={clearErrorOnEdit} /></label>
+            <div className="auth-submit">
+              <div className="auth-error" data-open={!!error} aria-hidden={!error} aria-live="polite">
+                <div className="auth-error-inner">
+                  {shownError && <p className="error-notice" role="alert">{shownError}</p>}
+                </div>
+              </div>
+              <button className="button button-primary" disabled={pending} type="submit">{pending ? <><LoaderCircle className="spinning" size={18} />正在登录</> : <>进入父子模拟器 <ArrowRight size={18} /></>}</button>
             </div>
-            <button className="button button-primary" disabled={pending} type="submit">{pending ? <><LoaderCircle className="spinning" size={18} />正在登录</> : <>进入父子模拟器 <ArrowRight size={18} /></>}</button>
           </form>
           <p className="auth-footnote">目前使用已有账号登录，暂未开放注册。</p>
         </div>

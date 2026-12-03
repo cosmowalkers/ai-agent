@@ -15,6 +15,11 @@ import { CowMark } from "@/src/components/cow-brand";
 import { MessageResponse } from "@/src/components/ai-elements/message";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/src/components/ai-elements/conversation";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/src/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/src/components/ui/tooltip";
 import { useReducedMotion } from "@/src/hooks/use-reduced-motion";
 import { mergeThreadMessages, uiMessages, type ThreadMessage } from "./state";
 import { applyProcessEvent, emptyProcessTrace, type ProcessTrace } from "./process-trace";
@@ -47,6 +52,17 @@ function skillCommandQuery(value: string) {
   const skillCommand = /^\/skill(?:\s+([a-z0-9-]*))?$/iu.exec(input);
   return skillCommand ? (skillCommand[1] ?? "").toLocaleLowerCase() : null;
 }
+
+// The thumbs-down opens a popover with these; picking one records the rating
+// together with the reason in a single deliberate choice.
+const feedbackReasons: Array<{ value: AgentMessageFeedbackReason; label: string }> = [
+  { value: "bad_tone", label: "语气不合适" },
+  { value: "too_long", label: "回复太长" },
+  { value: "too_cold", label: "不够体贴" },
+  { value: "too_pushy", label: "催促太多" },
+  { value: "wrong_memory", label: "记错了事情" },
+  { value: "other", label: "其他" },
+];
 
 function textOf(message: UIMessage) {
   return message.parts.filter((part) => part.type === "text").map((part) => part.text).join("");
@@ -360,6 +376,9 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [copyError, setCopyError] = useState("");
   const [feedbackError, setFeedbackError] = useState("");
   const [feedbackPendingId, setFeedbackPendingId] = useState<string | null>(null);
+  // Which of the two ratings is in flight, so only the sibling that was not
+  // clicked takes the disabled dimming.
+  const [pendingRating, setPendingRating] = useState<"positive" | "negative" | null>(null);
   const [feedbackReasonId, setFeedbackReasonId] = useState<string | null>(null);
   const [skillMenuDismissed, setSkillMenuDismissed] = useState(false);
   const [skillMenuIndex, setSkillMenuIndex] = useState(0);
@@ -498,6 +517,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       return;
     }
     setFeedbackPendingId(messageId);
+    setPendingRating(rating);
     setFeedbackError("");
     try {
       const current = Object.hasOwn(feedbackByMessageId, messageId) ? feedbackByMessageId[messageId] : message.metadata?.feedback;
@@ -521,7 +541,10 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         );
       }
     } finally {
-      if (mounted.current) setFeedbackPendingId(null);
+      if (mounted.current) {
+        setFeedbackPendingId(null);
+        setPendingRating(null);
+      }
     }
   }
 
@@ -677,52 +700,83 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             <div className="message-body">{message.role === "user" ? <p>{text}</p> : <MessageResponse className="reply-content" isAnimating={generating}
               animated={!reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>}
               {message.role === "assistant" && <div className="message-actions" data-generating={generating}>
-                {!generating && !!text && <button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} title={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
+                {!generating && !!text && <Tooltip><TooltipTrigger asChild><button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(text); setCopiedId(message.id); setCopyError("");
                   if (copyTimer.current) clearTimeout(copyTimer.current);
                   copyTimer.current = setTimeout(() => setCopiedId(null), 1800);
                 } catch { setCopyError("复制失败，请手动选择回复内容复制。"); }
-              }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</span></button>}
-                {message === messages.at(-1) && processTrace.order.length > 0 && <button type="button" className="icon-button process-details-button" aria-label="查看本轮处理详情" title="查看本轮处理详情" onClick={() => setProcessDialogOpen(true)}><Activity size={16} /></button>}
+              }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</span></button></TooltipTrigger><TooltipContent side="top">{copiedId === message.id ? "已复制" : "复制回复"}</TooltipContent></Tooltip>}
+                {message === messages.at(-1) && processTrace.order.length > 0 && <Tooltip><TooltipTrigger asChild><button type="button" className="icon-button process-details-button" aria-label="查看本轮处理详情" onClick={() => setProcessDialogOpen(true)}><Activity size={16} /></button></TooltipTrigger><TooltipContent side="top">查看本轮处理详情</TooltipContent></Tooltip>}
                 {!generating &&
                   message.metadata?.status === "completed" && (
                     <>
+                      <Tooltip><TooltipTrigger asChild>
                       <button
                         type="button"
                         className="icon-button feedback-button"
                         data-selected={feedback?.rating === "positive"}
+                        data-pending={feedbackPendingId === persistedId && pendingRating === "positive"}
                         aria-pressed={feedback?.rating === "positive"}
                         aria-label="这条回复有帮助"
-                        title="这条回复有帮助"
                         disabled={feedbackPendingId !== null}
                         onClick={() => { setFeedbackReasonId(null); void submitFeedback(message, "positive", undefined, true); }}
                       >
-                        <ThumbsUp size={15} />
+                        {/* The key flips with the rating, remounting the span so
+                            cow-tap-in plays once on the way to selected. */}
+                        <span className="feedback-glyph" key={feedback?.rating === "positive" ? "on" : "off"}><ThumbsUp size={15} /></span>
                       </button>
-                      <button
-                        type="button"
-                        className="icon-button feedback-button"
-                        data-selected={feedback?.rating === "negative"}
-                        aria-pressed={feedback?.rating === "negative"}
-                        aria-label="这条回复不合适"
-                        title="这条回复不合适"
-                        disabled={feedbackPendingId !== null}
-                        onClick={() => { setFeedbackReasonId(message.id); void submitFeedback(message, "negative", undefined, true); }}
+                      </TooltipTrigger><TooltipContent side="top">这条回复有帮助</TooltipContent></Tooltip>
+                      <DropdownMenu
+                        open={feedbackReasonId === message.id}
+                        onOpenChange={(open) => {
+                          // Clicking an already-negative thumb is a toggle-off,
+                          // not a request to pick a reason, so swallow the open.
+                          if (open) {
+                            if (feedback?.rating !== "negative") setFeedbackReasonId(message.id);
+                          } else {
+                            setFeedbackReasonId(null);
+                          }
+                        }}
                       >
-                        <ThumbsDown size={15} />
-                      </button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                className="icon-button feedback-button"
+                                data-selected={feedback?.rating === "negative"}
+                                data-pending={feedbackPendingId === persistedId && pendingRating === "negative"}
+                                aria-pressed={feedback?.rating === "negative"}
+                                aria-label="这条回复不合适"
+                                disabled={feedbackPendingId !== null}
+                                onClick={() => {
+                                  if (feedback?.rating === "negative") void submitFeedback(message, "negative", undefined, true);
+                                }}
+                              >
+                                <span className="feedback-glyph" key={feedback?.rating === "negative" ? "on" : "off"}><ThumbsDown size={15} /></span>
+                              </button>
+                            </DropdownMenuTrigger>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">这条回复不合适</TooltipContent>
+                        </Tooltip>
+                        <DropdownMenuContent align="start" className="cow-dropdown">
+                          <DropdownMenuLabel>哪里不合适（可选）</DropdownMenuLabel>
+                          <DropdownMenuItem onSelect={() => void submitFeedback(message, "negative", undefined)}>仅标记不合适</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          {feedbackReasons.map((reason) => (
+                            <DropdownMenuItem key={reason.value} onSelect={() => void submitFeedback(message, "negative", reason.value)}>
+                              {feedback?.reason === reason.value && <Check size={14} />}{reason.label}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </>
                   )}
                 {!generating && failed && (retryable ?
                   <button className="text-link" type="button" disabled={busy} onClick={() => retryReply(message.id)}><RotateCcw size={14} />重新回复</button> :
                   <span className="field-hint">这条回复未完成</span>)}
               </div>}
-              {feedbackReasonId === message.id && feedback?.rating === "negative" && <label className="field feedback-reason">哪里不合适（可选）
-                <select value={feedback.reason ?? ""} disabled={feedbackPendingId !== null} onChange={(event) => void submitFeedback(message, "negative", event.target.value as AgentMessageFeedbackReason || undefined)}>
-                  <option value="">选择原因</option><option value="bad_tone">语气不合适</option><option value="too_long">回复太长</option><option value="too_cold">不够体贴</option><option value="too_pushy">催促太多</option><option value="wrong_memory">记错了事情</option><option value="other">其他</option>
-                </select>
-              </label>}
             </div>
           </article>;
         })}

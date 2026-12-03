@@ -41,6 +41,14 @@
   --motion-panel: 200ms;
   --motion-close: 120ms;
   --motion-slide: 240ms;
+  /* The settle curve for a state that arrives (motion.md --m-ease-enter): it
+     decelerates into place and never overshoots, so nothing bounces. */
+  --motion-enter: cubic-bezier(.22,1,.36,1);
+}
+/* A theme flip crossfades instead of snapping. The attribute lives for one
+   fade and is then removed, so ordinary hover transitions stay untouched. */
+html[data-theme-anim], html[data-theme-anim] *, html[data-theme-anim] *::before, html[data-theme-anim] *::after {
+  transition: background-color 220ms var(--motion-ease), color 220ms var(--motion-ease), border-color 220ms var(--motion-ease), fill 220ms var(--motion-ease), stroke 220ms var(--motion-ease) !important;
 }
 html[data-theme="dark"] {
   color-scheme: dark;
@@ -136,17 +144,28 @@ html[data-theme="dark"] {
 .field { display: flex; flex-direction: column; align-items: stretch; gap: 8px; font-size: 13px; font-weight: 500; min-width: 0; }
 .field input, .field select, .field textarea { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--foreground); font-size: 15px; outline-offset: 2px; }
 .field input::placeholder { color: var(--muted-ink); opacity: .8; }
+/* motion.md, Field: the action border and a soft ring. The border/box-shadow
+   transitions are already declared further down; this is the state they drive. */
+.field input:focus, .field select:focus, .field textarea:focus { border-color: color-mix(in oklch, var(--brand) 55%, var(--line)); box-shadow: 0 0 0 3px var(--brand-soft); outline: none; }
 .field textarea { min-height: 96px; resize: vertical; line-height: 1.7; }
 .field-hint { font-size: 12px; font-weight: 400; line-height: 1.8; }
 .care-scenes { display: flex; flex-wrap: wrap; gap: 8px; }
-.care-scene { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted-ink); font-size: 12px; font-weight: 400; }
+/* 44px: the chip is the control, so it takes the tap-target floor. */
+.care-scene { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted-ink); font-size: 12px; font-weight: 400; }
 .care-scene:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); color: var(--foreground); }
 .care-scene input { width: 15px; min-height: 15px; accent-color: var(--brand); }
 .auth-footnote { margin-top: 25px; color: var(--muted-ink); text-align: center; font-size: 11px !important; }
 .auth-back { margin-top: 22px; }
-.auth-error-slot { height: 64px; display: flex; align-items: flex-start; }
-.auth-error-slot[aria-hidden="true"] { visibility: hidden; }
-.auth-error-slot .error-notice { width: 100%; }
+/* The notice collapses to nothing instead of holding a fixed 64px gap, so the
+   submit button sits one rhythm step (the form's own 20px) below the password
+   field, and an arriving or clearing error glides the button instead of
+   jumping it. grid-template-rows is animatable without measuring in JS. */
+.auth-submit { display: grid; }
+.auth-error { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion-slide) var(--motion-ease); }
+.auth-error[data-open="true"] { grid-template-rows: 1fr; }
+.auth-error-inner { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--motion-close) var(--motion-ease); }
+.auth-error[data-open="true"] .auth-error-inner { opacity: 1; transition-duration: var(--motion-panel); }
+.auth-error-inner > .error-notice { margin-bottom: 20px; }
 .error-notice { color: var(--danger); background: var(--danger-soft); border-radius: 10px; padding: 11px 13px; font-size: 13px; overflow-wrap: anywhere; }
 .error-notice .text-link { color: inherit; margin-left: 12px; }
 .success-notice { color: var(--brand); font-size: 13px; display: flex; align-items: center; gap: 8px; margin-top: 16px; }
@@ -178,7 +197,6 @@ html[data-theme="dark"] {
 .history-select small { color: var(--muted-ink); font-size: 11px; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .care-unread-dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--brand); vertical-align: middle; }
 .care-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
-.feedback-reason { max-width: 260px; margin-top: 8px; font-size: 12px; color: var(--muted-ink); }
 .history-more { width: 36px; height: 44px; }
 .history-empty { padding: 45px 12px; color: var(--muted-ink); font-size: 12px; text-align: center; }
 .history-empty > svg { margin: 0 auto 12px; opacity: .6; }
@@ -208,7 +226,7 @@ html[data-theme="dark"] {
 .composer-empty { width: 100%; padding: 0; }
 .chat-composer { position: relative; border: 1px solid var(--line); border-radius: 19px; padding: 15px 15px 12px 19px; background: var(--surface); box-shadow: 0 3px 14px -9px oklch(.3 .02 235 / .25); }
 .chat-composer:focus-within { border-color: color-mix(in oklch, var(--brand) 55%, var(--line)); }
-.chat-composer textarea { resize: none; width: 100%; min-height: 60px; max-height: 200px; font-size: 15px; line-height: 1.8; background: transparent; outline: none; display: block; color: var(--foreground); scrollbar-width: thin; }
+.chat-composer textarea { resize: none; width: 100%; min-height: 60px; max-height: 200px; font-size: 16px; line-height: 1.8; background: transparent; outline: none; display: block; color: var(--foreground); scrollbar-width: thin; }
 .chat-composer textarea::placeholder { color: var(--muted-ink); }
 .skill-command-menu { position: absolute; z-index: 10; right: 15px; bottom: calc(100% + 8px); left: 15px; padding: 7px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 10px 30px -14px oklch(.25 .02 235 / .35); }
 .skill-command-menu-title { padding: 5px 9px 6px; color: var(--muted-ink); font-size: 11px; font-weight: 600; }
@@ -224,7 +242,7 @@ html[data-theme="dark"] {
 .toolbar-divider { color: var(--line); margin-inline: 7px; }
 .composer-toolbar > div { display: flex; align-items: center; gap: 14px; }
 .enter-hint { font-size: 10px; color: var(--muted-ink); }
-.send-button { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: var(--foreground); color: var(--surface); transition: opacity 150ms, transform 150ms; }
+.send-button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--foreground); color: var(--surface); transition: opacity 150ms, transform 150ms; }
 .send-button:disabled { opacity: 1; background: var(--soft); color: var(--muted-ink); }
 .composer-footnote { font-size: 10px; color: var(--muted-ink); text-align: center; padding-top: 10px; }
 .composer-footnote > span { margin-left: 8px; }
@@ -236,19 +254,34 @@ html[data-theme="dark"] {
 .chat-messages { width: min(788px, 100%); margin-inline: auto; padding: 24px 24px 38px; gap: 32px; }
 .chat-message { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .chat-message > .cow-mark { width: 29px; height: 29px; margin-top: 4px; }
-.message-body { min-width: 0; overflow-wrap: anywhere; line-height: 1.9; font-size: 15px; }
+/* The reply is the page's main reading surface: 16px, per the type rule. */
+.message-body { min-width: 0; overflow-wrap: anywhere; line-height: 1.9; font-size: 16px; }
 .assistant-message .message-body { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-top: 2px; }
 .reply-content { flex: none; height: auto; min-width: 0; }
 .user-message { justify-content: flex-end; padding-left: 40px; }
 .user-message .message-body { max-width: 86%; padding: 11px 18px; border-radius: 17px 17px 4px 17px; background: var(--soft); white-space: pre-wrap; }
 .message-actions { display: flex; flex: none; min-height: 44px; }
 .message-actions .icon-button { width: 44px; height: 44px; }
+/* Floating return-to-latest: app tokens, 44px, and a real enter/exit instead
+   of popping. data-hidden keeps it mounted so both directions animate, and
+   takes it out of the tab order and the a11y tree while gone. */
+.scroll-bottom-button { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted-ink); box-shadow: var(--shadow); transition: opacity var(--motion-panel) var(--motion-ease), translate var(--motion-panel) var(--motion-ease), visibility 0s, color 150ms var(--motion-ease), background-color 150ms var(--motion-ease), border-color 150ms var(--motion-ease), transform 150ms var(--motion-ease); }
+.scroll-bottom-button[data-hidden="true"] { opacity: 0; translate: -50% 10px; visibility: hidden; pointer-events: none; transition: opacity var(--motion-close) var(--motion-ease), translate var(--motion-close) var(--motion-ease), visibility 0s var(--motion-close), color 150ms var(--motion-ease), background-color 150ms var(--motion-ease), border-color 150ms var(--motion-ease), transform 150ms var(--motion-ease); }
 .message-actions[data-generating="false"] .copy-reply { animation: cow-content-in 160ms var(--motion-ease); }
 .copy-reply[data-copied="true"] { color: var(--brand); }
-.feedback-button[data-selected="true"] { color: var(--brand); background: var(--soft); }
+/* Selected reads as "on" with the brand tint the process buttons already use,
+   not the neutral hover tone, so the two states stay distinguishable. */
+.feedback-button[data-selected="true"] { color: var(--brand); background: var(--brand-soft); }
+/* The glyph span is remounted by a React key change, so selecting replays the
+   settle exactly once instead of on every re-render. */
+.feedback-glyph { display: inline-flex; }
+.feedback-button[data-selected="true"] .feedback-glyph { animation: cow-tap-in 220ms var(--motion-enter); }
+/* While a rating is in flight only the untouched sibling dims; dimming both is
+   what made the click read as a flicker. */
+.feedback-button[data-pending="true"]:disabled { opacity: 1; }
 .process-details-button { color: var(--muted-ink); }
 .process-details-button:hover, .process-details-button:focus-visible { color: var(--brand); background: var(--brand-soft); }
-.copy-glyph { display: inline-flex; animation: cow-glyph-in 150ms var(--motion-ease); }
+.copy-glyph { display: inline-flex; animation: cow-glyph-in 150ms var(--motion-enter); }
 .message-body [data-streamdown="code-block-header"] { min-height: 56px; padding-right: 120px; }
 .message-body [data-streamdown="code-block-actions"] button { width: 44px; height: 44px; display: grid; place-items: center; }
 .message-body pre { max-width: 100%; overflow-x: auto; }
@@ -466,7 +499,7 @@ html[data-theme="dark"] {
 .search-result-enter { transition: opacity 150ms var(--motion-ease); }
 #conversation-search-results { transition: opacity 150ms var(--motion-ease); }
 #conversation-search-results[aria-busy="true"] { opacity: .45; pointer-events: none; }
-.search-input-row, .chat-composer, .field input, .field select { transition: border-color 150ms var(--motion-ease), box-shadow 150ms var(--motion-ease); }
+.search-input-row, .chat-composer, .field input, .field select, .field textarea { transition: border-color 150ms var(--motion-ease), box-shadow 150ms var(--motion-ease); }
 .sidebar-search-button, .history-row, .sidebar-blog, .cow-dropdown [role="menuitem"] { transition: background-color 150ms var(--motion-ease), color 150ms var(--motion-ease); }
 .cow-dropdown[data-state="open"] { animation: cow-menu-in 160ms var(--motion-ease); }
 .cow-dropdown[data-state="closed"] { animation: cow-overlay-out var(--motion-close) ease-in; }
@@ -478,9 +511,23 @@ html[data-theme="dark"] {
 @keyframes cow-drawer-out { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 @keyframes cow-content-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes cow-menu-in { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+/* The kit tooltip ships colour classes but no motion of its own; give it the
+   app's entrance and the 13px type floor. */
+[data-slot="tooltip-content"] { font-size: 13px; padding: 7px 10px; border-radius: 10px; animation: cow-menu-in 160ms var(--motion-ease); }
+[data-slot="tooltip-content"][data-state="closed"] { animation: cow-menu-out 120ms var(--motion-ease); }
+@keyframes cow-menu-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(2px); } }
 @keyframes cow-glyph-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+/* Ends at exactly scale(1): motion.md allows no overshoot and no bounce. */
+@keyframes cow-tap-in { from { transform: scale(.72); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: no-preference) {
-  .icon-button:active:not(:disabled), .sidebar-search-button:active, .search-result:active:not(:disabled), .settings-nav button:active { transform: scale(.98); }
+  .sidebar-search-button:active, .search-result:active:not(:disabled), .settings-nav button:active { transform: scale(.98); }
+  /* motion.md: a press sinks 1px below rest and scales .985, over 90ms. The
+     :hover:active variant outranks the hover lift below, which is otherwise
+     equal in specificity and later in the file. */
+  .icon-button:active:not(:disabled), .icon-button:hover:active:not(:disabled) { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
+  /* Every control answers a press; the families below had hover or nothing. */
+  .text-link:active, .load-more:active:not(:disabled), .new-chat-button:active:not(:disabled), .starter-prompts button:active:not(:disabled), .history-row:active, .sidebar-blog:active, .theme-option:active, .care-scene:active { transform: scale(.985); transition-duration: 90ms; }
+  .scroll-bottom-button:active:not([data-hidden="true"]) { transform: translateY(1px) scale(.985); }
 }
 @media (hover: hover) and (pointer: fine) {
   .search-result:hover:not(:disabled), .settings-nav button:hover { background: var(--soft); color: var(--foreground); }
@@ -509,6 +556,18 @@ html[data-theme="dark"] {
   .button:hover:not(:disabled), .new-chat-button:hover:not(:disabled), .starter-prompts button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(.97); }
   .button:active:not(:disabled), .send-button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
   .icon-button:hover:not(:disabled), .sidebar-search-button:hover, .history-row:hover, .load-more:hover { background: var(--soft); color: var(--foreground); }
+  /* An icon button steps like any other button; transform only, so the 44px
+     action row neither grows nor pushes the reply above it. */
+  .icon-button:hover:not(:disabled) { transform: translateY(-1px); }
+  .send-button:hover:not(:disabled) { transform: translateY(-1px); }
+  .theme-option:hover { border-color: color-mix(in oklch, var(--brand) 55%, var(--line)); color: var(--foreground); }
+  .care-scene:hover { border-color: color-mix(in oklch, var(--brand) 45%, var(--line)); color: var(--foreground); }
+  .scroll-bottom-button:hover:not([data-hidden="true"]) { transform: translateY(-1px); color: var(--foreground); }
+  /* Forty rows of permanent ellipsis buttons is noise; reveal on intent.
+     focus-within keeps it reachable by keyboard and data-state keeps it
+     visible while its own menu is open. Touch never matches this block. */
+  .history-row .history-more { opacity: 0; transition: opacity var(--motion-close) var(--motion-ease); }
+  .history-row:hover .history-more, .history-row:focus-within .history-more, .history-more[data-state="open"] { opacity: 1; }
   .history-row.active:hover { background: var(--brand-soft); }
   .text-link:hover, .sidebar-blog:hover { color: var(--brand); }
   .text-link:hover { text-decoration: underline; text-underline-offset: 5px; }
@@ -636,4 +695,10 @@ html[data-theme="dark"] {
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; transition-delay: 0ms !important; animation-duration: .01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; }
+  /* The kit's rule: colours still change and a press still shows, but nothing
+     moves or scales. Hover lifts and press sinks are moves, so they go. */
+  .button:hover:not(:disabled), .new-chat-button:hover:not(:disabled), .starter-prompts button:hover:not(:disabled), .icon-button:hover:not(:disabled), .process-node:hover, .send-button:hover:not(:disabled) { transform: none; }
+  .button:active:not(:disabled), .new-chat-button:active:not(:disabled), .starter-prompts button:active:not(:disabled), .send-button:active:not(:disabled) { filter: brightness(.93); }
+  .icon-button:active:not(:disabled), .sidebar-search-button:active, .search-result:active:not(:disabled), .settings-nav button:active, .history-row:active, .theme-option:active, .care-scene:active, .load-more:active:not(:disabled) { background: var(--line); }
+  .text-link:active, .sidebar-blog:active { color: var(--foreground); }
 }

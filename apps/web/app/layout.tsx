@@ -37,7 +37,7 @@ export default function RootLayout({
     <html lang="zh-CN" data-type="software" data-radius="round" data-buttons="solid" data-motion="live" data-theme="system" suppressHydrationWarning>
       <head><link rel="stylesheet" href="/assets/motion/motion.css" /><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
       <body>
-        <ThemeProvider><QueryProvider><TooltipProvider>
+        <ThemeProvider><QueryProvider><TooltipProvider delayDuration={350}>
           <a className="skip-link" href="#main-content">跳至主要内容</a>
           {children}
         </TooltipProvider></QueryProvider></ThemeProvider>

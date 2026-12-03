@@ -95,8 +95,10 @@ try {
   wait(`${requests}.some(r => r.path.includes("/a0/feedback") && r.method === "DELETE") && !document.querySelector('[aria-label="这条回复有帮助"][aria-pressed="true"]')`);
   check('window.__webAudit.histories.c0.find(m => m.id === "a0").feedback === null', "feedback: selected rating undoes persisted feedback and aria-pressed");
   click(`${completed} [aria-label="这条回复不合适"]`);
-  wait('document.querySelector(".feedback-reason select")');
-  browser("select", ".feedback-reason select", "too_long");
+  // The reason is now chosen in a popover anchored to the thumb, not an inline
+  // select: the rating and the reason land in one deliberate pick.
+  wait('document.querySelectorAll(\'[data-slot="dropdown-menu-content"] [role="menuitem"]\').length === 7');
+  browser("find", "role", "menuitem", "click", "--name", "回复太长", "--exact");
   wait('window.__webAudit.histories.c0.find(m => m.id === "a0").feedback?.reason === "too_long"');
   console.log("PASS feedback: optional negative reason persists");
 
@@ -106,11 +108,11 @@ try {
   wait('document.querySelector(".settings-dialog")');
   check(`${requests}.slice(window.__settingsStart).every(r => !/workspace|memories|care-plan|care-events/.test(r.path))`, "F16: appearance opens without settings RPC requests");
   evaluate("window.__webAudit.failMemory = true");
-  tab("长期记忆");
+  tab("家庭记忆");
   wait('document.querySelector(".settings-dialog").textContent.includes("Synthetic memory read failed")');
-  check('!document.querySelector(\'[aria-label="启用长期记忆"]\').disabled', "F16: memory failure leaves independent workspace switch ready");
+  check('!document.querySelector(\'[aria-label="启用家庭记忆"]\').disabled', "F16: memory failure leaves independent workspace switch ready");
   evaluate("window.__webAudit.failEvents = true");
-  tab("主动关怀");
+  tab("家庭主动消息");
   wait('document.querySelector(".settings-dialog").textContent.includes("Synthetic events read failed") && document.querySelector(".care-fields")?.disabled === false');
   check('document.querySelector(".care-fields input[type=time]").value === "21:30"', "F16: event failure leaves saved care plan editable");
   browser("fill", ".care-fields textarea", carePrompt);
@@ -118,11 +120,11 @@ try {
   button("重新读取记录");
   wait('!document.querySelector(".settings-dialog").textContent.includes("Synthetic events read failed")');
   check(`${requests}.filter(r => r.path.endsWith("/care-plan") && r.method === "GET").length === window.__planReads && document.querySelector(".care-fields textarea").value === ${JSON.stringify(carePrompt)}`, "F16: events retry preserves care draft and does not reload plan");
-  tab("长期记忆");
+  tab("家庭记忆");
   evaluate("window.__webAudit.failMemory = false");
   button("重新读取记忆");
   wait('!document.querySelector(".settings-dialog").textContent.includes("Synthetic memory read failed")');
-  tab("主动关怀");
+  tab("家庭主动消息");
   evaluate("window.__webAudit.holdSave = true; window.__webAudit.holdGenerate = true; window.__careStart = window.__webAudit.requests.length");
   button("保存并生成一条");
   wait(`${requests}.slice(window.__careStart).some(r => r.method === "PATCH")`);
@@ -148,7 +150,7 @@ try {
   check('[...document.querySelectorAll(".assistant-message")].find(e => e.textContent.includes("Synthetic streaming")).querySelectorAll(".feedback-button").length === 0', "F19: streaming retry has no premature feedback");
   browser("fill", "#chat-input", "next draft during stream");
   click(".header-settings");
-  tab("主动关怀");
+  tab("家庭主动消息");
   wait('document.querySelector(".care-fields")?.disabled === false');
   browser("fill", ".care-fields textarea", "Synthetic care message");
   button("保存并生成一条");
@@ -161,7 +163,7 @@ try {
   check('document.querySelector("#chat-input").value === "next draft during stream" && [...document.querySelectorAll(".assistant-message")].filter(e => e.textContent.includes("Synthetic streaming completed")).length === 1', "finish: persisted feedback capability appears immediately; reply and draft survive reconciliation");
   check('document.querySelectorAll(".desktop-sidebar .history-row").length === 47', "F14: care and stream refreshes retain paginated sidebar");
   click(".header-settings");
-  tab("主动关怀");
+  tab("家庭主动消息");
   wait('document.querySelector(".care-fields")?.disabled === false');
   browser("set", "viewport", "390", "844");
   check('getComputedStyle(document.querySelector(".care-fields textarea")).fontSize === "16px"', "mobile: settings textarea uses 16px");

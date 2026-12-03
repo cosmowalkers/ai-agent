@@ -70,7 +70,10 @@ import {
   safetyProcessDetails,
   type AgentUIMessage,
 } from "@/modules/agent/process-trace";
-import { buildSkillPrompt, selectSkill } from "@/modules/skill";
+import {
+  executeConfiguredSkillTurn,
+  isWorkflowCancellationText,
+} from "@/modules/skill";
 
 export async function runChatTurn(params: {
   db: ApiDb;
@@ -171,6 +174,7 @@ export async function runChatTurn(params: {
   let cancelPromise: Promise<void> | null = null;
   let modelGateway: ReturnType<typeof createModelGateway>;
   let skillInstruction: string | null = null;
+  let skillExecutionStatus: "completed" | "waiting_user" | "cancelled" | "skipped" = "skipped";
   try {
     modelGateway = createModelGateway({
       customConfig: payload.llmConfig,
@@ -552,10 +556,6 @@ export async function runChatTurn(params: {
     const boundaryResponse = buildBoundaryResponse(safety, {
       repeatCount: boundaryRepeatCount,
     });
-    if (!boundaryResponse) {
-      const selection = selectSkill({ text: userText, scope: "single_chat" });
-      skillInstruction = selection ? buildSkillPrompt(selection) : null;
-    }
     const persistedUser = await insertAgentConversationMessage({
       db,
       id: crypto.randomUUID(),
@@ -583,6 +583,24 @@ export async function runChatTurn(params: {
           eq(agentConversationMessages.id, sourceMessageId),
           eq(agentConversationMessages.userId, userId),
         )).run();
+    }
+    if (!boundaryResponse) {
+      const skillExecution = await executeConfiguredSkillTurn({
+        db,
+        userId,
+        conversationId: conversation.id,
+        userText,
+        sourceMessageId,
+        signal: abort.signal,
+      });
+      skillInstruction = skillExecution.instruction;
+      skillExecutionStatus = skillExecution.status;
+      if (skillExecutionStatus === "cancelled" && isWorkflowCancellationText(userText)) {
+        trace.complete("strategy", "已取消当前长期目标规划任务", {
+          conclusion: "当前 Workflow Session 已停止，后续普通消息不会继续占用该任务。",
+          observed: [`Session ${skillExecution.sessionId ?? "unknown"} 已取消`],
+        });
+      }
     }
     // The count is derived from stored messages, including interrupted/retried turns.
     await db

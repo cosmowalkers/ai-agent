@@ -3,6 +3,8 @@ import {
   type SkillManifest,
   type SkillScope,
 } from "@repo/contracts";
+import type { ApiDb } from "@/db/client";
+import { skillDefinitions, skillVersions } from "@/db/schema";
 import { activeListeningSkill } from "./skills/active-listening";
 import { decisionClarifierSkill } from "./skills/decision-clarifier";
 import { goalBreakdownSkill } from "./skills/goal-breakdown";
@@ -56,4 +58,40 @@ export function createBuiltinSkillRegistry(
   definitions: readonly BuiltinPromptSkill[],
 ) {
   return validateRegistry(definitions);
+}
+
+export async function ensurePromptCatalog(db: ApiDb) {
+  const nowMs = Date.now();
+  for (const skill of builtinSkillRegistry) {
+    await db.insert(skillDefinitions).values({
+      id: skill.manifest.id,
+      name: skill.manifest.name,
+      description: skill.manifest.description,
+      kind: "prompt",
+      owner: "system",
+      status: "published",
+      currentVersion: skill.manifest.version,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    }).onConflictDoUpdate({
+      target: skillDefinitions.id,
+      set: {
+        name: skill.manifest.name,
+        description: skill.manifest.description,
+        kind: "prompt",
+        status: "published",
+        currentVersion: skill.manifest.version,
+        updatedAtMs: nowMs,
+      },
+    }).run();
+    await db.insert(skillVersions).values({
+      id: `${skill.manifest.id}@${skill.manifest.version}`,
+      skillId: skill.manifest.id,
+      version: skill.manifest.version,
+      manifestJson: JSON.stringify(skill.manifest),
+      contentDigest: `${skill.manifest.id}:${skill.manifest.version}`,
+      runtimeEntry: "apps/api/src/modules/skill/registry.ts",
+      releasedAtMs: nowMs,
+    }).onConflictDoNothing().run();
+  }
 }

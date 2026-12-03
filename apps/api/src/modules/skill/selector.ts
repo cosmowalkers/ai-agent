@@ -80,6 +80,7 @@ export function selectSkill({
     return SkillSelectionSchema.parse({
       id: explicitSkill.manifest.id,
       version: explicitSkill.manifest.version,
+      kind: explicitSkill.manifest.kind,
       scope,
       score: 100,
       trigger: "explicit",
@@ -96,6 +97,7 @@ export function selectSkill({
   return SkillSelectionSchema.parse({
     id: selected.skill.manifest.id,
     version: selected.skill.manifest.version,
+    kind: selected.skill.manifest.kind,
     scope,
     score: selected.score,
     trigger: "rule",

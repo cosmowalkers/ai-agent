@@ -608,6 +608,9 @@ export const skillSessions = sqliteTable(
   "skill_sessions",
   {
     id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
     skillId: text("skill_id")
       .notNull()
       .references(() => skillDefinitions.id, { onDelete: "cascade" }),
@@ -615,21 +618,46 @@ export const skillSessions = sqliteTable(
     conversationId: text("conversation_id")
       .notNull()
       .references(() => agentConversations.id, { onDelete: "cascade" }),
+    chatScope: text("chat_scope").notNull().default("single_chat"),
+    bindingSource: text("binding_source").notNull().default("system"),
+    scopeType: text("scope_type").notNull().default("conversation"),
+    scopeId: text("scope_id"),
     status: text("status").notNull(),
     currentStep: text("current_step").notNull(),
     stateJson: text("state_json").notNull(),
+    pendingQuestion: text("pending_question"),
+    lastSourceMessageId: text("last_source_message_id"),
+    lastSystemInstruction: text("last_system_instruction"),
     revision: integer("revision").notNull().default(0),
     expiresAtMs: integer("expires_at_ms"),
     createdAtMs: integer("created_at_ms").notNull(),
     updatedAtMs: integer("updated_at_ms").notNull(),
+    completedAtMs: integer("completed_at_ms"),
+    cancelledAtMs: integer("cancelled_at_ms"),
   },
   (table) => [
+    index("idx_skill_sessions_scope_status").on(
+      table.userId,
+      table.chatScope,
+      table.scopeType,
+      table.scopeId,
+      table.status,
+      table.updatedAtMs,
+    ),
     index("idx_skill_sessions_conversation_status").on(
       table.conversationId,
       table.status,
       table.updatedAtMs,
     ),
     index("idx_skill_sessions_expiry").on(table.status, table.expiresAtMs),
+    uniqueIndex("idx_skill_sessions_one_open_scope")
+      .on(
+        table.userId,
+        table.chatScope,
+        table.scopeType,
+        table.scopeId,
+      )
+      .where(sql`${table.status} IN ('active', 'waiting_user')`),
   ],
 );
 
@@ -641,6 +669,7 @@ export const skillRuns = sqliteTable(
       .notNull()
       .references(() => skillDefinitions.id, { onDelete: "cascade" }),
     skillVersion: text("skill_version").notNull(),
+    skillKind: text("skill_kind").notNull().default("prompt"),
     sessionId: text("session_id").references(() => skillSessions.id, {
       onDelete: "set null",
     }),

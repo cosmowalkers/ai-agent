@@ -12,6 +12,7 @@ import type { ApiBindings } from "@/types";
 import chatRoute from "@/routes/chat/chat.route";
 import conversationsRoute from "@/routes/chat/conversations.route";
 import agentMyRoute from "@/routes/agent/my.route";
+import skillSessionsRoute from "@/routes/skill/sessions.route";
 
 const routes = new Hono<{ Bindings: ApiBindings }>();
 
@@ -29,6 +30,8 @@ const appRoutes = routes
   .route("/rpc/chat", chatRoute)
   .route("/rpc/agent/my", agentMyRoute);
 
-export type RoutesType = typeof appRoutes;
+const routedApp = appRoutes.route("/rpc/skills/sessions", skillSessionsRoute);
 
-export default appRoutes;
+export type RoutesType = typeof routedApp;
+
+export default routedApp;

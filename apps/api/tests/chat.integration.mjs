@@ -113,6 +113,7 @@ try {
   await migrate("0011_memory_integrity.sql");
   await migrate("0012_skills.sql");
   await migrate("0013_skill_runtime.sql");
+  await migrate("0018_skill_workflow_sessions.sql");
   assert.deepEqual(
     await db.prepare("SELECT default_prompt, guardrails_prompt FROM user_agent_companions WHERE id='legacy-agent'").first(),
     { default_prompt: null, guardrails_prompt: null },

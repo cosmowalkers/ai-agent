@@ -34,10 +34,18 @@ export const SkillManifestSchema = z.object({
   triggerExamples: z.array(z.string().trim().min(1).max(160)).max(12),
   priority: z.number().int().min(-1000).max(1000),
   enabledByDefault: z.boolean(),
+  session: z.object({
+    supported: z.boolean(),
+    ttlSeconds: z.number().int().positive().max(31_536_000).optional(),
+  }).optional(),
 });
 export type SkillManifest = z.infer<typeof SkillManifestSchema>;
 
-export const SkillSelectionTriggerSchema = z.enum(["explicit", "rule"]);
+export const SkillSelectionTriggerSchema = z.enum([
+  "explicit",
+  "rule",
+  "session",
+]);
 export type SkillSelectionTrigger = z.infer<
   typeof SkillSelectionTriggerSchema
 >;
@@ -45,9 +53,59 @@ export type SkillSelectionTrigger = z.infer<
 export const SkillSelectionSchema = z.object({
   id: skillIdSchema,
   version: semanticVersionSchema,
+  kind: SkillKindSchema.default("prompt"),
   scope: SkillScopeSchema,
   score: z.number().int().nonnegative(),
   trigger: SkillSelectionTriggerSchema,
   reason: z.string().trim().min(1).max(240),
 });
 export type SkillSelection = z.infer<typeof SkillSelectionSchema>;
+
+export const SkillSessionStatusSchema = z.enum([
+  "active",
+  "waiting_user",
+  "completed",
+  "cancelled",
+  "expired",
+  "failed",
+]);
+export type SkillSessionStatus = z.infer<typeof SkillSessionStatusSchema>;
+
+export const SkillSessionSummarySchema = z.object({
+  id: z.string().min(1).max(160),
+  skillId: skillIdSchema,
+  skillVersion: semanticVersionSchema,
+  status: SkillSessionStatusSchema,
+  chatScope: SkillScopeSchema,
+  scopeType: z.string().min(1),
+  currentStep: z.string().min(1),
+  pendingQuestion: z.string().nullable(),
+  revision: z.number().int().nonnegative(),
+  createdAtMs: z.number().int().nonnegative(),
+  updatedAtMs: z.number().int().nonnegative(),
+  expiresAtMs: z.number().int().nonnegative().nullable(),
+  completedAtMs: z.number().int().nonnegative().nullable(),
+  cancelledAtMs: z.number().int().nonnegative().nullable(),
+  skillName: z.string().min(1),
+});
+
+export const SkillRunSummarySchema = z.object({
+  id: z.string().min(1).max(160),
+  skillId: skillIdSchema,
+  skillVersion: semanticVersionSchema,
+  status: z.string().min(1),
+  trigger: z.string().min(1),
+  selectionReason: z.string().min(1),
+  sessionId: z.string().min(1).max(160).nullable(),
+  createdAtMs: z.number().int().nonnegative(),
+  completedAtMs: z.number().int().nonnegative().nullable(),
+});
+
+export const SkillSessionsResponseSchema = z.object({
+  sessions: z.array(SkillSessionSummarySchema),
+  runs: z.array(SkillRunSummarySchema),
+});
+
+export type SkillSessionSummary = z.infer<typeof SkillSessionSummarySchema>;
+export type SkillRunSummary = z.infer<typeof SkillRunSummarySchema>;
+export type SkillSessionsResponse = z.infer<typeof SkillSessionsResponseSchema>;

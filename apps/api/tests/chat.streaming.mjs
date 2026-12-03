@@ -75,6 +75,7 @@ try {
     "0011_memory_integrity.sql",
     "0012_skills.sql",
     "0013_skill_runtime.sql",
+    "0018_skill_workflow_sessions.sql",
   ]) {
     const migration = await readFile(join(root, "migrations", name), "utf8");
     for (const statement of migration.split(";").filter((part) => part.trim())) {

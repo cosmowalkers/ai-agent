@@ -13,7 +13,29 @@ export const SkillKindSchema = z.enum([
 ]);
 export type SkillKind = z.infer<typeof SkillKindSchema>;
 
-export const SkillScopeSchema = z.enum(["single_chat", "group_chat"]);
+export const SkillRiskLevelSchema = z.enum(["L0", "L1", "L2", "L3", "L4"]);
+export type SkillRiskLevel = z.infer<typeof SkillRiskLevelSchema>;
+
+export const SkillPermissionCodeSchema = z.enum([
+  "memory:read",
+  "proactive_message:write",
+]);
+export type SkillPermissionCode = z.infer<typeof SkillPermissionCodeSchema>;
+
+export const SkillPermissionRequirementSchema = z.object({
+  code: SkillPermissionCodeSchema,
+  riskLevel: SkillRiskLevelSchema,
+  approvalMode: z.enum(["none", "persistent", "per_operation"]),
+});
+export type SkillPermissionRequirement = z.infer<
+  typeof SkillPermissionRequirementSchema
+>;
+
+export const SkillScopeSchema = z.enum([
+  "single_chat",
+  "group_chat",
+  "background",
+]);
 export type SkillScope = z.infer<typeof SkillScopeSchema>;
 
 const skillIdSchema = z
@@ -34,6 +56,8 @@ export const SkillManifestSchema = z.object({
   triggerExamples: z.array(z.string().trim().min(1).max(160)).max(12),
   priority: z.number().int().min(-1000).max(1000),
   enabledByDefault: z.boolean(),
+  riskLevel: SkillRiskLevelSchema.default("L0"),
+  permissions: z.array(SkillPermissionRequirementSchema).max(8).optional(),
   session: z.object({
     supported: z.boolean(),
     ttlSeconds: z.number().int().positive().max(31_536_000).optional(),
@@ -109,3 +133,54 @@ export const SkillSessionsResponseSchema = z.object({
 export type SkillSessionSummary = z.infer<typeof SkillSessionSummarySchema>;
 export type SkillRunSummary = z.infer<typeof SkillRunSummarySchema>;
 export type SkillSessionsResponse = z.infer<typeof SkillSessionsResponseSchema>;
+
+export const SkillPermissionGrantSchema = z.object({
+  id: z.string().min(1).max(160),
+  skillId: skillIdSchema,
+  skillVersion: semanticVersionSchema,
+  permission: SkillPermissionCodeSchema,
+  scopeType: z.enum(["user", "agent"]),
+  scopeId: z.string().min(1).max(160),
+  status: z.enum(["active", "revoked"]),
+  grantedAtMs: z.number().int().nonnegative(),
+  revokedAtMs: z.number().int().nonnegative().nullable(),
+  updatedAtMs: z.number().int().nonnegative(),
+});
+export type SkillPermissionGrant = z.infer<typeof SkillPermissionGrantSchema>;
+
+export const SkillPermissionUpdateSchema = z.object({
+  skillId: skillIdSchema,
+  permission: SkillPermissionCodeSchema,
+  scopeType: z.enum(["user", "agent"]).default("user"),
+  scopeId: z.string().min(1).max(160).optional(),
+  enabled: z.boolean(),
+});
+export type SkillPermissionUpdate = z.infer<typeof SkillPermissionUpdateSchema>;
+
+export const BackgroundJobStatusSchema = z.enum([
+  "scheduled",
+  "running",
+  "retrying",
+  "completed",
+  "cancelled",
+  "failed",
+]);
+export type BackgroundJobStatus = z.infer<typeof BackgroundJobStatusSchema>;
+
+export const SkillBackgroundJobSchema = z.object({
+  id: z.string().min(1).max(160),
+  skillId: skillIdSchema,
+  skillVersion: semanticVersionSchema,
+  agentId: z.string().min(1).max(160),
+  conversationId: z.string().min(1).max(160),
+  status: BackgroundJobStatusSchema,
+  scheduledAtMs: z.number().int().nonnegative(),
+  nextAttemptAtMs: z.number().int().nonnegative(),
+  attempts: z.number().int().nonnegative(),
+  maxAttempts: z.number().int().positive(),
+  lastErrorCode: z.string().nullable(),
+  createdAtMs: z.number().int().nonnegative(),
+  updatedAtMs: z.number().int().nonnegative(),
+  cancelledAtMs: z.number().int().nonnegative().nullable(),
+});
+export type SkillBackgroundJob = z.infer<typeof SkillBackgroundJobSchema>;

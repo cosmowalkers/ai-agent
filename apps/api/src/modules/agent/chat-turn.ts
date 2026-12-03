@@ -588,6 +588,7 @@ export async function runChatTurn(params: {
       const skillExecution = await executeConfiguredSkillTurn({
         db,
         userId,
+        agentId: agent.id,
         conversationId: conversation.id,
         userText,
         sourceMessageId,

@@ -14,6 +14,7 @@ import {
   executeWorkflowTurn,
   type WorkflowExecutionResult,
 } from "./workflow-executor";
+import { executeToolTurn } from "./tool-executor";
 
 const cancellationPatterns = [
   /^\/(?:cancel-skill|cancel-workflow)\b/iu,
@@ -27,7 +28,7 @@ export function isWorkflowCancellationText(text: string) {
 
 export type ConfiguredSkillTurnResult = {
   instruction: string | null;
-  kind: "prompt" | "workflow" | null;
+  kind: "prompt" | "workflow" | "tool" | null;
   skillId: string | null;
   skillVersion: string | null;
   trigger: "explicit" | "rule" | "session" | null;
@@ -54,6 +55,7 @@ function fromWorkflow(result: WorkflowExecutionResult): ConfiguredSkillTurnResul
 export async function executeConfiguredSkillTurn(params: {
   db: ApiDb;
   userId: string;
+  agentId: string;
   conversationId: string;
   userText: string;
   sourceMessageId: string;
@@ -102,6 +104,31 @@ export async function executeConfiguredSkillTurn(params: {
   const workflow = await executeWorkflowTurn(params);
   if (workflow.status !== "skipped" || workflow.sessionId) {
     return fromWorkflow(workflow);
+  }
+
+  const tool = await executeToolTurn({
+    db: params.db,
+    userId: params.userId,
+    agentId: params.agentId,
+    conversationId: params.conversationId,
+    sourceMessageId: params.sourceMessageId,
+    userText: params.userText,
+    signal: params.signal,
+  });
+  if (tool.status !== "skipped") {
+    return {
+      instruction: tool.instruction,
+      kind: "tool",
+      skillId: tool.skillId,
+      skillVersion: tool.skillVersion,
+      trigger: tool.trigger,
+      reason: tool.reason,
+      sessionId: null,
+      status: tool.status === "denied" || tool.status === "failed"
+        ? "completed"
+        : "completed",
+      reused: false,
+    };
   }
 
   const selection = selectSkill({ text: params.userText, scope: "single_chat" });

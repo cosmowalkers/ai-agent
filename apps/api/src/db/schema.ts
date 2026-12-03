@@ -729,6 +729,7 @@ export const skillPermissionGrants = sqliteTable(
   "skill_permission_grants",
   {
     id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
     skillId: text("skill_id")
       .notNull()
       .references(() => skillDefinitions.id, { onDelete: "cascade" }),
@@ -739,8 +740,12 @@ export const skillPermissionGrants = sqliteTable(
     grantedByUserId: text("granted_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
+    status: text("status").notNull().default("active"),
+    grantedAtMs: integer("granted_at_ms"),
+    revokedAtMs: integer("revoked_at_ms"),
     expiresAtMs: integer("expires_at_ms"),
     createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull().default(0),
   },
   (table) => [
     index("idx_skill_permission_grants_scope").on(
@@ -748,5 +753,81 @@ export const skillPermissionGrants = sqliteTable(
       table.scopeType,
       table.scopeId,
     ),
+  ],
+);
+
+export const skillToolExecutions = sqliteTable(
+  "skill_tool_executions",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id").notNull().references(() => skillDefinitions.id, { onDelete: "cascade" }),
+    skillVersion: text("skill_version").notNull(),
+    toolId: text("tool_id").notNull(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id").notNull().references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id").notNull().references(() => agentConversations.id, { onDelete: "cascade" }),
+    sourceMessageId: text("source_message_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    inputDigest: text("input_digest").notNull(),
+    status: text("status").notNull(),
+    errorCode: text("error_code"),
+    latencyMs: integer("latency_ms"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    completedAtMs: integer("completed_at_ms"),
+  },
+  (table) => [
+    uniqueIndex("idx_skill_tool_executions_idempotency_unique").on(table.userId, table.idempotencyKey),
+    index("idx_skill_tool_executions_user_created").on(table.userId, table.createdAtMs),
+  ],
+);
+
+export const skillAuditEvents = sqliteTable(
+  "skill_audit_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    skillId: text("skill_id").notNull(),
+    skillVersion: text("skill_version").notNull(),
+    action: text("action").notNull(),
+    decision: text("decision").notNull(),
+    scopeType: text("scope_type"),
+    scopeId: text("scope_id"),
+    targetId: text("target_id"),
+    metadataJson: text("metadata_json"),
+    createdAtMs: integer("created_at_ms").notNull(),
+  },
+  (table) => [
+    index("idx_skill_audit_events_user_created").on(table.userId, table.createdAtMs),
+    index("idx_skill_audit_events_skill_created").on(table.skillId, table.createdAtMs),
+  ],
+);
+
+export const skillBackgroundJobs = sqliteTable(
+  "skill_background_jobs",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id").notNull().references(() => skillDefinitions.id, { onDelete: "cascade" }),
+    skillVersion: text("skill_version").notNull(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    agentId: text("agent_id").notNull().references(() => userAgentCompanions.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id").notNull().references(() => agentConversations.id, { onDelete: "cascade" }),
+    payloadJson: text("payload_json").notNull(),
+    permissionGrantId: text("permission_grant_id"),
+    status: text("status").notNull(),
+    scheduledAtMs: integer("scheduled_at_ms").notNull(),
+    nextAttemptAtMs: integer("next_attempt_at_ms").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull(),
+    revision: integer("revision").notNull().default(0),
+    leaseUntilMs: integer("lease_until_ms"),
+    lastErrorCode: text("last_error_code"),
+    createdAtMs: integer("created_at_ms").notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+    completedAtMs: integer("completed_at_ms"),
+    cancelledAtMs: integer("cancelled_at_ms"),
+  },
+  (table) => [
+    index("idx_skill_background_jobs_due").on(table.status, table.nextAttemptAtMs),
+    index("idx_skill_background_jobs_user_updated").on(table.userId, table.updatedAtMs),
   ],
 );

@@ -13,6 +13,7 @@ import chatRoute from "@/routes/chat/chat.route";
 import conversationsRoute from "@/routes/chat/conversations.route";
 import agentMyRoute from "@/routes/agent/my.route";
 import skillSessionsRoute from "@/routes/skill/sessions.route";
+import controlledSkillRoute from "@/routes/skill/controlled.route";
 
 const routes = new Hono<{ Bindings: ApiBindings }>();
 
@@ -30,7 +31,9 @@ const appRoutes = routes
   .route("/rpc/chat", chatRoute)
   .route("/rpc/agent/my", agentMyRoute);
 
-const routedApp = appRoutes.route("/rpc/skills/sessions", skillSessionsRoute);
+const routedApp = appRoutes
+  .route("/rpc/skills/sessions", skillSessionsRoute)
+  .route("/rpc/skills", controlledSkillRoute);
 
 export type RoutesType = typeof routedApp;
 

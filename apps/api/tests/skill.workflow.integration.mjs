@@ -50,6 +50,7 @@ try {
     "0009_agent_message_feedbacks.sql", "0010_agent_proactive_care.sql",
     "0011_memory_integrity.sql", "0012_skills.sql", "0013_skill_runtime.sql",
     "0018_skill_workflow_sessions.sql",
+    "0019_skill_controlled_execution.sql",
   ]) await migrate(name);
   const now = Date.now();
   await db.prepare("INSERT INTO users(id,status,display_name,created_at_ms,updated_at_ms) VALUES('workflow-user','active','Workflow test',?,?)").bind(now, now).run();

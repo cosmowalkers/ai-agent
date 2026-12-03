@@ -12,10 +12,14 @@ export const DEFAULT_CUSTOM_MODEL_HOSTS = [
 export const ChatMessageSchema = z.object({
   id: z.string().min(1).max(160),
   role: z.enum(["user", "assistant"]),
+  // The AI SDK keeps an empty assistant placeholder in the request while a
+  // streamed reply is being assembled. The API only processes the latest user
+  // message, so an empty assistant history item is valid and must pass schema
+  // validation.
   parts: z.array(z.looseObject({
     type: z.string().min(1),
     text: z.string().max(16_000).optional(),
-  })).min(1).max(50),
+  })).max(50),
 });
 
 export const ChatLlmConfigSchema = z.object({

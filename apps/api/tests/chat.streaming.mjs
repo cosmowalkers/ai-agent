@@ -104,10 +104,20 @@ try {
   assert.equal(created.status, 201);
   const conversationId = (await created.json()).data.id;
   const body = JSON.stringify({
-    conversationId, messages: [{
-      id: "stream-turn", role: "user",
-      parts: [{ type: "text", text: "流式测试" }],
-    }],
+    conversationId, messages: [
+      {
+        id: "previous-user", role: "user",
+        parts: [{ type: "text", text: "上一条消息" }],
+      },
+      {
+        id: "previous-user:assistant", role: "assistant",
+        parts: [],
+      },
+      {
+        id: "stream-turn", role: "user",
+        parts: [{ type: "text", text: "流式测试" }],
+      },
+    ],
   });
   const response = await fetch(new URL("/rpc/chat", origin), {
     method: "POST", headers, body, signal: AbortSignal.timeout(15_000),

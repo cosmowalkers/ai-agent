@@ -18,6 +18,13 @@ export const users = sqliteTable("users", {
   lastLoginAtMs: integer("last_login_at_ms"),
 });
 
+export const authLoginAttempts = sqliteTable("auth_login_attempts", {
+  attemptKey: text("attempt_key").primaryKey(),
+  failureCount: integer("failure_count").notNull(),
+  resetAtMs: integer("reset_at_ms").notNull(),
+  updatedAtMs: integer("updated_at_ms").notNull(),
+});
+
 export const defaultAvatarVersions = sqliteTable(
   "default_avatar_versions",
   {
@@ -769,6 +776,7 @@ export const skillToolExecutions = sqliteTable(
     sourceMessageId: text("source_message_id"),
     idempotencyKey: text("idempotency_key").notNull(),
     inputDigest: text("input_digest").notNull(),
+    outputJson: text("output_json"),
     status: text("status").notNull(),
     errorCode: text("error_code"),
     latencyMs: integer("latency_ms"),

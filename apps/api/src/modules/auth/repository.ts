@@ -25,6 +25,48 @@ export async function isPasswordLoginEnabledForAdmin(
   return isPasswordLoginEnabledForApplication(db, "admin");
 }
 
+export async function recordLoginFailure(params: {
+  db: ApiDb;
+  attemptKey: string;
+  nowMs: number;
+  windowMs: number;
+}): Promise<number> {
+  const row = await params.db.$client.prepare(`
+    INSERT INTO auth_login_attempts
+      (attempt_key, failure_count, reset_at_ms, updated_at_ms)
+    VALUES (?, 1, ?, ?)
+    ON CONFLICT(attempt_key) DO UPDATE SET
+      failure_count = CASE
+        WHEN reset_at_ms <= ? THEN 1
+        ELSE failure_count + 1
+      END,
+      reset_at_ms = CASE
+        WHEN reset_at_ms <= ? THEN ?
+        ELSE reset_at_ms
+      END,
+      updated_at_ms = ?
+    RETURNING failure_count
+  `).bind(
+    params.attemptKey,
+    params.nowMs + params.windowMs,
+    params.nowMs,
+    params.nowMs,
+    params.nowMs,
+    params.nowMs + params.windowMs,
+    params.nowMs,
+  ).first<{ failure_count: number }>();
+  return row?.failure_count ?? 1;
+}
+
+export async function clearLoginFailures(params: {
+  db: ApiDb;
+  attemptKey: string;
+}) {
+  await params.db.$client.prepare(
+    "DELETE FROM auth_login_attempts WHERE attempt_key = ?",
+  ).bind(params.attemptKey).run();
+}
+
 export async function isPasswordLoginEnabledForWeb(
   db: ApiDb,
 ): Promise<boolean> {
@@ -501,6 +543,56 @@ export async function markRefreshTokenUsed(params: {
     .returning({ id: refreshTokens.id });
 
   return updated.length === 1;
+}
+
+export async function rotateRefreshTokenAtomically(params: {
+  db: ApiDb;
+  oldTokenId: string;
+  newTokenId: string;
+  sessionId: string;
+  jtiHash: string;
+  issuedAtMs: number;
+  expiresAtMs: number;
+  usedAtMs: number;
+}): Promise<boolean> {
+  const results = await params.db.$client.batch([
+    params.db.$client.prepare(`
+      UPDATE refresh_tokens
+      SET used_at_ms = ?
+      WHERE id = ? AND used_at_ms IS NULL AND revoked_at_ms IS NULL
+    `).bind(params.usedAtMs, params.oldTokenId),
+    params.db.$client.prepare(`
+      INSERT INTO refresh_tokens
+        (id, session_id, jti_hash, parent_token_id, issued_at_ms, expires_at_ms)
+      SELECT ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (
+        SELECT 1 FROM refresh_tokens
+        WHERE id = ? AND used_at_ms = ?
+      )
+    `).bind(
+      params.newTokenId,
+      params.sessionId,
+      params.jtiHash,
+      params.oldTokenId,
+      params.issuedAtMs,
+      params.expiresAtMs,
+      params.oldTokenId,
+      params.usedAtMs,
+    ),
+    params.db.$client.prepare(`
+      UPDATE refresh_tokens
+      SET replaced_by_token_id = ?
+      WHERE id = ? AND used_at_ms = ?
+    `).bind(params.newTokenId, params.oldTokenId, params.usedAtMs),
+    params.db.$client.prepare(`
+      UPDATE auth_sessions
+      SET last_seen_at_ms = ?, expires_at_ms = ?
+      WHERE id = ?
+    `).bind(params.usedAtMs, params.expiresAtMs, params.sessionId),
+  ]);
+  return (results[0]?.meta.changes ?? 0) === 1 &&
+    (results[1]?.meta.changes ?? 0) === 1 &&
+    (results[2]?.meta.changes ?? 0) === 1;
 }
 
 export async function updateRefreshRotation(params: {

@@ -73,10 +73,35 @@ export async function executeToolTurn(params: {
       status: "denied",
     };
   }
-  const input = definition.inputSchema.parse(definition.buildInput({
-    ...params,
-    signal: params.signal,
-  } satisfies ToolSkillContext));
+  let input: Parameters<typeof definition.execute>[1];
+  try {
+    input = definition.inputSchema.parse(definition.buildInput({
+      ...params,
+      signal: params.signal,
+    } satisfies ToolSkillContext));
+  } catch (error) {
+    const errorCode = error instanceof Error ? error.name : "TOOL_INPUT_INVALID";
+    await recordSkillRun({
+      db: params.db,
+      userId: params.userId,
+      conversationId: params.conversationId,
+      skillId: definition.manifest.id,
+      skillVersion: definition.manifest.version,
+      skillKind: "tool",
+      trigger: selected.trigger,
+      selectionReason: "Tool 输入不符合 Schema，已安全降级。",
+      status: "failed",
+      metadata: { errorCode },
+    });
+    return {
+      instruction: "记忆检索暂时没有完成。请缩短检索问题后重试，不要根据上下文编造记忆。",
+      skillId: definition.manifest.id,
+      skillVersion: definition.manifest.version,
+      trigger: selected.trigger,
+      reason: "Tool 输入不符合受控 Schema。",
+      status: "failed",
+    };
+  }
   const idempotencyKey = `${params.userId}:${definition.toolId}:${params.sourceMessageId}`;
   const inputDigest = await digest(input);
   const existing = await params.db.select().from(skillToolExecutions).where(and(
@@ -116,10 +141,38 @@ export async function executeToolTurn(params: {
       status: "denied",
     };
   }
+  if (existing?.status === "completed") {
+    let replayInstruction: string | null = null;
+    try {
+      replayInstruction = JSON.parse(existing.outputJson ?? "null")?.instruction ?? null;
+    } catch {
+      replayInstruction = null;
+    }
+    if (replayInstruction) {
+      return {
+        instruction: replayInstruction,
+        skillId: definition.manifest.id,
+        skillVersion: definition.manifest.version,
+        trigger: selected.trigger,
+        reason: "复用同一条消息已经完成的 Tool 查询结果。",
+        status: "completed",
+      };
+    }
+  }
+  if (existing?.status === "running") {
+    return {
+      instruction: "记忆检索正在处理中，请稍后重试。不要根据当前上下文猜测记忆内容。",
+      skillId: definition.manifest.id,
+      skillVersion: definition.manifest.version,
+      trigger: selected.trigger,
+      reason: "同一条消息的 Tool 执行仍在处理中，未重复调用 Handler。",
+      status: "failed",
+    };
+  }
   const executionId = existing?.id ?? crypto.randomUUID();
   const startedAt = Date.now();
   if (!existing) {
-    await params.db.insert(skillToolExecutions).values({
+    const inserted = await params.db.insert(skillToolExecutions).values({
       id: executionId,
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
@@ -132,7 +185,37 @@ export async function executeToolTurn(params: {
       inputDigest,
       status: "running",
       createdAtMs: startedAt,
-    }).onConflictDoNothing().run();
+    }).onConflictDoNothing().returning({ id: skillToolExecutions.id }).get();
+    if (!inserted) {
+      const concurrent = await params.db.select().from(skillToolExecutions).where(and(
+        eq(skillToolExecutions.userId, params.userId),
+        eq(skillToolExecutions.idempotencyKey, idempotencyKey),
+      )).get();
+      if (concurrent?.status === "completed") {
+        let replayInstruction: string | null = null;
+        try {
+          replayInstruction = JSON.parse(concurrent.outputJson ?? "null")?.instruction ?? null;
+        } catch {
+          replayInstruction = null;
+        }
+        return {
+          instruction: replayInstruction ?? "记忆检索已完成，请重新发送问题以读取结果。",
+          skillId: definition.manifest.id,
+          skillVersion: definition.manifest.version,
+          trigger: selected.trigger,
+          reason: "复用并发请求已经完成的 Tool 查询结果。",
+          status: "completed",
+        };
+      }
+      return {
+        instruction: "记忆检索正在处理中，请稍后重试。不要根据当前上下文猜测记忆内容。",
+        skillId: definition.manifest.id,
+        skillVersion: definition.manifest.version,
+        trigger: selected.trigger,
+        reason: "并发请求已经取得同一条 Tool 执行权，未重复调用 Handler。",
+        status: "failed",
+      };
+    }
   }
   try {
     const output = await Promise.race([
@@ -147,6 +230,7 @@ export async function executeToolTurn(params: {
     const parsed = definition.outputSchema.parse(output);
     const instruction = definition.buildSystemInstruction(parsed);
     await params.db.update(skillToolExecutions).set({
+      outputJson: JSON.stringify({ instruction }),
       status: "completed",
       latencyMs: Date.now() - startedAt,
       completedAtMs: Date.now(),

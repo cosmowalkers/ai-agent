@@ -1,4 +1,6 @@
 import type { ApiDb } from "@/db/client";
+import { and, eq } from "drizzle-orm";
+import { skillSessions } from "@/db/schema";
 import { buildSkillPrompt } from "./prompt";
 import { selectSkill } from "./selector";
 import { ensurePromptCatalog } from "./registry";
@@ -9,6 +11,7 @@ import {
   recordPromptRun,
   recordWorkflowRun,
 } from "./workflow-repository";
+import { isSkillEnabledForScope } from "./run-repository";
 import { getWorkflowDefinition } from "./workflow-registry";
 import {
   executeWorkflowTurn,
@@ -146,6 +149,25 @@ export async function executeConfiguredSkillTurn(params: {
     };
   }
   await ensurePromptCatalog(params.db);
+  if (!await isSkillEnabledForScope({
+    db: params.db,
+    skillId: selection.id,
+    userId: params.userId,
+    agentId: params.agentId,
+    conversationId: params.conversationId,
+  })) {
+    return {
+      instruction: null,
+      kind: null,
+      skillId: selection.id,
+      skillVersion: selection.version,
+      trigger: selection.trigger,
+      reason: "Prompt Skill 当前 Binding 已禁用。",
+      sessionId: null,
+      status: "skipped",
+      reused: false,
+    };
+  }
   await recordPromptRun({
     db: params.db,
     userId: params.userId,
@@ -172,9 +194,21 @@ export async function executeConfiguredSkillTurn(params: {
 export async function cancelConfiguredSkillTurn(params: {
   db: ApiDb;
   userId: string;
-  conversationId: string;
+  conversationId?: string;
+  sessionId?: string;
 }) {
-  const session = await findOpenWorkflowSession(params);
+  const session = params.sessionId
+    ? await params.db.select().from(skillSessions).where(and(
+        eq(skillSessions.id, params.sessionId),
+        eq(skillSessions.userId, params.userId),
+      )).get()
+    : params.conversationId
+      ? await findOpenWorkflowSession({
+          db: params.db,
+          userId: params.userId,
+          conversationId: params.conversationId,
+        })
+      : null;
   if (!session) return null;
   const definition = getWorkflowDefinition(session.skillId, session.skillVersion);
   const cancelled = await cancelWorkflowSession({
@@ -187,7 +221,7 @@ export async function cancelConfiguredSkillTurn(params: {
     await recordWorkflowRun({
       db: params.db,
       userId: params.userId,
-      conversationId: params.conversationId,
+      conversationId: session.conversationId,
       sessionId: session.id,
       definition,
       trigger: "session",

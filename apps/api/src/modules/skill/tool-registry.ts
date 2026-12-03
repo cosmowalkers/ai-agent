@@ -44,7 +44,6 @@ export async function ensureToolCatalog(db: ApiDb) {
         name: definition.manifest.name,
         description: definition.manifest.description,
         kind: "tool",
-        status: "published",
         currentVersion: definition.manifest.version,
         updatedAtMs: nowMs,
       },

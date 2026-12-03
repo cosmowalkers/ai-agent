@@ -51,6 +51,7 @@ try {
     "0011_memory_integrity.sql",
     "0012_skills.sql",
     "0013_skill_runtime.sql",
+    "0021_auth_login_limits.sql",
   ]) {
     const text = await readFile(join(root, "migrations", name), "utf8");
     for (const statement of text.split(";").filter((part) => part.trim()))
@@ -306,8 +307,92 @@ try {
     401,
     "web refresh credentials do not authenticate admin",
   );
+
+  // Regression seam: a failure while inserting the rotated token must roll
+  // back consumption of the old token, so a retry can still refresh.
+  const atomicWebLogin = await request("/auth/web/password/login", {
+    method: "POST",
+    body: loginBody,
+  });
+  assert.equal(atomicWebLogin.status, 200);
+  const atomicWebCookies = jar(atomicWebLogin);
+  await sql(`
+    CREATE TRIGGER fail_refresh_rotation_insert
+    BEFORE INSERT ON refresh_tokens
+    WHEN NEW.parent_token_id IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated refresh rotation failure');
+    END
+  `);
+  const failedWebRefresh = await request("/auth/web/token/refresh", {
+    method: "POST",
+    cookie: atomicWebCookies,
+  });
+  assert.equal(failedWebRefresh.status, 500);
+  await sql("DROP TRIGGER fail_refresh_rotation_insert");
+  const recoveredWebRefresh = await request("/auth/web/token/refresh", {
+    method: "POST",
+    cookie: atomicWebCookies,
+  });
+  assert.equal(
+    recoveredWebRefresh.status,
+    200,
+    "a failed refresh rotation must leave the old web refresh token usable",
+  );
+
+  await sql(
+    "INSERT INTO user_role_bindings(id,user_id,role_id,status,granted_at_ms) VALUES('alice-admin','alice','019e0c99-85c9-7c13-a83c-2e00a09d54e3','active',?)",
+    now,
+  );
+  const atomicAdminLogin = await request("/auth/admin/password/login", {
+    method: "POST",
+    body: loginBody,
+  });
+  assert.equal(atomicAdminLogin.status, 200);
+  const atomicAdminPayload = await atomicAdminLogin.json();
+  await sql(`
+    CREATE TRIGGER fail_admin_refresh_rotation_insert
+    BEFORE INSERT ON refresh_tokens
+    WHEN NEW.parent_token_id IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'simulated admin refresh rotation failure');
+    END
+  `);
+  const failedAdminRefresh = await request("/auth/admin/token/refresh", {
+    method: "POST",
+    body: { refreshToken: atomicAdminPayload.data.refreshToken },
+    origin: null,
+  });
+  assert.equal(failedAdminRefresh.status, 500);
+  await sql("DROP TRIGGER fail_admin_refresh_rotation_insert");
+  const recoveredAdminRefresh = await request("/auth/admin/token/refresh", {
+    method: "POST",
+    body: { refreshToken: atomicAdminPayload.data.refreshToken },
+    origin: null,
+  });
+  assert.equal(
+    recoveredAdminRefresh.status,
+    200,
+    "a failed refresh rotation must leave the old admin refresh token usable",
+  );
+
+  const rateLimitedEmail = `rate-${crypto.randomUUID()}@example.test`;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const response = await request("/auth/web/password/login", {
+      method: "POST",
+      body: { email: rateLimitedEmail, password: "wrong-password" },
+    });
+    assert.equal(response.status, 401);
+  }
+  const rateLimited = await request("/auth/web/password/login", {
+    method: "POST",
+    body: { email: rateLimitedEmail, password: "wrong-password" },
+  });
+  assert.equal(rateLimited.status, 429);
+  assert.equal((await rateLimited.json()).error.code, "AUTH.RATE_LIMITED");
+
   console.log(
-    "PASS: HttpOnly cookie login, secure production flags, CORS, CSRF, rotation, replay revocation, logout, malformed credentials and application isolation.",
+    "PASS: HttpOnly cookie login, secure production flags, CORS, CSRF, rotation rollback, replay revocation, persistent login limiting, logout, malformed credentials and application isolation.",
   );
 } finally {
   await mf.dispose();

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { createRequire } from "node:module";
@@ -39,9 +39,11 @@ try {
   }
   const history = execute(fresh, "SELECT COUNT(*) AS count FROM d1_migrations");
   assert.equal(history.status, 0, history.stderr);
+  const migrationCount = JSON.parse(history.stdout)[0].results[0].count;
+  const migrationFiles = await readdir(join(root, "migrations"));
   assert.equal(
-    JSON.parse(history.stdout)[0].results[0].count,
-    15,
+    migrationCount,
+    migrationFiles.filter((name) => name.endsWith(".sql")).length,
     "repeated setup does not reapply migrations",
   );
   const legacy = join(temp, "legacy");

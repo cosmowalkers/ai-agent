@@ -4,7 +4,7 @@ export class AuthError extends Error {
   constructor(
     readonly code: BizCode,
     message: string,
-    readonly status: 401 | 403 | 404 | 409 = 401,
+    readonly status: 401 | 403 | 404 | 409 | 429 = 401,
   ) {
     super(message);
   }
@@ -19,6 +19,9 @@ export const authMethodDisabledError = () =>
 
 export const invalidCredentialsError = () =>
   new AuthError(BizCode.AUTH_INVALID_CREDENTIALS, "Invalid credentials");
+
+export const authRateLimitedError = () =>
+  new AuthError(BizCode.AUTH_RATE_LIMITED, "Too many login attempts", 429);
 
 export const adminRoleRequiredError = () =>
   new AuthError(BizCode.AUTH_FORBIDDEN_APP, "Admin role required", 403);

@@ -5,6 +5,7 @@ import { getApiEnv } from "@/env";
 import type { ApiBindings } from "@/types";
 import {
   authMethodDisabledError,
+  authRateLimitedError,
   invalidCredentialsError,
   webRoleRequiredError,
 } from "./errors";
@@ -16,10 +17,14 @@ import {
   findLoginUserByNormalizedEmail,
   getWebApplicationId,
   getWebRolesForUser,
+  clearLoginFailures,
   insertRefreshToken,
+  recordLoginFailure,
   isPasswordLoginEnabledForWeb,
 } from "./repository";
 import { hashTokenJti } from "./token-hash";
+const loginLimitWindowMs = 5 * 60 * 1000;
+const loginLimitMaxFailures = 10;
 
 export async function handleWebPasswordLogin(params: {
   c: Context<{ Bindings: ApiBindings }>;
@@ -28,6 +33,11 @@ export async function handleWebPasswordLogin(params: {
   const { c, payload } = params;
   const db = getDb(c.env.DB);
   const env = getApiEnv(c.env);
+  const rateKey = `web:${normalizeEmail(payload.email)}:${getIp(c)}`;
+  const fail = async (): Promise<never> => {
+    if (await recordLoginFailure({ db, attemptKey: rateKey, nowMs: Date.now(), windowMs: loginLimitWindowMs }) > loginLimitMaxFailures) throw authRateLimitedError();
+    throw invalidCredentialsError();
+  };
 
   if (!(await isPasswordLoginEnabledForWeb(db))) {
     throw authMethodDisabledError();
@@ -37,9 +47,7 @@ export async function handleWebPasswordLogin(params: {
     db,
     normalizeEmail(payload.email),
   );
-  if (!loginUser) {
-    throw invalidCredentialsError();
-  }
+  if (!loginUser) return fail();
 
   const isPasswordValid = await verifyPasswordHash({
     password: payload.password,
@@ -47,13 +55,14 @@ export async function handleWebPasswordLogin(params: {
     passwordAlgo: loginUser.passwordAlgo,
   });
   if (!isPasswordValid || loginUser.userStatus !== "active") {
-    throw invalidCredentialsError();
+    return fail();
   }
 
   const roles = await getWebRolesForUser(db, loginUser.userId);
   if (!roles.includes("web_user")) {
     throw webRoleRequiredError();
   }
+  await clearLoginFailures({ db, attemptKey: rateKey });
 
   const nowMs = Date.now();
   const refreshExpiresAtMs = nowMs + env.REFRESH_TOKEN_TTL_SEC * 1000;

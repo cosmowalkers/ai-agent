@@ -36,7 +36,6 @@ export async function ensureWorkflowCatalog(db: ApiDb) {
         name: definition.manifest.name,
         description: definition.manifest.description,
         kind: definition.manifest.kind,
-        status: "published",
         currentVersion: definition.manifest.version,
         updatedAtMs: nowMs,
       },
@@ -70,7 +69,9 @@ export function selectWorkflow(params: {
   if (!text || params.scope !== "single_chat") return null;
   const requested = explicitId(text);
   if (requested) {
-    const definition = definitions.find((item) => item.manifest.id === requested);
+    const definition = definitions.find(
+      (item) => item.manifest.id === requested && item.manifest.enabledByDefault,
+    );
     return definition
       ? {
           definition,

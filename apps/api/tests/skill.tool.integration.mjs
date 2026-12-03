@@ -55,6 +55,8 @@ try {
     "0009_agent_message_feedbacks.sql", "0010_agent_proactive_care.sql",
     "0011_memory_integrity.sql", "0012_skills.sql", "0013_skill_runtime.sql",
     "0018_skill_workflow_sessions.sql", "0019_skill_controlled_execution.sql",
+    "0020_skill_tool_replay_output.sql",
+    "0021_auth_login_limits.sql",
   ]) await migrate(name);
   const now = Date.now();
   await db.prepare(
@@ -100,6 +102,7 @@ try {
   });
   assert.equal(completed.status, "completed");
   assert.match(completed.instruction, /小书店/u);
+  await db.prepare("DELETE FROM agent_memories WHERE id='tool-memory'").run();
   const replay = await executeToolTurn({
     ...base,
     sourceMessageId: "tool-completed",
@@ -113,7 +116,7 @@ try {
   );
   assert.equal(
     (await db.prepare("SELECT COUNT(*) AS count FROM skill_runs WHERE skill_kind='tool'").first()).count,
-    3,
+    2,
   );
   assert.equal(
     (await db.prepare("SELECT COUNT(*) AS count FROM skill_audit_events WHERE action='tool.execute'").first()).count >= 2,

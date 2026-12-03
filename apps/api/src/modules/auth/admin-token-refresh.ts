@@ -16,10 +16,8 @@ import { issueAdminTokenPair, verifyRefreshToken } from "./jwt";
 import {
   findRefreshTokenForSession,
   getAdminRolesForUser,
-  insertRefreshToken,
-  markRefreshTokenUsed,
+  rotateRefreshTokenAtomically,
   revokeSession,
-  updateRefreshRotation,
 } from "./repository";
 import { hashTokenJti } from "./token-hash";
 
@@ -70,22 +68,6 @@ export async function handleAdminTokenRefresh(params: {
     throw refreshTokenReplayedError();
   }
 
-  const markedUsed = await markRefreshTokenUsed({
-    db,
-    tokenId: currentToken.tokenId,
-    usedAtMs: nowMs,
-  });
-
-  if (!markedUsed) {
-    await revokeSession({
-      db,
-      sessionId: currentToken.sessionId,
-      revokedAtMs: nowMs,
-      reason: "refresh_token_replay",
-    });
-    throw refreshTokenReplayedError();
-  }
-
   const roles = await getAdminRolesForUser(db, claims.sub);
   if (roles.length === 0) {
     await revokeSession({
@@ -113,24 +95,17 @@ export async function handleAdminTokenRefresh(params: {
     refreshTtlSec: env.REFRESH_TOKEN_TTL_SEC,
   });
 
-  await insertRefreshToken({
-    db,
-    tokenId: tokenPair.refreshJti,
-    sessionId: currentToken.sessionId,
-    jtiHash: await hashTokenJti(tokenPair.refreshJti),
-    parentTokenId: currentToken.tokenId,
-    issuedAtMs: nowMs,
-    expiresAtMs: refreshExpiresAtMs,
-  });
-
-  await updateRefreshRotation({
+  const rotated = await rotateRefreshTokenAtomically({
     db,
     oldTokenId: currentToken.tokenId,
     newTokenId: tokenPair.refreshJti,
     sessionId: currentToken.sessionId,
-    lastSeenAtMs: nowMs,
+    jtiHash: await hashTokenJti(tokenPair.refreshJti),
+    issuedAtMs: nowMs,
     expiresAtMs: refreshExpiresAtMs,
+    usedAtMs: nowMs,
   });
+  if (!rotated) throw refreshTokenReplayedError();
 
   return adminTokenRefreshResponseSchema.parse({
     accessToken: tokenPair.accessToken,

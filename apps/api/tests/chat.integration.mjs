@@ -115,6 +115,8 @@ try {
   await migrate("0013_skill_runtime.sql");
   await migrate("0018_skill_workflow_sessions.sql");
   await migrate("0019_skill_controlled_execution.sql");
+  await migrate("0020_skill_tool_replay_output.sql");
+  await migrate("0021_auth_login_limits.sql");
   assert.deepEqual(
     await db.prepare("SELECT default_prompt, guardrails_prompt FROM user_agent_companions WHERE id='legacy-agent'").first(),
     { default_prompt: null, guardrails_prompt: null },
@@ -482,6 +484,24 @@ try {
   assert.match(capturedPrompt[0].content, /本轮情绪路由/);
   assert.match(capturedPrompt[0].content, /本轮回复策略/);
   assert.match(capturedPrompt[0].content, /本轮关系阶段判断/);
+  const skillResponse = await request(
+    "",
+    "POST",
+    turn("skill-decision", "两个工作机会我很纠结，帮我分析利弊。", first.id),
+  );
+  assert.equal(skillResponse.status, 200);
+  await chatText(skillResponse);
+  await drain();
+  assert.match(capturedPrompt[0].content, /决策澄清/u);
+  assert.equal(
+    (
+      await db.prepare(
+        "SELECT COUNT(*) n FROM skill_runs WHERE conversation_id=? AND skill_id='decision-clarifier'",
+      ).bind(first.id).first()
+    ).n,
+    1,
+    "real chat path records the selected Prompt Skill",
+  );
   const feedbackAssistant = await db.prepare(
     "SELECT id, agent_id FROM agent_conversation_messages WHERE conversation_id=? AND client_message_id='turn-one:assistant'",
   ).bind(first.id).first();
@@ -762,7 +782,7 @@ try {
     ).status,
     409,
   );
-  assert.equal((await data(`/conversations/${first.id}`)).messages.length, 4);
+  assert.equal((await data(`/conversations/${first.id}`)).messages.length, 6);
   assert.ok(
     (await data("/conversations?q=小书店")).conversations.some(
       (row) => row.id === first.id,
@@ -1118,7 +1138,7 @@ try {
     });
     cursor = page.nextCursor;
   } while (cursor);
-  assert.equal(messageIds.size, 49);
+  assert.equal(messageIds.size, 51);
   mode = "redirect";
   const redirected = await request(
     "",
@@ -1313,9 +1333,15 @@ try {
         outgoing.destroy();
       }
     });
-    await new Promise((resolve) => server.listen(8787, "127.0.0.1", resolve));
+    const browserPort = Number(process.env.BROWSER_API_PORT ?? 0);
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(browserPort, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : browserPort;
     console.log(
-      "Isolated browser fixture: http://127.0.0.1:8787 (cow@example.test / cow-browser-test).",
+      `Isolated browser fixture: http://127.0.0.1:${port} (cow@example.test / cow-browser-test).`,
     );
     await new Promise((resolve) => {
       const stop = () => server.close(resolve);

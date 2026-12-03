@@ -79,7 +79,6 @@ export async function ensurePromptCatalog(db: ApiDb) {
         name: skill.manifest.name,
         description: skill.manifest.description,
         kind: "prompt",
-        status: "published",
         currentVersion: skill.manifest.version,
         updatedAtMs: nowMs,
       },

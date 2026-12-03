@@ -74,7 +74,7 @@ route.post("/:sessionId/cancel", async (c) => {
   const cancelled = await cancelConfiguredSkillTurn({
     db,
     userId,
-    conversationId: session.conversationId,
+    sessionId,
   });
   if (!cancelled) throw new HTTPException(409, { message: "Workflow Session 已结束，无法取消" });
   return c.json(buildSuccess({ session: publicSession(cancelled) }, createMeta()));

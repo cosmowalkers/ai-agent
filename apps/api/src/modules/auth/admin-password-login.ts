@@ -6,6 +6,7 @@ import { getApiEnv } from "@/env";
 import type { ApiBindings } from "@/types";
 import {
   adminRoleRequiredError,
+  authRateLimitedError,
   authMethodDisabledError,
   invalidCredentialsError,
 } from "./errors";
@@ -17,10 +18,14 @@ import {
   findLoginUserByNormalizedEmail,
   getAdminApplicationId,
   getAdminRolesForUser,
+  clearLoginFailures,
   insertRefreshToken,
+  recordLoginFailure,
   isPasswordLoginEnabledForAdmin,
 } from "./repository";
 import { hashTokenJti } from "./token-hash";
+const loginLimitWindowMs = 5 * 60 * 1000;
+const loginLimitMaxFailures = 10;
 
 export async function handleAdminPasswordLogin(params: {
   c: Context<{ Bindings: ApiBindings }>;
@@ -29,6 +34,11 @@ export async function handleAdminPasswordLogin(params: {
   const { c, payload } = params;
   const db = getDb(c.env.DB);
   const env = getApiEnv(c.env);
+  const rateKey = `admin:${normalizeEmail(payload.email)}:${getIp(c)}`;
+  const fail = async (): Promise<never> => {
+    if (await recordLoginFailure({ db, attemptKey: rateKey, nowMs: Date.now(), windowMs: loginLimitWindowMs }) > loginLimitMaxFailures) throw authRateLimitedError();
+    throw invalidCredentialsError();
+  };
 
   if (!(await isPasswordLoginEnabledForAdmin(db))) {
     throw authMethodDisabledError();
@@ -39,9 +49,7 @@ export async function handleAdminPasswordLogin(params: {
     normalizeEmail(payload.email),
   );
 
-  if (!loginUser) {
-    throw invalidCredentialsError();
-  }
+  if (!loginUser) return fail();
 
   const isPasswordValid = await verifyPasswordHash({
     password: payload.password,
@@ -50,13 +58,14 @@ export async function handleAdminPasswordLogin(params: {
   });
 
   if (!isPasswordValid || loginUser.userStatus !== "active") {
-    throw invalidCredentialsError();
+    return fail();
   }
 
   const roles = await getAdminRolesForUser(db, loginUser.userId);
   if (roles.length === 0) {
     throw adminRoleRequiredError();
   }
+  await clearLoginFailures({ db, attemptKey: rateKey });
 
   const applicationId = await getAdminApplicationId(db);
   const nowMs = Date.now();

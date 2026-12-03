@@ -12,6 +12,7 @@ import {
   recordWorkflowRun,
   updateWorkflowSessionTurnOwned,
 } from "./workflow-repository";
+import { isSkillEnabledForScope } from "./run-repository";
 import type { WorkflowSelection } from "./workflow-types";
 
 export type WorkflowExecutionResult = {
@@ -26,6 +27,7 @@ export type WorkflowExecutionResult = {
 export async function executeWorkflowTurn(params: {
   db: ApiDb;
   userId: string;
+  agentId?: string;
   conversationId: string;
   userText: string;
   sourceMessageId: string;
@@ -150,6 +152,22 @@ export async function executeWorkflowTurn(params: {
   }
   const definition = selection.definition;
   await ensureWorkflowCatalog(params.db);
+  if (!await isSkillEnabledForScope({
+    db: params.db,
+    skillId: definition.manifest.id,
+    userId: params.userId,
+    agentId: params.agentId,
+    conversationId: params.conversationId,
+  })) {
+    return {
+      instruction: null,
+      selection: null,
+      sessionId: null,
+      status: "skipped",
+      pendingQuestion: null,
+      reused: false,
+    };
+  }
   const state = definition.createInitialState();
   const session = await createWorkflowSession({
     db: params.db,
@@ -158,12 +176,23 @@ export async function executeWorkflowTurn(params: {
     definition,
     state,
   });
-  const output = await definition.runTurn({
-    state,
-    userText: params.userText,
-    isNewSession: true,
-    signal: params.signal,
-  });
+  let output;
+  try {
+    output = await definition.runTurn({
+      state,
+      userText: params.userText,
+      isNewSession: true,
+      signal: params.signal,
+    });
+  } catch (error) {
+    await failWorkflowSession({
+      db: params.db,
+      userId: params.userId,
+      sessionId: session.id,
+    });
+    params.signal.throwIfAborted();
+    throw error;
+  }
   const updated = await updateWorkflowSessionTurnOwned({
     db: params.db,
     userId: params.userId,

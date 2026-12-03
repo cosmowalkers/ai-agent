@@ -77,6 +77,8 @@ try {
     "0013_skill_runtime.sql",
     "0018_skill_workflow_sessions.sql",
     "0019_skill_controlled_execution.sql",
+    "0020_skill_tool_replay_output.sql",
+    "0021_auth_login_limits.sql",
   ]) {
     const migration = await readFile(join(root, "migrations", name), "utf8");
     for (const statement of migration.split(";").filter((part) => part.trim())) {

@@ -12,10 +12,8 @@ import { issueTokenPair, verifyRefreshToken } from "./jwt";
 import {
   findRefreshTokenForSession,
   getWebRolesForUser,
-  insertRefreshToken,
-  markRefreshTokenUsed,
+  rotateRefreshTokenAtomically,
   revokeSession,
-  updateRefreshRotation,
 } from "./repository";
 import { hashTokenJti } from "./token-hash";
 import { getRequestCookie, WEB_REFRESH_TOKEN_COOKIE } from "./web-cookies";
@@ -67,21 +65,6 @@ export async function handleWebTokenRefresh(params: {
     throw refreshTokenReplayedError();
   }
 
-  const markedUsed = await markRefreshTokenUsed({
-    db,
-    tokenId: currentToken.tokenId,
-    usedAtMs: nowMs,
-  });
-  if (!markedUsed) {
-    await revokeSession({
-      db,
-      sessionId: currentToken.sessionId,
-      revokedAtMs: nowMs,
-      reason: "refresh_token_replay",
-    });
-    throw refreshTokenReplayedError();
-  }
-
   const roles = await getWebRolesForUser(db, claims.sub);
   if (!roles.includes("web_user")) {
     await revokeSession({
@@ -109,23 +92,17 @@ export async function handleWebTokenRefresh(params: {
     refreshTtlSec: env.REFRESH_TOKEN_TTL_SEC,
   });
 
-  await insertRefreshToken({
-    db,
-    tokenId: tokenPair.refreshJti,
-    sessionId: currentToken.sessionId,
-    jtiHash: await hashTokenJti(tokenPair.refreshJti),
-    parentTokenId: currentToken.tokenId,
-    issuedAtMs: nowMs,
-    expiresAtMs: refreshExpiresAtMs,
-  });
-  await updateRefreshRotation({
+  const rotated = await rotateRefreshTokenAtomically({
     db,
     oldTokenId: currentToken.tokenId,
     newTokenId: tokenPair.refreshJti,
     sessionId: currentToken.sessionId,
-    lastSeenAtMs: nowMs,
+    jtiHash: await hashTokenJti(tokenPair.refreshJti),
+    issuedAtMs: nowMs,
     expiresAtMs: refreshExpiresAtMs,
+    usedAtMs: nowMs,
   });
+  if (!rotated) throw refreshTokenReplayedError();
 
   return {
     accessToken: tokenPair.accessToken,

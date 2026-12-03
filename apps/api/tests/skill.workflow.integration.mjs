@@ -51,6 +51,8 @@ try {
     "0011_memory_integrity.sql", "0012_skills.sql", "0013_skill_runtime.sql",
     "0018_skill_workflow_sessions.sql",
     "0019_skill_controlled_execution.sql",
+    "0020_skill_tool_replay_output.sql",
+    "0021_auth_login_limits.sql",
   ]) await migrate(name);
   const now = Date.now();
   await db.prepare("INSERT INTO users(id,status,display_name,created_at_ms,updated_at_ms) VALUES('workflow-user','active','Workflow test',?,?)").bind(now, now).run();
@@ -160,6 +162,23 @@ try {
   assert.equal(
     (await db.prepare("SELECT status FROM skill_sessions WHERE id='workflow-session-row'").first()).status,
     "cancelled",
+  );
+  await db.prepare(
+    "INSERT INTO skill_sessions(id,user_id,skill_id,skill_version,conversation_id,chat_scope,binding_source,scope_type,scope_id,status,current_step,state_json,pending_question,revision,expires_at_ms,created_at_ms,updated_at_ms,completed_at_ms) VALUES('workflow-completed-row','workflow-user','long-term-goal-planning','1.0.0','workflow-conversation','single_chat','system','conversation','workflow-conversation','completed','build_plan','{}',NULL,3,?,?,?,?)",
+  ).bind(now + 86_400_000, now, now, now).run();
+  const completedCancelResponse = await app.request(
+    "http://api.test/rpc/skills/sessions/workflow-completed-row/cancel",
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    },
+    env,
+  );
+  assert.equal(completedCancelResponse.status, 409);
+  assert.equal(
+    (await db.prepare("SELECT status FROM skill_sessions WHERE id='workflow-completed-row'").first()).status,
+    "completed",
+    "cancelling a completed Session must not cancel another Session in the same conversation",
   );
   assert.ok(payload.data.runs.some((run) => run.sessionId === firstTurn.sessionId));
   console.log("PASS: Workflow Session API initializes with an authenticated, redacted empty state.");

@@ -1,10 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, ArrowLeft, CircleCheck, Clock3, LoaderCircle, Pause, RotateCcw, X } from "lucide-react";
-import type { SkillRunSummary, SkillSessionSummary, SkillSessionsResponse } from "@repo/contracts";
+import { Activity, ArrowLeft, CircleCheck, Clock3, LoaderCircle, Pause, RotateCcw, ShieldCheck, X } from "lucide-react";
+import type { SkillPermissionGrant, SkillRunSummary, SkillSessionSummary, SkillSessionsResponse } from "@repo/contracts";
 import { WebDashboardGuard } from "@/src/components/web-dashboard-guard";
-import { cancelSkillSession, getSkillSessions } from "@/api/skill/skill.api";
+import {
+  cancelSkillSession,
+  getSkillPermissions,
+  getSkillSessions,
+  updateSkillPermission,
+} from "@/api/skill/skill.api";
 import { ThemeToggle } from "@/providers/theme-provider";
 
 const stepLabels: Record<string, string> = {
@@ -76,11 +81,30 @@ function RunList({ runs }: { runs: SkillRunSummary[] }) {
   </div>;
 }
 
+const permissionLabels = {
+  "memory:read": {
+    skillId: "memory-recall",
+    title: "读取长期记忆",
+    description: "允许记忆检索读取当前 Agent 的有效长期记忆，只用于当前回复。",
+  },
+} as const;
+
+function permissionEnabled(grants: SkillPermissionGrant[], permission: keyof typeof permissionLabels) {
+  return grants.some((grant) =>
+    grant.permission === permission &&
+    grant.scopeType === "user" &&
+    grant.status === "active",
+  );
+}
+
 function SkillsPageContent() {
   const [data, setData] = useState<SkillSessionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [grants, setGrants] = useState<SkillPermissionGrant[]>([]);
+  const [controlledError, setControlledError] = useState("");
+  const [controlledPending, setControlledPending] = useState(false);
   const load = useCallback(async (signal?: AbortSignal) => {
     setError("");
     try {
@@ -96,6 +120,15 @@ function SkillsPageContent() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+  const loadControlled = useCallback(async () => {
+    const permissionData = await getSkillPermissions();
+    setGrants(permissionData.grants);
+  }, []);
+  useEffect(() => {
+    void loadControlled().catch((cause) => {
+      setControlledError(cause instanceof Error ? cause.message : "读取受控 Skill 状态失败");
+    });
+  }, [loadControlled]);
   async function cancel(session: SkillSessionSummary) {
     if (pendingId) return;
     setPendingId(session.id);
@@ -106,6 +139,28 @@ function SkillsPageContent() {
       setError(cause instanceof Error ? cause.message : "取消任务失败");
     } finally {
       setPendingId(null);
+    }
+  }
+  async function togglePermission(permission: keyof typeof permissionLabels) {
+    if (controlledPending) return;
+    setControlledPending(true);
+    setControlledError("");
+    try {
+      const current = permissionEnabled(grants, permission);
+      const result = await updateSkillPermission({
+        skillId: permissionLabels[permission].skillId,
+        permission,
+        scopeType: "user",
+        enabled: !current,
+      });
+      setGrants((previous) => {
+        const without = previous.filter((grant) => !(grant.permission === permission && grant.scopeType === "user"));
+        return result.grant ? [...without, result.grant] : without;
+      });
+    } catch (cause) {
+      setControlledError(cause instanceof Error ? cause.message : "更新权限失败");
+    } finally {
+      setControlledPending(false);
     }
   }
   const active = data?.sessions.filter((session) => session.status === "active" || session.status === "waiting_user") ?? [];
@@ -121,6 +176,22 @@ function SkillsPageContent() {
         {active.length ? <div className="skill-session-grid">{active.map((session) => <SessionCard key={session.id} session={session} onCancel={(item) => void cancel(item)} />)}</div> : <div className="skills-empty"><Pause size={20} /><p>下一次输入“帮我规划未来三个月的英语学习目标”，就会从这里开始。</p><span>普通的明天计划仍然会使用单轮 Prompt Skill。</span></div>}
       </section>
       <section className="skills-section skills-history"><div className="skills-section-heading"><div><span>运行记录</span><h2>每一步都可以追溯</h2></div><span className="skills-section-count">{data?.runs.length ?? 0} runs</span></div><RunList runs={data?.runs ?? []} /></section>
+      <section className="skills-section"><div className="skills-section-heading"><div><span>执行权限</span><h2>每项能力单独授权</h2></div><span className="skills-section-count">L1 / L2</span></div>
+        <div className="controlled-grid">
+          {(Object.keys(permissionLabels) as Array<keyof typeof permissionLabels>).map((permission) => {
+            const item = permissionLabels[permission];
+            const enabled = permissionEnabled(grants, permission);
+            return <div className="controlled-card" key={permission}>
+              <div className="controlled-card-icon"><ShieldCheck size={18} /></div>
+              <div className="controlled-card-copy"><strong>{item.title}</strong><p>{item.description}</p><code>{permission}</code></div>
+              <button className={`permission-switch ${enabled ? "is-on" : ""}`} role="switch" aria-checked={enabled} disabled={controlledPending} onClick={() => void togglePermission(permission)}><span /></button>
+            </div>;
+          })}
+        </div>
+      </section>
+      <section className="skills-section"><div className="skills-section-heading"><div><span>后台任务</span><h2>目标复盘提醒</h2></div><span className="skills-section-count">后续开放</span></div>
+        <div className="skills-empty"><Pause size={20} /><p>后台定时提醒暂未开放。</p><span>当前先完成受控记忆检索；定时任务、Cron 和主动消息会在后续阶段重新启用。</span></div>
+      </section>
     </div>}
     {pendingId && <div className="skills-toast" role="status">正在取消任务…</div>}
   </main>;

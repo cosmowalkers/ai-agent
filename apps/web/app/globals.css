@@ -479,6 +479,29 @@ html[data-theme="dark"] {
 .skill-run-row time { flex: 0 0 auto; }
 .skills-error { width: min(1080px, 100%); margin: 24px auto -30px; }
 .skills-toast { position: fixed; right: 24px; bottom: 24px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); font-size: 12px; }
+.controlled-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.controlled-card { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 17px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.controlled-card-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px; border-radius: 9px; background: var(--brand-soft); color: var(--brand); }
+.controlled-card-copy { min-width: 0; flex: 1; }
+.controlled-card-copy strong { font-size: 13px; font-weight: 600; }
+.controlled-card-copy p { margin-top: 5px; color: var(--muted-ink); font-size: 11px; line-height: 1.6; }
+.controlled-card-copy code { display: block; margin-top: 8px; color: var(--brand); font-size: 10px; }
+.permission-switch { position: relative; width: 44px; min-width: 44px; height: 44px; display: flex; align-items: center; border: 0; border-radius: 8px; background: transparent; }
+.permission-switch::before { content: ""; position: absolute; inset: 11px 0; border-radius: 20px; background: var(--line); }
+.permission-switch span { position: relative; z-index: 1; width: 18px; height: 18px; margin-left: 3px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px #0002; transition: transform 180ms var(--motion-ease); }
+.permission-switch.is-on::before { background: var(--brand); }
+.permission-switch.is-on span { transform: translateX(20px); }
+.background-job-form { padding: 18px; border: 1px solid color-mix(in oklch, var(--brand) 25%, var(--line)); border-radius: 14px; background: color-mix(in oklch, var(--brand-soft) 38%, var(--surface)); }
+.background-job-form-heading { display: flex; gap: 11px; color: var(--brand); }
+.background-job-form-heading > div { flex: 1; min-width: 0; }
+.background-job-form-heading strong { color: var(--foreground); font-size: 13px; font-weight: 600; }
+.background-job-form-heading p { margin-top: 4px; color: var(--muted-ink); font-size: 11px; line-height: 1.6; }
+.background-job-fields { display: grid; grid-template-columns: minmax(170px, .8fr) minmax(200px, 1.2fr) auto; align-items: end; gap: 12px; margin-top: 16px; }
+.background-job-fields .field { gap: 5px; font-size: 11px; }
+.background-job-fields input { min-height: 42px; font-size: 13px; }
+.background-job-fields .button { min-height: 42px; padding-inline: 15px; font-size: 12px; }
+.skills-error-inline { margin-top: 12px; }
+.skill-job-cancel { min-height: 36px; flex: 0 0 auto; }
 @media (max-width: 700px) {
   .skills-page { padding: 20px 16px 40px; }
   .skills-content { margin-top: 34px; }
@@ -486,6 +509,8 @@ html[data-theme="dark"] {
   .skill-session-grid { grid-template-columns: 1fr; }
   .skills-section-heading { align-items: flex-start; }
   .skills-section-count { padding-top: 3px; }
+  .controlled-grid { grid-template-columns: 1fr; }
+  .background-job-fields { grid-template-columns: 1fr; }
 }
 .workspace-overlay { background: oklch(.15 .015 235 / .32); }
 .workspace-dialog { padding: 0; gap: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; box-shadow: 0 24px 96px -32px oklch(.12 .02 235 / .36); max-height: calc(100dvh - 64px); }

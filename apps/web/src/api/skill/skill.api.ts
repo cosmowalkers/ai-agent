@@ -1,5 +1,8 @@
 import type {
   ApiResponse,
+  SkillBackgroundJob,
+  SkillPermissionGrant,
+  SkillPermissionUpdate,
   SkillSessionsResponse,
   SkillSessionSummary,
 } from "@repo/contracts";
@@ -25,3 +28,31 @@ export const cancelSkillSession = (sessionId: string) =>
   request<{ session: SkillSessionSummary }>(`/${encodeURIComponent(sessionId)}/cancel`, {
     method: "POST",
   });
+
+export const getSkillPermissions = () =>
+  request<{ grants: SkillPermissionGrant[] }>("/permissions");
+
+export const updateSkillPermission = (payload: SkillPermissionUpdate) =>
+  request<{ grant: SkillPermissionGrant | null }>("/permissions", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+
+export const getBackgroundJobs = () =>
+  request<{ jobs: SkillBackgroundJob[] }>("/background-jobs");
+
+export const createBackgroundJob = (payload: {
+  scheduledAtMs: number;
+  agentId?: string;
+  note?: string;
+}) =>
+  request<{ job: SkillBackgroundJob }>("/background-jobs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const cancelBackgroundJob = (jobId: string) =>
+  request<{ job: SkillBackgroundJob }>(
+    `/background-jobs/${encodeURIComponent(jobId)}/cancel`,
+    { method: "POST" },
+  );

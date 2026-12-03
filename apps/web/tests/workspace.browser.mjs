@@ -7,8 +7,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 // Requires an already running Next server and agent-browser. No API or account needed.
-// node tests/workspace.browser.mjs http://127.0.0.1:3100 [native-agent-browser-path]
-const origin = new URL(process.argv[2] ?? "http://127.0.0.1:3100");
+// node tests/workspace.browser.mjs http://localhost:3000 [native-agent-browser-path]
+const origin = new URL(process.argv[2] ?? "http://localhost:3000");
 assert.ok(["127.0.0.1", "localhost"].includes(origin.hostname), "Use a local Next server");
 const windowsBinary = path.join(path.dirname(process.execPath), "node_modules/agent-browser/bin/agent-browser-win32-x64.exe");
 const binary = process.argv[3] ?? (existsSync(windowsBinary) ? windowsBinary : "agent-browser");
@@ -40,6 +40,14 @@ try {
   browser("--init-script", fixturePath, "open", new URL("/chat?c=c0", origin).href);
   browser("set", "viewport", "1280", "900");
   wait('document.querySelectorAll(".desktop-sidebar .history-row").length === 40 && document.querySelectorAll(".assistant-message").length === 2');
+  browser("fill", "#chat-input", "/");
+  wait('document.querySelector("#skill-command-menu")');
+  check('document.querySelectorAll("#skill-command-menu [role=option]").length === 5', "skill menu: shows current single-chat Prompt, Workflow and Tool skills");
+  browser("fill", "#chat-input", "/decision");
+  check('document.querySelectorAll("#skill-command-menu [role=option]").length === 1 && document.querySelector("#skill-command-menu").textContent.includes("决策澄清")', "skill menu: filters by skill id");
+  browser("press", "Enter");
+  check('document.querySelector("#chat-input").value === "/decision-clarifier "', "skill menu: keyboard selection inserts the explicit command");
+  browser("fill", "#chat-input", "");
   browser("snapshot", "-i");
   click(".desktop-sidebar .load-more");
   wait('document.querySelectorAll(".desktop-sidebar .history-row").length === 47');
@@ -145,7 +153,9 @@ try {
   wait('document.querySelector(".settings-dialog").textContent.includes("用户喜欢在周末逛书店")');
   check(`${requests}.filter(r => r.path === "/rpc/chat/memories" && r.method === "GET").length >= 3`, "F22: reopening settings refreshes memories written after the first read");
   tab("家庭主动消息");
+  wait('document.querySelector(".care-fields")?.disabled === false');
   evaluate("window.__webAudit.holdSave = true; window.__webAudit.holdGenerate = true; window.__careStart = window.__webAudit.requests.length");
+  browser("fill", ".care-fields textarea", carePrompt);
   button("保存并生成一条");
   wait(`${requests}.slice(window.__careStart).some(r => r.method === "PATCH")`);
   check('document.querySelector(".care-fields").disabled && document.querySelector(\'[aria-label="关闭设置"]\').disabled', "F20: pending care save locks edits and close");
@@ -182,6 +192,17 @@ try {
   wait('document.querySelector(".chat-messages").textContent.includes("Synthetic care message")');
   check('document.querySelector("#chat-input").value === "next draft during stream" && [...document.querySelectorAll(".assistant-message")].filter(e => e.textContent.includes("Synthetic streaming completed")).length === 1', "finish: persisted feedback capability appears immediately; reply and draft survive reconciliation");
   check('document.querySelectorAll(".desktop-sidebar .history-row").length === 47', "F14: care and stream refreshes retain paginated sidebar");
+  click(".header-settings");
+  tab("模型服务");
+  browser("find", "role", "switch", "click", "--name", "启用自定义模型", "--exact");
+  browser("find", "role", "textbox", "fill", "--name", "API Key 配置保存在当前浏览器，聊天时经父子模拟器服务转发至你指定的模型服务，不同步保存到账户。", "browser-e2e-key");
+  button("保存配置");
+  wait('document.querySelector(".settings-dialog").textContent.includes("配置已保存")');
+  click('[aria-label="关闭设置"]');
+  browser("fill", "#chat-input", "custom model smoke test");
+  browser("press", "Enter");
+  wait(`${requests}.some(r => r.path === "/rpc/chat" && r.payload?.llmConfig?.apiKey === "browser-e2e-key")`);
+  check(`${requests}.some(r => r.path === "/rpc/chat" && r.payload?.llmConfig?.apiKey === "browser-e2e-key")`, "custom model: saved API Key is sent only in the chat request payload");
   click(".header-settings");
   tab("家庭主动消息");
   wait('document.querySelector(".care-fields")?.disabled === false');

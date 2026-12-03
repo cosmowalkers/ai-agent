@@ -95,14 +95,23 @@
       if (!stored.some((item) => item.clientMessageId === lastUser.id)) stored.push(message(`db-${lastUser.id}`, "user", lastUser.parts[0].text, Date.now(), { clientMessageId: lastUser.id }));
       if (!reply) { reply = message(`db-reply-${lastUser.id}`, "assistant", "", Date.now() + 1, { clientMessageId: `${lastUser.id}:assistant` }); stored.push(reply); }
       const encoder = new TextEncoder();
+      const assistantId = `${lastUser.id}:assistant`;
+      const emit = (value) => encoder.encode(`data: ${JSON.stringify(value)}\n\n`);
       return new Response(new ReadableStream({
         async start(controller) {
-          controller.enqueue(encoder.encode("Synthetic streaming "));
+          reply.content = "Synthetic streaming";
+          reply.status = "streaming";
+          controller.enqueue(emit({ type: "start", messageId: assistantId }));
+          controller.enqueue(emit({ type: "text-start", id: assistantId }));
+          controller.enqueue(emit({ type: "text-delta", id: assistantId, delta: "Synthetic streaming " }));
           await wait("holdStream");
           reply.content = "Synthetic streaming completed"; reply.status = "completed";
-          controller.enqueue(encoder.encode("completed")); controller.close();
+          controller.enqueue(emit({ type: "text-delta", id: assistantId, delta: "completed" }));
+          controller.enqueue(emit({ type: "text-end", id: assistantId }));
+          controller.enqueue(emit({ type: "finish", finishReason: "stop" }));
+          controller.close();
         },
-      }), { headers: { "content-type": "text/plain; charset=utf-8" } });
+      }), { headers: { "content-type": "text/event-stream" } });
     }
     return json(`Unexpected synthetic endpoint: ${path}`, 500);
   };

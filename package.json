@@ -8,6 +8,8 @@
     "dev:web": "turbo run dev --filter=web",
     "dev:admin": "turbo run dev --filter=admin",
     "dev:api": "turbo run dev --filter=api",
+    "bench:health": "node scripts/bench/health-concurrency.mjs",
+    "test:e2e:preflight": "node scripts/bench/e2e-preflight.mjs",
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",

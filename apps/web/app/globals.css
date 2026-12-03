@@ -229,12 +229,18 @@ html[data-theme="dark"] {
 .chat-composer textarea { resize: none; width: 100%; min-height: 60px; max-height: 200px; font-size: 16px; line-height: 1.8; background: transparent; outline: none; display: block; color: var(--foreground); scrollbar-width: thin; }
 .chat-composer textarea::placeholder { color: var(--muted-ink); }
 .skill-command-menu { position: absolute; z-index: 10; right: 15px; bottom: calc(100% + 8px); left: 15px; padding: 7px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 10px 30px -14px oklch(.25 .02 235 / .35); }
-.skill-command-menu-title { padding: 5px 9px 6px; color: var(--muted-ink); font-size: 11px; font-weight: 600; }
+.skill-command-menu-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 9px 6px; color: var(--muted-ink); font-size: 11px; font-weight: 600; }
+.skill-command-menu-title strong { color: var(--foreground); font-size: 12px; font-weight: 650; }
+.skill-command-menu-title span { font-size: 10px; font-weight: 500; }
 .skill-command-option { display: flex; width: 100%; flex-direction: column; gap: 3px; padding: 9px; border-radius: 9px; color: var(--foreground); text-align: left; }
 .skill-command-option[data-active="true"], .skill-command-option:hover { background: var(--soft); }
 .skill-command-option-main { display: flex; align-items: center; gap: 8px; }
 .skill-command-option strong { font-size: 13px; font-weight: 650; }
 .skill-command-option code { color: var(--brand); font-size: 11px; }
+.skill-kind-badge { margin-left: auto; padding: 2px 6px; border-radius: 999px; font-size: 9px; line-height: 1.2; letter-spacing: .02em; }
+.skill-kind-prompt { background: color-mix(in oklch, var(--brand) 12%, var(--surface)); color: var(--brand); }
+.skill-kind-workflow { background: color-mix(in oklch, #8b6f47 13%, var(--surface)); color: #8b6f47; }
+.skill-kind-tool { background: color-mix(in oklch, #377c6b 13%, var(--surface)); color: #377c6b; }
 .skill-command-option small { color: var(--muted-ink); font-size: 11px; }
 .skill-command-menu-hint { padding: 6px 9px 3px; color: var(--muted-ink); font-size: 10px; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }

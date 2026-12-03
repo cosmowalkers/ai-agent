@@ -124,6 +124,26 @@ try {
   evaluate("window.__webAudit.failMemory = false");
   button("重新读取记忆");
   wait('!document.querySelector(".settings-dialog").textContent.includes("Synthetic memory read failed")');
+  click('[aria-label="关闭设置"]');
+  wait('!document.querySelector(".settings-dialog")');
+  evaluate(`window.__webAudit.memories = [{
+    id: "new-memory",
+    agentId: "test-agent",
+    type: "偏好",
+    content: "用户喜欢在周末逛书店",
+    importance: 4,
+    status: "active",
+    sourceMessageId: null,
+    sourceExcerpt: null,
+    sourceCreatedAtMs: null,
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now()
+  }]`);
+  click(".header-settings");
+  wait('document.querySelector(".settings-dialog")');
+  tab("家庭记忆");
+  wait('document.querySelector(".settings-dialog").textContent.includes("用户喜欢在周末逛书店")');
+  check(`${requests}.filter(r => r.path === "/rpc/chat/memories" && r.method === "GET").length >= 3`, "F22: reopening settings refreshes memories written after the first read");
   tab("家庭主动消息");
   evaluate("window.__webAudit.holdSave = true; window.__webAudit.holdGenerate = true; window.__careStart = window.__webAudit.requests.length");
   button("保存并生成一条");

@@ -14,6 +14,7 @@
   });
   const fixture = window.__webAudit = {
     requests: [], failMemory: false, failEvents: false, failPlan: false,
+    memories: [],
     holdSave: false, holdGenerate: false, unread: false, events: [],
     plan: { id: "plan", agentId: "test-agent", enabled: true, frequency: "daily",
       preferredTime: "21:30", scenes: ["night"], tone: "gentle", customPrompt: null },
@@ -44,7 +45,7 @@
     fixture.requests.push({ path, method: request.method, query: url.search, payload });
     if (path === "/rpc/user/profile") return json({ id: "synthetic", name: "Synthetic QA", email: "qa@example.test" });
     if (path === "/rpc/chat/workspace") return json({ agentId: "test-agent", memoryEnabled: true });
-    if (path === "/rpc/chat/memories") return fixture.failMemory ? json("Synthetic memory read failed", 500) : json({ memories: [], nextCursor: null });
+    if (path === "/rpc/chat/memories") return fixture.failMemory ? json("Synthetic memory read failed", 500) : json({ memories: fixture.memories, nextCursor: null });
     if (path === "/rpc/chat/conversations") {
       const second = url.searchParams.has("cursor");
       return json({ conversations: Array.from({ length: second ? 7 : 40 }, (_, index) => conversation(index + (second ? 40 : 0))), nextCursor: second ? null : "page-two" });

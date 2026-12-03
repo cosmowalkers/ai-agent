@@ -69,7 +69,8 @@ function careFields(plan: UpsertAgentCarePlanRequest): UpsertAgentCarePlanReques
     scenes: plan.scenes, tone: plan.tone, customPrompt: plan.customPrompt };
 }
 
-function SettingsPanel({ onUpdated, onCareGenerated, onPendingChange }: {
+function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
+  open: boolean;
   onUpdated?: () => void;
   onCareGenerated?: (event: AgentCareEvent) => void;
   onPendingChange: (pending: boolean) => void;
@@ -88,8 +89,11 @@ function SettingsPanel({ onUpdated, onCareGenerated, onPendingChange }: {
   const [careNotice, setCareNotice] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<AgentMemory | "all" | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const workspace = useSettingsResource(visited.includes("memory") || visited.includes("care"), getWorkspace);
-  const memoryPage = useSettingsResource(visited.includes("memory"), getMemories);
+  // SettingsPanel stays mounted while the Radix dialog is closed. Include the
+  // dialog state in the resource gate so reopening the panel always refreshes
+  // memories that may have been written by the chat turn's background task.
+  const workspace = useSettingsResource(open && (visited.includes("memory") || visited.includes("care")), getWorkspace);
+  const memoryPage = useSettingsResource(open && visited.includes("memory"), getMemories);
   const agentId = workspace.data?.agentId ?? "";
   const loadCarePlan = useCallback(() => getAgentCarePlan(agentId), [agentId]);
   const loadCareEvents = useCallback(() => getAgentCareEvents(agentId), [agentId]);
@@ -314,7 +318,7 @@ export function SettingsDialog({ open, onOpenChange, onCloseAutoFocus, onUpdated
         <div><DialogTitle>家庭设置</DialogTitle><DialogDescription>让周野更懂爸爸、妈妈、奶奶和你们家的节奏。</DialogDescription></div>
         <DialogClose asChild><button className="icon-button" aria-label="关闭设置" disabled={pending}><X size={20} /></button></DialogClose>
       </header>
-      <SettingsPanel onUpdated={onUpdated} onCareGenerated={onCareGenerated} onPendingChange={setPending} />
+      <SettingsPanel open={open} onUpdated={onUpdated} onCareGenerated={onCareGenerated} onPendingChange={setPending} />
     </DialogContent>
   </Dialog>;
 }

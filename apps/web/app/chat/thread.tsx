@@ -27,34 +27,57 @@ import { useHistoryScrollAnchor } from "./use-history-scroll-anchor";
 
 const replyAnimation = { animation: "fadeIn", duration: 160, sep: "word", stagger: 0, easing: "ease-out" } as const;
 
-const singleChatSkillCommands = [
+type ChatSkillKind = "prompt" | "workflow" | "tool";
+
+const chatSkillCommands: ReadonlyArray<{
+  id: string;
+  name: string;
+  description: string;
+  kind: ChatSkillKind;
+  kindLabel: string;
+}> = [
   {
     id: "active-listening",
     name: "主动倾听",
     description: "先接住感受，暂时不急着给建议",
+    kind: "prompt",
+    kindLabel: "Prompt",
   },
   {
     id: "decision-clarifier",
     name: "决策澄清",
     description: "梳理选项、约束和取舍",
+    kind: "prompt",
+    kindLabel: "Prompt",
   },
   {
     id: "goal-breakdown",
     name: "目标拆解",
     description: "把目标变成现在能开始的步骤",
+    kind: "prompt",
+    kindLabel: "Prompt",
   },
   {
     id: "long-term-goal-planning",
     name: "长期目标规划",
     description: "分多轮收集信息，形成阶段计划",
+    kind: "workflow",
+    kindLabel: "Workflow",
   },
-] as const;
+  {
+    id: "memory-recall",
+    name: "记忆检索",
+    description: "读取当前 Agent 的长期记忆 · 需先授权",
+    kind: "tool",
+    kindLabel: "Tool",
+  },
+];
 
 function skillCommandQuery(value: string) {
   const input = value.trimStart();
-  const directCommand = /^\/([a-z0-9-]*)$/iu.exec(input);
+  const directCommand = /^\/([a-z0-9-]*)\s*$/iu.exec(input);
   if (directCommand) return directCommand[1]!.toLocaleLowerCase();
-  const skillCommand = /^\/skill(?:\s+([a-z0-9-]*))?$/iu.exec(input);
+  const skillCommand = /^\/skill(?:\s+([a-z0-9-]*))?\s*$/iu.exec(input);
   return skillCommand ? (skillCommand[1] ?? "").toLocaleLowerCase() : null;
 }
 
@@ -448,7 +471,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const skillQuery = skillCommandQuery(draft);
   const skillSuggestions = skillQuery === null
     ? []
-    : singleChatSkillCommands.filter((skill) =>
+    : chatSkillCommands.filter((skill) =>
       skill.id.includes(skillQuery) || skill.name.includes(skillQuery),
     );
   const skillMenuVisible =
@@ -598,8 +621,11 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const composer = <div className={`composer-area ${empty ? "composer-empty" : ""}`}>
     <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <label className="sr-only" htmlFor="chat-input">给周野的消息</label>
-      {skillMenuVisible && <div id="skill-command-menu" className="skill-command-menu" role="listbox" aria-label="选择回复方法">
-        <div className="skill-command-menu-title">选择回复方法</div>
+      {skillMenuVisible && <div id="skill-command-menu" className="skill-command-menu" role="listbox" aria-label="选择 Skill">
+        <div className="skill-command-menu-title">
+          <strong>选择 Skill</strong>
+          <span>当前单聊可用</span>
+        </div>
         {skillSuggestions.map((skill, index) => <button
           type="button"
           role="option"
@@ -614,6 +640,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
           <span className="skill-command-option-main">
             <strong>{skill.name}</strong>
             <code>/{skill.id}</code>
+            <span className={`skill-kind-badge skill-kind-${skill.kind}`}>{skill.kindLabel}</span>
           </span>
           <small>{skill.description}</small>
         </button>)}

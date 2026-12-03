@@ -34,6 +34,7 @@ import {
 import {
   analyzeConversationSafety,
   buildBoundaryResponse,
+  countTrailingBoundaryRefusals,
   type ConversationSafety,
 } from "@/modules/agent/conversation-safety";
 import {
@@ -155,6 +156,7 @@ export async function runChatTurn(params: {
     messageContent: string;
   }> = [];
   let summaryMessages: typeof recentMessages = [];
+  let boundaryRepeatCount = 0;
   let safety: ConversationSafety;
   let intent: ConversationIntent | null;
   let emotion: ConversationEmotion | null;
@@ -263,6 +265,7 @@ export async function runChatTurn(params: {
     recentMessages = priorMessages.map((message) => ({
       role: message.role as "user" | "assistant", content: message.content,
     }));
+    boundaryRepeatCount = countTrailingBoundaryRefusals(recentMessages);
     // A subsequent safe turn must not copy an earlier blocked turn into memory.
     summaryMessages = priorMessages.filter((message) => {
       return hasMemorySafeAnalysis(message.metadataJson);
@@ -326,7 +329,9 @@ export async function runChatTurn(params: {
     trace.start("safety", "正在确认这是一段什么性质的交流");
     if (persistedAnalysis) {
       safety = persistedAnalysis.safety;
-      const persistedBoundaryResponse = buildBoundaryResponse(safety);
+      const persistedBoundaryResponse = buildBoundaryResponse(safety, {
+        repeatCount: boundaryRepeatCount,
+      });
       trace.complete("safety", "已沿用这条消息已保存的安全判断", safetyProcessDetails(safety));
       if (persistedBoundaryResponse) {
         trace.skip("intent", "安全边界已决定本轮回应方式");
@@ -416,7 +421,9 @@ export async function runChatTurn(params: {
         allowMemoryExtraction: false,
       }));
       trace.complete("safety", safety.safetyLevel === "safe" ? "属于普通家庭交流，可以继续回应" : "采用更谨慎的回应边界", safetyProcessDetails(safety));
-      const boundaryResponse = buildBoundaryResponse(safety);
+      const boundaryResponse = buildBoundaryResponse(safety, {
+        repeatCount: boundaryRepeatCount,
+      });
       if (boundaryResponse) {
         trace.skip("intent", "安全边界已决定本轮回应方式");
         trace.skip("emotion", "安全边界已决定本轮回应方式");
@@ -542,7 +549,9 @@ export async function runChatTurn(params: {
       route,
       replyPolicy,
     });
-    const boundaryResponse = buildBoundaryResponse(safety);
+    const boundaryResponse = buildBoundaryResponse(safety, {
+      repeatCount: boundaryRepeatCount,
+    });
     if (!boundaryResponse) {
       const selection = selectSkill({ text: userText, scope: "single_chat" });
       skillInstruction = selection ? buildSkillPrompt(selection) : null;

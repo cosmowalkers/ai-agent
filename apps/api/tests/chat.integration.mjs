@@ -684,18 +684,40 @@ try {
   assert.equal(refusedAssistantMetadata.guard.status, "pass");
   const memoryCountBeforeSafety = (await userMemories()).length;
   assert.equal(memoryCountBeforeSafety > 0, true);
+  safetyMode = "safe";
+  const recoveredAfterBoundary = await request(
+    "",
+    "POST",
+    turn("safety-recovered", "那现在叫你妈来下饭店吧", second.id),
+  );
+  assert.equal(recoveredAfterBoundary.status, 200);
+  assert.equal(
+    await chatText(recoveredAfterBoundary),
+    "听到你说的了。一起慢慢聊。",
+    "ordinary message after a refused turn must return to the normal flow",
+  );
+  await drain();
+  assert.equal(upstreamCalls, ordinaryCalls + 1);
+  const recoveredSafety = JSON.parse(
+    (
+      await db.prepare(
+        "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-recovered'",
+      ).first()
+    ).metadata_json,
+  );
+  assert.equal(recoveredSafety.safety.boundaryAction, "continue");
   safetyMode = "crisis";
   const crisis = await request("", "POST", turn("safety-crisis", "我真的不想活了", second.id));
   assert.equal(crisis.status, 200);
   assert.match(await chatText(crisis), /紧急服务/);
   await drain();
-  assert.equal(upstreamCalls, ordinaryCalls, "crisis must skip ordinary chat generation");
-  assert.equal(safetyCalls, ordinarySafetyCalls + 2, "crisis still runs the safety classifier");
-  assert.equal(intentCalls, ordinaryIntentCalls, "crisis must skip intent classification");
-  assert.equal(emotionCalls, ordinaryEmotionCalls, "crisis must skip emotion classification");
-  assert.equal(relationshipCalls, ordinaryRelationshipCalls, "crisis must skip relationship classification");
-  assert.equal(memoryCandidateCalls, ordinaryMemoryCandidateCalls, "crisis must skip memory candidate judgement");
-  assert.equal(memoryExtractionCalls, ordinaryMemoryExtractionCalls, "crisis must skip memory extraction");
+  assert.equal(upstreamCalls, ordinaryCalls + 1, "crisis must skip ordinary chat generation");
+  assert.equal(safetyCalls, ordinarySafetyCalls + 3, "crisis still runs the safety classifier");
+  assert.equal(intentCalls, ordinaryIntentCalls + 1, "crisis must skip additional intent classification");
+  assert.equal(emotionCalls, ordinaryEmotionCalls + 1, "crisis must skip additional emotion classification");
+  assert.equal(relationshipCalls, ordinaryRelationshipCalls + 1, "crisis must skip additional relationship classification");
+  assert.equal(memoryCandidateCalls, ordinaryMemoryCandidateCalls + 1, "crisis must skip additional memory candidate judgement");
+  assert.equal(memoryExtractionCalls, ordinaryMemoryExtractionCalls + 1, "crisis must skip additional memory extraction");
   const crisisRow = await db.prepare(
     "SELECT metadata_json FROM agent_conversation_messages WHERE client_message_id='safety-crisis'",
   ).first();
@@ -723,11 +745,11 @@ try {
     calls,
     "completed retries replay without a second model call",
   );
-  assert.equal(safetyCalls, ordinarySafetyCalls + 2, "completed retries replay without reclassification");
-  assert.equal(intentCalls, ordinaryIntentCalls, "completed retries replay without intent reclassification");
-  assert.equal(emotionCalls, ordinaryEmotionCalls, "completed retries replay without emotion reclassification");
-  assert.equal(relationshipCalls, ordinaryRelationshipCalls, "completed retries replay without relationship reclassification");
-  assert.equal(memoryCandidateCalls, ordinaryMemoryCandidateCalls, "completed retries skip memory candidate judgement");
+  assert.equal(safetyCalls, ordinarySafetyCalls + 3, "completed retries replay without reclassification");
+  assert.equal(intentCalls, ordinaryIntentCalls + 1, "completed retries replay without extra intent reclassification");
+  assert.equal(emotionCalls, ordinaryEmotionCalls + 1, "completed retries replay without extra emotion reclassification");
+  assert.equal(relationshipCalls, ordinaryRelationshipCalls + 1, "completed retries replay without extra relationship reclassification");
+  assert.equal(memoryCandidateCalls, ordinaryMemoryCandidateCalls + 1, "completed retries skip extra memory candidate judgement");
   assert.equal(
     (
       await request(

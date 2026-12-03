@@ -43,6 +43,11 @@ const singleChatSkillCommands = [
     name: "目标拆解",
     description: "把目标变成现在能开始的步骤",
   },
+  {
+    id: "long-term-goal-planning",
+    name: "长期目标规划",
+    description: "分多轮收集信息，形成阶段计划",
+  },
 ] as const;
 
 function skillCommandQuery(value: string) {

@@ -7,8 +7,9 @@
       }
     ],
     "strictNullChecks": true,
+    "types": ["@cloudflare/workers-types"],
     "paths": {
-      "@/*": ["./*"],
+      "@/*": ["./*", "../api/src/*"],
       "@/api/*": ["./src/api/*"],
       "@/env.server": ["./src/env.server"],
       "@/env.client": ["./src/env.client"],

@@ -9,6 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { clearLocalLlmConfig, readLocalLlmConfig, saveLocalLlmConfig, type LocalLlmConfig } from "@/auth/local-llm-config";
 import { deleteMemory, getMemories, getWorkspace, updateMemoryEnabled } from "@/api/chat/chat.api";
 import { generateAgentCareEvent, getAgentCareEvents, getAgentCarePlan, updateAgentCarePlan } from "@/api/agent/care.api";
+import { testModelConnection } from "@/api/system/model.api";
 
 const defaultConfig: LocalLlmConfig = {
   enabled: false, providerName: "自定义服务", baseURL: "https://api.deepseek.com/v1",
@@ -38,6 +39,12 @@ const memoryTypeLabels: Record<string, string> = {
 
 function getMemoryTypeLabel(type: string) {
   return memoryTypeLabels[type] ?? (/[\u3400-\u9fff]/u.test(type) ? type : "其他记忆");
+}
+
+function cleanMemoryContent(content: string) {
+  return content
+    .replace(/^\[(?:family_context|relationship_context|preset_family)\]\s*/iu, "")
+    .trim();
 }
 type Notice = { error?: boolean; text: string };
 
@@ -80,6 +87,7 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
   const [compact, setCompact] = useState(false);
   const [config, setConfig] = useState<LocalLlmConfig>(defaultConfig);
   const [modelNotice, setModelNotice] = useState<Notice | null>(null);
+  const [modelTesting, setModelTesting] = useState(false);
   const [memoryPending, setMemoryPending] = useState(false);
   const [memoryError, setMemoryError] = useState("");
   const [memoryNotice, setMemoryNotice] = useState("");
@@ -124,6 +132,29 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
   function updateConfig<K extends keyof LocalLlmConfig>(key: K, value: LocalLlmConfig[K]) {
     setConfig((current) => ({ ...current, [key]: value })); setModelNotice(null);
   }
+  function normalizedModelConfig(): LocalLlmConfig {
+    return {
+      ...config,
+      baseURL: config.baseURL.trim().replace(/\/+$/, ""),
+      model: config.model.trim(),
+      apiKey: config.apiKey.trim(),
+      providerName: config.providerName?.trim() || "自定义服务",
+    };
+  }
+  function validateModelConfig(next: LocalLlmConfig) {
+    if (!next.baseURL || !next.model || !next.apiKey) {
+      setModelNotice({ error: true, text: "请完整填写服务地址、模型名称和 API Key。" });
+      return false;
+    }
+    try {
+      const url = new URL(next.baseURL);
+      if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash) throw new Error();
+    } catch {
+      setModelNotice({ error: true, text: "服务地址需要使用 HTTPS，且不含端口、凭据、查询参数或片段。" });
+      return false;
+    }
+    return true;
+  }
 
   return <Tabs.Root value={tab} onValueChange={(value) => { setTab(value); setVisited((current) => current.includes(value) ? current : [...current, value]); }} className="settings-layout" orientation={compact ? "horizontal" : "vertical"}>
     <Tabs.List className="settings-nav" aria-label="设置分类">
@@ -158,7 +189,7 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
         {memoryNotice && <p className="success-notice" role="status"><Check size={16} />{memoryNotice}</p>}
         <div className="memory-list" aria-busy={loading}>
           {loading ? <p className="memory-empty"><LoaderCircle className="spinning" size={17} />正在读取家庭记忆</p> : memories.length === 0 ? <div className="memory-empty"><Brain size={24} /><p>{memoryPage.error ? "暂时无法读取家庭记忆。" : "还没有家庭记忆。"}</p><span>聊到家人的近况，或告诉周野「记住这件事」时，它会尝试记下来。</span></div> : memories.map((memory) =>
-            <div className="memory-row" key={memory.id}><div><span className="memory-type">{getMemoryTypeLabel(memory.type)}</span><p>{memory.content}</p><time dateTime={new Date(memory.createdAtMs).toISOString()}>{new Date(memory.createdAtMs).toLocaleDateString("zh-CN")}</time></div><button className="icon-button danger-text" type="button" aria-label={`删除记忆：${memory.content.slice(0, 20)}`} disabled={memoryPending} onClick={() => { setDeleteTarget(memory); setDeleteOpen(true); }}><Trash2 size={17} /></button></div>
+            <div className="memory-row" key={memory.id}><div><span className="memory-type">{getMemoryTypeLabel(memory.type)}</span><p>{cleanMemoryContent(memory.content)}</p><time dateTime={new Date(memory.createdAtMs).toISOString()}>{new Date(memory.createdAtMs).toLocaleDateString("zh-CN")}</time></div><button className="icon-button danger-text" type="button" aria-label={`删除记忆：${cleanMemoryContent(memory.content).slice(0, 20)}`} disabled={memoryPending} onClick={() => { setDeleteTarget(memory); setDeleteOpen(true); }}><Trash2 size={17} /></button></div>
           )}
         </div>
         {cursor && <button className="load-more" disabled={loading || memoryPending} onClick={async () => {
@@ -256,12 +287,8 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
         </div>
         <form onSubmit={(event) => {
           event.preventDefault(); setModelNotice(null);
-          const next = { ...config, baseURL: config.baseURL.trim().replace(/\/+$/, ""), model: config.model.trim(), apiKey: config.apiKey.trim(), providerName: config.providerName?.trim() || "自定义服务" };
-          if (!next.baseURL || !next.model || !next.apiKey) { setModelNotice({ error: true, text: "请完整填写服务地址、模型名称和 API Key。" }); return; }
-          try {
-            const url = new URL(next.baseURL);
-            if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash) throw new Error();
-          } catch { setModelNotice({ error: true, text: "服务地址需要使用 HTTPS，且不含端口、凭据、查询参数或片段。" }); return; }
+          const next = normalizedModelConfig();
+          if (!validateModelConfig(next)) return;
           if (!saveLocalLlmConfig(next)) { setModelNotice({ error: true, text: "浏览器不允许保存配置，请检查存储权限。" }); return; }
           setConfig(next); setModelNotice({ text: next.enabled ? "配置已保存，下一条消息开始使用自定义模型。" : "配置已保存。开启并保存后，聊天会使用自定义模型。" });
         }}>
@@ -274,14 +301,27 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
             <label className="field">推理强度<select value={config.reasoningEffort ?? ""} onChange={(event) => updateConfig("reasoningEffort", (event.target.value || undefined) as LocalLlmConfig["reasoningEffort"])}>
               <option value="">模型默认</option><option value="none">None</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Xhigh</option>
             </select><span className="field-hint">仅在模型支持时选择，安全判断和聊天共用此配置。</span></label>
-            <label className="field full-field">服务地址<input value={config.baseURL} onChange={(event) => updateConfig("baseURL", event.target.value)} maxLength={300} placeholder="https://api.deepseek.com/v1" type="url" required spellCheck={false} /><span className="field-hint">填写 HTTPS API 根地址，无需附加 /chat/completions。默认支持 DeepSeek、OpenAI、OpenRouter、Moonshot 和阿里云百炼；其他服务需管理员允许。</span></label>
+            <label className="field full-field">服务地址<input value={config.baseURL} onChange={(event) => updateConfig("baseURL", event.target.value)} maxLength={300} placeholder="https://api.deepseek.com/v1" type="url" required spellCheck={false} /><span className="field-hint">填写任意公开 HTTPS API 根地址，无需附加 /chat/completions。地址不能包含端口、用户名、密码、查询参数或片段。</span></label>
             <label className="field full-field">API Key<input value={config.apiKey} onChange={(event) => updateConfig("apiKey", event.target.value)} maxLength={400} placeholder="输入你的 API Key" type="password" required autoComplete="off" spellCheck={false} /><span className="field-hint">配置保存在当前浏览器，聊天时经父子模拟器服务转发至你指定的模型服务，不同步保存到账户。</span></label>
           </div>
           {modelNotice && <p role={modelNotice.error ? "alert" : "status"} className={modelNotice.error ? "error-notice" : "success-notice"}>{!modelNotice.error && <Check size={16} />}{modelNotice.text}</p>}
-          <div className="model-actions"><button className="text-link danger-text" type="button" onClick={() => {
+          <div className="model-actions"><button className="text-link danger-text" type="button" disabled={modelTesting} onClick={() => {
             if (!clearLocalLlmConfig()) { setModelNotice({ error: true, text: "未能删除配置，请检查浏览器存储权限。" }); return; }
             setConfig(defaultConfig); setModelNotice({ text: "本地配置已清除，将使用平台模型。" });
-          }}><Trash2 size={15} />清除本地配置</button><button type="submit" className="button button-primary"><Save size={16} />保存配置</button></div>
+          }}><Trash2 size={15} />清除本地配置</button><div className="model-actions-main"><button type="button" className="button button-secondary" disabled={modelTesting} onClick={async () => {
+            const next = normalizedModelConfig();
+            setModelNotice(null);
+            if (!validateModelConfig(next)) return;
+            setModelTesting(true);
+            try {
+              const result = await testModelConnection(next);
+              setModelNotice({ text: `连接成功，${result.providerName} / ${result.model} 可以使用。` });
+            } catch (error) {
+              setModelNotice({ error: true, text: error instanceof Error ? error.message : "连接测试失败，请重试" });
+            } finally {
+              setModelTesting(false);
+            }
+          }}>{modelTesting ? <LoaderCircle size={16} className="spinning" /> : <Send size={16} />}测试连接</button><button type="submit" className="button button-primary" disabled={modelTesting}><Save size={16} />保存配置</button></div></div>
         </form>
       </section>
       </Tabs.Content>

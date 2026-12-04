@@ -69,5 +69,5 @@ export const authFetch = async (
   }
 
   await ensureClientRefresh(generation);
-  return fetch(retry);
+  return fetch(retry as unknown as RequestInfo);
 };

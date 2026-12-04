@@ -3,14 +3,15 @@ import type {
   SkillBackgroundJob,
   SkillPermissionGrant,
   SkillPermissionUpdate,
+  SkillCatalogResponse,
   SkillSessionsResponse,
   SkillSessionSummary,
 } from "@repo/contracts";
 import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 
-async function request<T>(path: string, init?: RequestInit) {
-  const response = await authFetch(webApiUrl(`/rpc/skills/sessions${path}`), {
+async function request<T>(basePath: string, path: string, init?: RequestInit) {
+  const response = await authFetch(webApiUrl(`${basePath}${path}`), {
     ...init,
     headers: { "content-type": "application/json", ...init?.headers },
   });
@@ -22,37 +23,49 @@ async function request<T>(path: string, init?: RequestInit) {
 }
 
 export const getSkillSessions = (activeOnly = true, signal?: AbortSignal) =>
-  request<SkillSessionsResponse>(`?activeOnly=${activeOnly ? "true" : "false"}`, { signal });
+  request<SkillSessionsResponse>("/rpc/skills/sessions", `?activeOnly=${activeOnly ? "true" : "false"}`, { signal });
 
 export const cancelSkillSession = (sessionId: string) =>
-  request<{ session: SkillSessionSummary }>(`/${encodeURIComponent(sessionId)}/cancel`, {
+  request<{ session: SkillSessionSummary }>("/rpc/skills/sessions", `/${encodeURIComponent(sessionId)}/cancel`, {
     method: "POST",
   });
 
 export const getSkillPermissions = () =>
-  request<{ grants: SkillPermissionGrant[] }>("/permissions");
+  request<{ grants: SkillPermissionGrant[] }>("/rpc/skills", "/permissions");
+
+export const getSkillCatalog = () =>
+  authFetch(webApiUrl("/rpc/skills/catalog"), {
+    headers: { "content-type": "application/json" },
+  }).then(async (response) => {
+    const payload = await response.json() as ApiResponse<SkillCatalogResponse>;
+    if (!response.ok || !payload.ok) {
+      throw new Error(!payload.ok ? payload.error.message : "读取技能目录失败");
+    }
+    return payload.data;
+  });
 
 export const updateSkillPermission = (payload: SkillPermissionUpdate) =>
-  request<{ grant: SkillPermissionGrant | null }>("/permissions", {
+  request<{ grant: SkillPermissionGrant | null }>("/rpc/skills", "/permissions", {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
 
 export const getBackgroundJobs = () =>
-  request<{ jobs: SkillBackgroundJob[] }>("/background-jobs");
+  request<{ jobs: SkillBackgroundJob[] }>("/rpc/skills", "/background-jobs");
 
 export const createBackgroundJob = (payload: {
   scheduledAtMs: number;
   agentId?: string;
   note?: string;
 }) =>
-  request<{ job: SkillBackgroundJob }>("/background-jobs", {
+  request<{ job: SkillBackgroundJob }>("/rpc/skills", "/background-jobs", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 
 export const cancelBackgroundJob = (jobId: string) =>
   request<{ job: SkillBackgroundJob }>(
+    "/rpc/skills",
     `/background-jobs/${encodeURIComponent(jobId)}/cancel`,
     { method: "POST" },
   );

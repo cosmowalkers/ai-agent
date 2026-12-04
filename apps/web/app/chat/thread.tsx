@@ -2,15 +2,16 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import type { ConversationProcessEvent } from "@repo/contracts";
+import type { ConversationProcessEvent, SkillCatalogItem, SkillPermissionGrant } from "@repo/contracts";
 import type { AgentCareEvent, AgentMessageFeedback, AgentMessageFeedbackReason, ConversationHistory } from "@repo/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
-import { Activity, ArrowUp, Check, ChevronUp, CircleCheck, CircleX, Copy, Leaf, LoaderCircle, MessageCircle, RotateCcw, Square, Sunrise, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Activity, ArrowUp, Check, ChevronUp, CircleCheck, CircleX, Copy, KeyRound, Leaf, LoaderCircle, MessageCircle, Plus, RotateCcw, ShieldCheck, Sparkles, Square, Sunrise, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
-import { readEnabledLocalLlmConfig } from "@/auth/local-llm-config";
+import { localLlmConfigChangedEventName, readEnabledLocalLlmConfig, readLocalLlmConfig, type LocalLlmConfig } from "@/auth/local-llm-config";
 import { deleteMessageFeedback, getConversation, submitMessageFeedback } from "@/api/chat/chat.api";
+import { getSkillCatalog, getSkillPermissions, updateSkillPermission } from "@/api/skill/skill.api";
 import { CowMark } from "@/src/components/cow-brand";
 import { MessageResponse } from "@/src/components/ai-elements/message";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/src/components/ai-elements/conversation";
@@ -20,6 +21,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/src/components/ui/tooltip";
+import { Popover, PopoverContent, PopoverTrigger } from "@/src/components/ui/popover";
 import { useReducedMotion } from "@/src/hooks/use-reduced-motion";
 import { mergeThreadMessages, uiMessages, type ThreadMessage } from "./state";
 import { applyProcessEvent, emptyProcessTrace, type ProcessTrace } from "./process-trace";
@@ -385,13 +387,14 @@ function ProcessInspector({ trace, open, onOpenChange }: {
     </DialogContent>
   </Dialog>;
 }
-export function ChatThread({ history, careEvents, visible, ensureConversation, onBusyChange, onUpdated }: {
+export function ChatThread({ history, careEvents, visible, ensureConversation, onBusyChange, onUpdated, onOpenSkills }: {
   history: ConversationHistory | null;
   careEvents: AgentCareEvent[];
   visible: boolean;
   ensureConversation: () => Promise<string>;
   onBusyChange: (busy: boolean) => void;
   onUpdated: () => void;
+  onOpenSkills?: () => void;
 }) {
   const conversationId = useRef(history?.conversation.id ?? null);
   const [draft, setDraft] = useState("");
@@ -414,6 +417,15 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [documentVisible, setDocumentVisible] = useState(true);
   const [processTrace, setProcessTrace] = useState(emptyProcessTrace);
   const [processDialogOpen, setProcessDialogOpen] = useState(false);
+  const [localLlmConfig, setLocalLlmConfig] = useState<LocalLlmConfig | null>(() => readLocalLlmConfig());
+  const [skillPopoverOpen, setSkillPopoverOpen] = useState(false);
+  const [permissionPopoverOpen, setPermissionPopoverOpen] = useState(false);
+  const [skillCatalog, setSkillCatalog] = useState<SkillCatalogItem[]>([]);
+  const [skillCatalogLoading, setSkillCatalogLoading] = useState(false);
+  const [permissionGrants, setPermissionGrants] = useState<SkillPermissionGrant[]>([]);
+  const [permissionLoading, setPermissionLoading] = useState(false);
+  const [permissionSaving, setPermissionSaving] = useState(false);
+  const [permissionError, setPermissionError] = useState("");
   const syncFinished = useRef(0);
   const mergedCareIds = useRef(new Set<string>());
   const readCareIds = useRef(new Set<string>());
@@ -442,7 +454,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     fetch: async (input, init) => {
       const response = await authFetch(input, init);
       if (!response.ok) {
-        const payload = await response.json().catch(() => null);
+        const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null;
         throw new Error(payload?.error?.message ?? "回复失败，请稍后重试");
       }
       return response;
@@ -500,6 +512,40 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+  useEffect(() => {
+    if (!skillPopoverOpen || skillCatalog.length > 0 || skillCatalogLoading) return;
+    setSkillCatalogLoading(true);
+    void getSkillCatalog().then((data) => setSkillCatalog(data.skills))
+      .catch(() => setSkillCatalog([]))
+      .finally(() => setSkillCatalogLoading(false));
+  }, [skillCatalog.length, skillCatalogLoading, skillPopoverOpen]);
+  useEffect(() => {
+    if (!permissionPopoverOpen) return;
+    setPermissionError("");
+    setPermissionLoading(true);
+    void getSkillPermissions().then((data) => setPermissionGrants(data.grants))
+      .catch((error) => setPermissionError(error instanceof Error ? error.message : "读取权限失败"))
+      .finally(() => setPermissionLoading(false));
+  }, [permissionPopoverOpen]);
+  useEffect(() => {
+    const sync = () => setLocalLlmConfig(readLocalLlmConfig());
+    window.addEventListener(localLlmConfigChangedEventName, sync);
+    return () => window.removeEventListener(localLlmConfigChangedEventName, sync);
+  }, []);
+  useEffect(() => {
+    const selectSkill = (event: Event) => {
+      const command = (event as CustomEvent<{ command?: string }>).detail?.command;
+      if (!command) return;
+      setDraft(command);
+      setSkillMenuDismissed(true);
+      requestAnimationFrame(() => {
+        textarea.current?.focus();
+        textarea.current?.setSelectionRange(command.length, command.length);
+      });
+    };
+    window.addEventListener("cow:select-skill", selectSkill);
+    return () => window.removeEventListener("cow:select-skill", selectSkill);
   }, []);
   useEffect(() => {
     if (streaming) return;
@@ -605,6 +651,34 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       input.setSelectionRange(command.length, command.length);
     });
   }
+  function chooseSkillFromPopover(skillId: string) {
+    chooseSkillCommand(skillId);
+    setSkillPopoverOpen(false);
+  }
+  const memoryPermissionEnabled = permissionGrants.some((grant) =>
+    grant.permission === "memory:read" && grant.scopeType === "user" && grant.status === "active",
+  );
+  async function toggleMemoryPermission() {
+    if (permissionSaving) return;
+    setPermissionSaving(true);
+    setPermissionError("");
+    try {
+      const result = await updateSkillPermission({
+        skillId: "memory-recall",
+        permission: "memory:read",
+        scopeType: "user",
+        enabled: !memoryPermissionEnabled,
+      });
+      setPermissionGrants((current) => [
+        ...current.filter((grant) => !(grant.permission === "memory:read" && grant.scopeType === "user")),
+        ...(result.grant ? [result.grant] : []),
+      ]);
+    } catch (error) {
+      setPermissionError(error instanceof Error ? error.message : "更新权限失败");
+    } finally {
+      setPermissionSaving(false);
+    }
+  }
   function retryReply(messageId?: string) {
     historyAnchor.cancel();
     const failed = messages.filter((message, index) => message.metadata?.status === "failed" &&
@@ -613,6 +687,9 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     void regenerate({ messageId: messageId ?? failed?.id }).catch(() => {});
   }
   const empty = messages.length === 0;
+  const activeLlmConfig = localLlmConfig?.enabled ? localLlmConfig : null;
+  const currentModel = activeLlmConfig?.model || "deepseek-chat";
+  const currentEffort = activeLlmConfig?.reasoningEffort || "默认";
   const prompts = [
     { icon: Sunrise, title: "爸爸刚下班", text: "爸刚下班，今天有点累，但想和你聊两句。" },
     { icon: Leaf, title: "聊聊最近的考试", text: "最近考试有点多，你是不是也有压力？" },
@@ -678,10 +755,43 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             event.preventDefault(); if (!busy) void submit();
           }
         }} />
-      <div className="composer-toolbar"><span>周野 <span className="toolbar-divider">/</span> 父子聊聊</span><div><span className="enter-hint">Shift + Enter 换行</span>
-        {streaming ? <button type="button" className="send-button stop-button" onClick={() => void stop()} aria-label="停止回复"><Square size={16} fill="currentColor" /></button> :
-          <button type="submit" className="send-button" aria-label="发送消息" disabled={!draft.trim() || busy}>{creating ? <LoaderCircle className="spinning" size={19} /> : <ArrowUp size={21} />}</button>}
-      </div></div>
+      <div className="composer-toolbar">
+        <div className="composer-context">
+          <Popover open={skillPopoverOpen} onOpenChange={setSkillPopoverOpen}>
+            <PopoverTrigger asChild><button type="button" className="composer-skill-trigger" aria-label="打开技能选择" aria-expanded={skillPopoverOpen}><Plus size={16} /><span>技能</span></button></PopoverTrigger>
+            <PopoverContent className="skill-popover">
+              <div className="composer-popover-heading"><div><strong>选择技能</strong><span>决定这一轮怎么聊</span></div><span className="composer-popover-kicker">+</span></div>
+              {skillCatalogLoading ? <p className="composer-popover-loading">正在读取技能…</p> : skillCatalog.map((skill) =>
+                <button type="button" className="skill-popover-item" data-skill-id={skill.id} key={`${skill.id}@${skill.version}`} disabled={!skill.available || !skill.enabled} onClick={() => chooseSkillFromPopover(skill.id)}>
+                  <span className={`skill-popover-icon skill-popover-icon-${skill.kind}`}>{skill.kind === "tool" ? <ShieldCheck size={15} /> : skill.kind === "workflow" ? <Activity size={15} /> : <Sparkles size={15} />}</span>
+                  <span className="skill-popover-copy"><strong>{skill.name}</strong><small>{skill.description}</small></span>
+                  <code>/{skill.id}</code>
+                </button>,
+              )}
+              <button type="button" className="skill-popover-manage" onClick={() => { setSkillPopoverOpen(false); onOpenSkills?.(); }}>打开完整管理</button>
+            </PopoverContent>
+          </Popover>
+          <Popover open={permissionPopoverOpen} onOpenChange={setPermissionPopoverOpen}>
+            <PopoverTrigger asChild><button type="button" className={`composer-permission-trigger ${memoryPermissionEnabled ? "is-authorized" : ""}`} aria-label="打开权限设置" aria-expanded={permissionPopoverOpen}><KeyRound size={14} /><span>{memoryPermissionEnabled ? "已授权" : "权限"}</span></button></PopoverTrigger>
+            <PopoverContent className="permission-popover">
+              <div className="composer-popover-heading"><div><strong>权限</strong><span>仅控制受控技能的数据访问</span></div><KeyRound size={16} /></div>
+              <div className="permission-popover-row"><div><strong>读取长期记忆</strong><small>允许记忆检索在当前回复中读取有效长期记忆。</small></div><button type="button" className={`permission-switch ${memoryPermissionEnabled ? "is-on" : ""}`} role="switch" aria-label="授权读取长期记忆" aria-checked={memoryPermissionEnabled} disabled={permissionSaving || permissionLoading} onClick={() => void toggleMemoryPermission()}><span /></button></div>
+              {permissionLoading && <p className="composer-popover-loading">正在读取权限…</p>}
+              {permissionError && <p className="composer-popover-error">{permissionError}</p>}
+              <button type="button" className="skill-popover-manage" onClick={() => { setPermissionPopoverOpen(false); onOpenSkills?.(); }}>打开完整权限管理</button>
+            </PopoverContent>
+          </Popover>
+          <span className="composer-agent-context">周野 <span className="toolbar-divider">/</span> 父子聊聊</span>
+        </div>
+        <div className="composer-actions">
+          <span className="composer-model-status" title={`当前模型：${currentModel}，努力程度：${currentEffort}`}>
+            <span className="composer-model-name">{currentModel}</span><span aria-hidden="true">·</span><span>{currentEffort}</span>
+          </span>
+          <span className="enter-hint">Shift + Enter 换行</span>
+          {streaming ? <button type="button" className="send-button stop-button" onClick={() => void stop()} aria-label="停止回复"><Square size={16} fill="currentColor" /></button> :
+            <button type="submit" className="send-button" aria-label="发送消息" disabled={!draft.trim() || busy}>{creating ? <LoaderCircle className="spinning" size={19} /> : <ArrowUp size={21} />}</button>}
+        </div>
+      </div>
     </form>
     {(creationError || error || (interrupted && !busy)) && <div className="chat-error error-notice" role="alert"><span>{creationError || error?.message || "上次回复未完成，可以重新回复。"}</span>{(error || interrupted) && <button className="text-link" type="button" disabled={busy} onClick={() => retryReply()}><RotateCcw size={14} />重新回复</button>}</div>}
     <p className="composer-footnote">周野是 AI 角色，重要信息请再确认。<span>按你的节奏聊。</span></p>
@@ -727,10 +837,16 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
           const persistedId = message.metadata?.id;
           const feedback = persistedId && Object.hasOwn(feedbackByMessageId, persistedId) ? feedbackByMessageId[persistedId] : message.metadata?.feedback;
           const retryable = failed && !messages.slice(index + 1).some((item) => item.role === "user");
+          const hasProcessTrace = message === messages.at(-1) && !streaming && processTrace.order.length > 0;
+          const avatar = <div className="assistant-avatar-core"><CowMark /></div>;
           return <article className={`chat-message ${message.role === "user" ? "user-message" : "assistant-message"}`} key={message.id} data-message-id={persistedId ?? message.id} data-message-status={message.metadata?.status ?? (generating ? "streaming" : "pending")} aria-label={message.role === "user" ? "你的消息" : "周野的回复"}>
-            {message.role === "assistant" && <CowMark />}
+            {message.role === "assistant" && (hasProcessTrace ? <Tooltip><TooltipTrigger asChild>
+              <button type="button" className="assistant-avatar-column process-details-trigger" aria-label="查看本轮处理详情" onClick={() => setProcessDialogOpen(true)}>
+                {avatar}
+              </button>
+            </TooltipTrigger><TooltipContent side="top">查看本轮处理详情</TooltipContent></Tooltip> : avatar)}
             <div className="message-body">{message.role === "user" ? <p>{text}</p> : <MessageResponse className="reply-content" isAnimating={generating}
-              animated={!reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>}
+              animated={generating && !reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>}
               {message.role === "assistant" && <div className="message-actions" data-generating={generating}>
                 {!generating && !!text && <Tooltip><TooltipTrigger asChild><button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
                 try {
@@ -739,8 +855,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
                   copyTimer.current = setTimeout(() => setCopiedId(null), 1800);
                 } catch { setCopyError("复制失败，请手动选择回复内容复制。"); }
               }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</span></button></TooltipTrigger><TooltipContent side="top">{copiedId === message.id ? "已复制" : "复制回复"}</TooltipContent></Tooltip>}
-                {message === messages.at(-1) && processTrace.order.length > 0 && <Tooltip><TooltipTrigger asChild><button type="button" className="icon-button process-details-button" aria-label="查看本轮处理详情" onClick={() => setProcessDialogOpen(true)}><Activity size={16} /></button></TooltipTrigger><TooltipContent side="top">查看本轮处理详情</TooltipContent></Tooltip>}
-                {!generating &&
+                {!streaming && !generating &&
                   message.metadata?.status === "completed" && (
                     <>
                       <Tooltip><TooltipTrigger asChild>

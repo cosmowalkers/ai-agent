@@ -14,7 +14,19 @@
   });
   const fixture = window.__webAudit = {
     requests: [], failMemory: false, failEvents: false, failPlan: false,
-    memories: [],
+    memories: [{
+      id: "preset-memory",
+      agentId: "test-agent",
+      type: "preset_family",
+      content: "[family_context] 周野18岁，是高三学生。",
+      importance: 5,
+      status: "active",
+      sourceMessageId: null,
+      sourceExcerpt: null,
+      sourceCreatedAtMs: null,
+      createdAtMs: now,
+      updatedAtMs: now,
+    }],
     holdSave: false, holdGenerate: false, unread: false, events: [],
     plan: { id: "plan", agentId: "test-agent", enabled: true, frequency: "daily",
       preferredTime: "21:30", scenes: ["night"], tone: "gentle", customPrompt: null },
@@ -45,6 +57,39 @@
     fixture.requests.push({ path, method: request.method, query: url.search, payload });
     if (path === "/rpc/user/profile") return json({ id: "synthetic", name: "Synthetic QA", email: "qa@example.test" });
     if (path === "/rpc/chat/workspace") return json({ agentId: "test-agent", memoryEnabled: true });
+    if (path === "/rpc/skills/catalog") return json({
+      skills: [
+        { id: "active-listening", version: "1.0.0", name: "主动倾听", description: "先接住感受，暂时不急着给建议。", kind: "prompt", scopes: ["single_chat"], triggerExamples: ["你先听我说，别急着给建议"], enabled: true, available: true, permissionCodes: [] },
+        { id: "decision-clarifier", version: "1.0.0", name: "决策澄清", description: "梳理选项、约束和取舍。", kind: "prompt", scopes: ["single_chat"], triggerExamples: ["两个工作机会我很纠结"], enabled: true, available: true, permissionCodes: [] },
+        { id: "goal-breakdown", version: "1.0.0", name: "目标拆解", description: "把目标变成现在能开始的步骤。", kind: "prompt", scopes: ["single_chat"], triggerExamples: ["帮我把学习目标拆成步骤"], enabled: true, available: true, permissionCodes: [] },
+        { id: "long-term-goal-planning", version: "1.0.0", name: "长期目标规划", description: "分多轮收集信息，形成阶段计划。", kind: "workflow", scopes: ["single_chat"], triggerExamples: ["规划未来三个月的英语学习目标"], enabled: true, available: true, permissionCodes: [] },
+        { id: "memory-recall", version: "1.0.0", name: "记忆检索", description: "读取当前 Agent 的长期记忆。", kind: "tool", scopes: ["single_chat"], triggerExamples: ["你还记得我喜欢什么吗"], enabled: true, available: true, permissionCodes: ["memory:read"] },
+      ],
+    });
+    if (path === "/rpc/chat/model-test" && request.method === "POST") {
+      return json({ connected: true, providerName: payload.providerName || "自定义服务", model: payload.model });
+    }
+    if (path === "/rpc/skills/sessions") return json({ sessions: [], runs: [] });
+    if (path === "/rpc/skills/permissions") {
+      if (request.method === "PATCH") {
+        const enabled = Boolean(payload?.enabled);
+        return json({
+          grant: enabled ? {
+            id: "synthetic-memory-grant",
+            skillId: "memory-recall",
+            skillVersion: "1.0.0",
+            permission: "memory:read",
+            scopeType: "user",
+            scopeId: "synthetic",
+            status: "active",
+            grantedAtMs: now,
+            revokedAtMs: null,
+            updatedAtMs: now,
+          } : null,
+        });
+      }
+      return json({ grants: [] });
+    }
     if (path === "/rpc/chat/memories") return fixture.failMemory ? json("Synthetic memory read failed", 500) : json({ memories: fixture.memories, nextCursor: null });
     if (path === "/rpc/chat/conversations") {
       const second = url.searchParams.has("cursor");
@@ -102,6 +147,11 @@
           reply.content = "Synthetic streaming";
           reply.status = "streaming";
           controller.enqueue(emit({ type: "start", messageId: assistantId }));
+          controller.enqueue(emit({ type: "data-process", id: `${assistantId}:process`, data: {
+            version: 1, turnId: assistantId, sequence: 0, stage: "receive",
+            title: "接收信息", status: "completed", summary: "已收到这句话",
+            details: { fields: [{ key: "safetyLevel", label: "安全等级", value: "safe", displayValue: "安全", description: "本轮请求的风险等级" }] },
+          }}));
           controller.enqueue(emit({ type: "text-start", id: assistantId }));
           controller.enqueue(emit({ type: "text-delta", id: assistantId, delta: "Synthetic streaming " }));
           await wait("holdStream");

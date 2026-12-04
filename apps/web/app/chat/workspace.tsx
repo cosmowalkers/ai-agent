@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AgentCareEvent, ConversationHistory, ConversationItem } from "@repo/contracts";
-import { Activity, ArrowUpRight, BookOpen, Check, ChevronDown, LoaderCircle, LogOut, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings2, Trash2 } from "lucide-react";
+import type { SkillCatalogItem } from "@repo/contracts";
+import { Activity, ArrowUpRight, BookOpen, Check, ChevronDown, LoaderCircle, LogOut, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/src/components/ui/dropdown-menu";
 import { CowBrand } from "@/src/components/cow-brand";
@@ -13,6 +14,7 @@ import { logout } from "@/auth/logout";
 import { ChatThread } from "./thread";
 import { SearchDialog } from "./search-dialog";
 import { mergeConversations } from "./state";
+import { SkillsPanel } from "../skills/page";
 
 type EditDialog = { kind: "rename" | "delete"; conversation: ConversationItem };
 function setConversationUrl(id: string | null) {
@@ -30,7 +32,7 @@ export function ChatWorkspace() {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [careEvents, setCareEvents] = useState<AgentCareEvent[]>([]);
-  const [workspaceDialog, setWorkspaceDialog] = useState<"search" | "settings" | null>(null);
+  const [workspaceDialog, setWorkspaceDialog] = useState<"search" | "settings" | "skills" | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -100,7 +102,7 @@ export function ChatWorkspace() {
     }
   }, [refreshList]);
 
-  const openWorkspaceDialog = useCallback((kind: "search" | "settings") => {
+  const openWorkspaceDialog = useCallback((kind: "search" | "settings" | "skills") => {
     const active = document.activeElement;
     dialogReturnFocus.current = window.innerWidth < 768 ? sidebarToggleRef.current :
       active instanceof HTMLElement && active.closest('[role="menu"]') ? settingsButtonRef.current :
@@ -232,7 +234,6 @@ export function ChatWorkspace() {
       }}><ChevronDown size={15} />{loadingMore ? "正在加载" : "加载更多对话"}</button>}
     </div>
     <div className="sidebar-bottom">
-      <a className="sidebar-blog" href="/skills"><Activity size={17} /><span>任务方法</span></a>
       <a className="sidebar-blog" href="https://blog.cosmowalkers.top" target="_blank" rel="noreferrer"><BookOpen size={17} /><span>宇航编辑部</span><ArrowUpRight size={15} /></a>
       <div className="sidebar-account"><span className="account-avatar">爸</span><span className="account-name">我的父子模拟器<span>和周野慢慢聊</span></span>
         <DropdownMenu><DropdownMenuTrigger asChild><button className="icon-button" aria-label="账号与设置"><Settings2 size={18} /></button></DropdownMenuTrigger>
@@ -259,11 +260,24 @@ export function ChatWorkspace() {
       </header>
       {error && <div className="workspace-error error-notice" role="alert">{error}<button className="text-link" onClick={() => { setError(""); if (selectedId && loadingHistory === false && !history) void selectConversation(selectedId); else refreshList(); }}>重试</button></div>}
       {loadingHistory ? <div className="chat-loading" role="status"><LoaderCircle className="spinning" size={22} />正在读取对话</div> : historyFailed && selectedId ? <div className="chat-loading"><MessageCircle size={24} /><p>暂时无法打开这段对话。</p><button className="button button-secondary" onClick={() => void selectConversation(selectedId)}>重新读取对话</button><button className="text-link" onClick={newConversation}>开启新对话</button></div> :
-        <ChatThread key={threadKey} history={history} careEvents={selectedCareEvents} visible={!workspaceDialog && !editDialogOpen && !(isMobile && sidebarOpen)} ensureConversation={ensureConversation} onBusyChange={setBusy} onUpdated={refreshList} />}
+        <ChatThread key={threadKey} history={history} careEvents={selectedCareEvents} visible={!workspaceDialog && !editDialogOpen && !(isMobile && sidebarOpen)} ensureConversation={ensureConversation} onBusyChange={setBusy} onUpdated={refreshList} onOpenSkills={() => openWorkspaceDialog("skills")} />}
     </main>
     <SearchDialog open={workspaceDialog === "search"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} busy={busy} selectedId={selectedId}
       onSelect={(id) => { if (!busy && id !== selectedId) void selectConversation(id); }} onCloseAutoFocus={restoreDialogFocus} />
     <SettingsDialog open={workspaceDialog === "settings"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }} onCloseAutoFocus={restoreDialogFocus} onUpdated={refreshList} onCareGenerated={onCareGenerated} />
+    <Dialog open={workspaceDialog === "skills"} onOpenChange={(open) => { if (!open) setWorkspaceDialog(null); }}>
+      <DialogContent className="workspace-dialog skills-dialog" overlayClassName="workspace-overlay" showCloseButton={false} onCloseAutoFocus={restoreDialogFocus}>
+        <DialogTitle className="sr-only">技能与任务</DialogTitle>
+        <DialogDescription className="sr-only">查看和管理当前可用的聊天技能与多轮任务</DialogDescription>
+        <button className="skills-dialog-close icon-button" type="button" aria-label="关闭技能与任务" onClick={() => setWorkspaceDialog(null)}><X size={19} /></button>
+        <SkillsPanel embedded onClose={() => setWorkspaceDialog(null)} onUseSkill={(skill: SkillCatalogItem) => {
+          window.dispatchEvent(new CustomEvent("cow:select-skill", {
+            detail: { command: `/${skill.id} ` },
+          }));
+          setWorkspaceDialog(null);
+        }} />
+      </DialogContent>
+    </Dialog>
     <Dialog open={editDialogOpen} onOpenChange={(open) => { if (!mutationPending) setEditDialogOpen(open); }}>
       <DialogContent className="cow-dialog" onCloseAutoFocus={restoreDialogFocus}>
         <DialogTitle>{dialog?.kind === "rename" ? "重命名对话" : "删除这段对话？"}</DialogTitle>

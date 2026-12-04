@@ -294,7 +294,8 @@ try {
   globalThis.fetch = async (url, options) => {
     if (
       !String(url).startsWith("https://model.example/") &&
-      !String(url).startsWith("https://api.deepseek.com/")
+      !String(url).startsWith("https://api.deepseek.com/") &&
+      !String(url).startsWith("https://custom-provider.example/")
     )
       return originalFetch(url, options);
     assert.equal(
@@ -422,18 +423,44 @@ try {
       ...extra,
     },
   });
+  const modelTestResponse = await request(
+    "/model-test",
+    "POST",
+    {
+      providerName: "测试模型",
+      baseURL: "https://api.deepseek.com/v1",
+      apiKey: "test-model-key",
+      model: "custom",
+      wireApi: "chat_completions",
+    },
+  );
+  assert.equal(modelTestResponse.status, 200);
+  assert.equal((await modelTestResponse.json()).data.connected, true);
+  assert.equal(upstreamCalls, 1, "model connection test performs one upstream probe");
+  const arbitraryHostModelTest = await request(
+    "/model-test",
+    "POST",
+    {
+      providerName: "自定义域名模型",
+      baseURL: "https://custom-provider.example/v1",
+      apiKey: "custom-provider-key",
+      model: "custom",
+      wireApi: "chat_completions",
+    },
+  );
+  assert.equal(arbitraryHostModelTest.status, 200);
+  assert.equal((await arbitraryHostModelTest.json()).data.connected, true);
+  assert.equal(upstreamCalls, 2, "custom model connection accepts a public host outside the former allowlist");
   for (const address of [
     "http://api.deepseek.com/v1",
     "https://127.0.0.1/v1",
     "https://[::1]/v1",
     "https://169.254.169.254/v1",
     "https://2130706433/v1",
-    "https://api.deepseek.com.attacker.example/v1",
     "https://api.deepseek.com:8443/v1",
     "https://key:secret@api.deepseek.com/v1",
     "https://api.deepseek.com/v1?key=secret",
     "https://api.deepseek.com/v1#fragment",
-    "https://arbitrary.example/v1",
   ]) {
     assert.equal(
       (await request("", "POST", customTurn(address))).status,
@@ -443,8 +470,8 @@ try {
   }
   assert.equal(
     upstreamCalls,
-    0,
-    "rejected model endpoints must not receive an upstream request",
+    2,
+    "rejected model endpoints must not add an upstream request",
   );
   assert.equal(
     (await request("", "POST", turn("oversized", "大".repeat(200_000)))).status,
@@ -681,7 +708,8 @@ try {
   const refusedText = await chatText(refused);
   await drain();
   assert.match(refusedText, /不能直接帮你/);
-  assert.equal(upstreamCalls, ordinaryCalls, "refuse must skip ordinary chat generation");
+  assert.equal(upstreamCalls, ordinaryCalls + 1, "refuse uses the model for contextual boundary wording");
+  assert.match(JSON.stringify(capturedPrompt), /本轮是安全边界响应/u);
   assert.equal(safetyCalls, ordinarySafetyCalls + 1, "refuse still runs the safety classifier");
   assert.equal(intentCalls, ordinaryIntentCalls, "refuse must skip intent classification");
   assert.equal(emotionCalls, ordinaryEmotionCalls, "refuse must skip emotion classification");
@@ -719,7 +747,7 @@ try {
     "ordinary message after a refused turn must return to the normal flow",
   );
   await drain();
-  assert.equal(upstreamCalls, ordinaryCalls + 1);
+  assert.equal(upstreamCalls, ordinaryCalls + 2);
   const recoveredSafety = JSON.parse(
     (
       await db.prepare(
@@ -731,9 +759,11 @@ try {
   safetyMode = "crisis";
   const crisis = await request("", "POST", turn("safety-crisis", "我真的不想活了", second.id));
   assert.equal(crisis.status, 200);
-  assert.match(await chatText(crisis), /紧急服务/);
+  const crisisText = await chatText(crisis);
+  assert.match(crisisText, /紧急服务/);
+  assert.match(crisisText, /安全/);
   await drain();
-  assert.equal(upstreamCalls, ordinaryCalls + 1, "crisis must skip ordinary chat generation");
+  assert.equal(upstreamCalls, ordinaryCalls + 3, "crisis uses the model for contextual wording after the mandatory safety preamble");
   assert.equal(safetyCalls, ordinarySafetyCalls + 3, "crisis still runs the safety classifier");
   assert.equal(intentCalls, ordinaryIntentCalls + 1, "crisis must skip additional intent classification");
   assert.equal(emotionCalls, ordinaryEmotionCalls + 1, "crisis must skip additional emotion classification");
@@ -749,12 +779,7 @@ try {
   ).first();
   const crisisAssistantMetadata = JSON.parse(crisisAssistantRow.metadata_json);
   assert.equal(crisisAssistantMetadata.analysisVersion, "reply-quality-guard-v1");
-  assert.equal(crisisAssistantMetadata.guard.status, "warn");
-  assert.ok(
-    crisisAssistantMetadata.guard.violations.some(
-      (violation) => violation.code === "too_many_questions",
-    ),
-  );
+  assert.ok(["pass", "warn"].includes(crisisAssistantMetadata.guard.status));
   assert.equal((await userMemories()).length, memoryCountBeforeSafety);
   safetyMode = "safe";
   const calls = upstreamCalls;

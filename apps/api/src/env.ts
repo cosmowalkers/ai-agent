@@ -9,7 +9,6 @@ const apiEnvSchema = z.object({
   DEEPSEEK_API_KEY: z.string().min(1).optional(),
   DEEPSEEK_BASE_URL: z.string().url().optional(),
   DEEPSEEK_MODEL: z.string().min(1).optional(),
-  CUSTOM_MODEL_ALLOWED_HOSTS: z.string().optional(),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
@@ -28,6 +27,5 @@ export function getApiEnv(bindings: Record<string, unknown> | unknown): ApiEnv {
       (bindings as Record<string, unknown>).DEEPSEEK_API_KEY || undefined,
     DEEPSEEK_BASE_URL: (bindings as Record<string, unknown>).DEEPSEEK_BASE_URL,
     DEEPSEEK_MODEL: (bindings as Record<string, unknown>).DEEPSEEK_MODEL,
-    CUSTOM_MODEL_ALLOWED_HOSTS: (bindings as Record<string, unknown>).CUSTOM_MODEL_ALLOWED_HOSTS,
   });
 }

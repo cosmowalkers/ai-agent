@@ -11,15 +11,43 @@ import { skillBackgroundJobs, skillPermissionGrants } from "@/db/schema";
 import { requireAuth, type AuthVariables } from "@/middleware/require-auth";
 import { findUserAgentCompanionOwner } from "@/modules/agent/repository";
 import { recordSkillAudit } from "@/modules/skill/policy-gate";
-import { getToolDefinition } from "@/modules/skill/tool-registry";
-import { getBackgroundDefinition } from "@/modules/skill/background-registry";
+import {
+  ensureBackgroundCatalog,
+  getBackgroundDefinition,
+} from "@/modules/skill/background-registry";
+import {
+  ensureToolCatalog,
+  getToolDefinition,
+} from "@/modules/skill/tool-registry";
 import { cancelBackgroundJob, listBackgroundJobs } from "@/modules/skill/background-repository";
+import { builtinSkillRegistry } from "@/modules/skill/registry";
+import { workflowRegistry } from "@/modules/skill/workflow-registry";
+import { toolRegistry } from "@/modules/skill/tool-registry";
 import type { ApiBindings } from "@/types";
 import { createMeta } from "@/utils";
 
 const route = new Hono<{ Bindings: ApiBindings; Variables: AuthVariables }>();
 route.use("*", requireAuth({ application: "web" }));
 const backgroundSchedulingEnabled = false;
+
+route.get("/catalog", async (c) => {
+  const promptSkills = builtinSkillRegistry.map((definition) => definition.manifest);
+  const workflowSkills = workflowRegistry.map((definition) => definition.manifest);
+  const toolSkills = toolRegistry.map((definition) => definition.manifest);
+  const skills = [...promptSkills, ...workflowSkills, ...toolSkills].map((manifest) => ({
+    id: manifest.id,
+    version: manifest.version,
+    name: manifest.name,
+    description: manifest.description,
+    kind: manifest.kind,
+    scopes: manifest.scopes,
+    triggerExamples: manifest.triggerExamples,
+    enabled: manifest.enabledByDefault,
+    available: manifest.kind !== "background",
+    permissionCodes: (manifest.permissions ?? []).map((permission) => permission.code),
+  }));
+  return c.json(buildSuccess({ skills }, createMeta()));
+});
 
 function publicGrant(row: typeof skillPermissionGrants.$inferSelect) {
   return {
@@ -82,6 +110,11 @@ route.patch(
       const agent = await findUserAgentCompanionOwner(db, { userId, agentId: scopeId });
       if (!agent) throw new HTTPException(404, { message: "Agent 不存在" });
     }
+    // Built-in Skill definitions live in the reviewed code registry. Keep the
+    // database catalog synchronized before writing a grant because the grant
+    // table intentionally references skill_definitions with a foreign key.
+    await ensureToolCatalog(db);
+    await ensureBackgroundCatalog(db);
     const definition =
       getToolDefinition(payload.skillId, "1.0.0") ??
       getBackgroundDefinition(payload.skillId, "1.0.0");

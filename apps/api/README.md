@@ -22,7 +22,7 @@ The Admin app requires a Next runtime after its static-export setting was remove
 
 Platform model settings are DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL and DEEPSEEK_MODEL. The API key belongs in Worker secrets. Custom models use HTTPS, port 443, exact allowed hostnames, and URLs without userinfo, query strings or fragments. Defaults: api.deepseek.com, api.openai.com, openrouter.ai, api.moonshot.cn, api.moonshot.ai, dashscope.aliyuncs.com.
 
-CUSTOM_MODEL_ALLOWED_HOSTS is an optional comma-separated replacement allowlist. An empty value disables custom models. Only add trusted public providers; do not add attacker-controlled domains or names resolving to internal networks. Clients cannot change this allowlist. Redirects are never followed. Only the operator-configured platform model may use HTTP/nonstandard ports in development or tests.
+Custom models may use any public HTTPS provider domain. The address cannot contain a port, username, password, query string or fragment; numeric IP addresses and local/internal hostnames remain blocked. Redirects are never followed. Only the operator-configured platform model may use HTTP/nonstandard ports in development or tests.
 
 Chat request bodies are limited to 256 KiB, individual user text to 16000 characters, upstream streams to 1 MiB, and assistant output to 64000 characters. Turns time out after 150 seconds. Provider credentials/errors are never echoed to clients. A user's custom API key passes through the Worker to the selected provider; it is not stored in the database. The Web settings explain this flow.
 

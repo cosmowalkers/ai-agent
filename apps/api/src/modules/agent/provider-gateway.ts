@@ -1,8 +1,5 @@
 import { HTTPException } from "hono/http-exception";
-import {
-  DEFAULT_CUSTOM_MODEL_HOSTS,
-  type ChatLlmConfig,
-} from "@repo/contracts";
+import type { ChatLlmConfig } from "@repo/contracts";
 import type { ApiEnv } from "@/env";
 
 export type ChatProviderConfig = {
@@ -40,12 +37,6 @@ function validateProviderConfig(
     throw new HTTPException(400, { message: "模型服务地址无效" });
   }
 
-  const allowedHosts =
-    env.CUSTOM_MODEL_ALLOWED_HOSTS === undefined
-      ? [...DEFAULT_CUSTOM_MODEL_HOSTS]
-      : env.CUSTOM_MODEL_ALLOWED_HOSTS.split(",")
-          .map((host) => host.trim().toLowerCase())
-          .filter(Boolean);
   if (
     (url.protocol !== "https:" &&
       !(env.APP_ENV !== "production" && !custom && url.protocol === "http:")) ||
@@ -55,14 +46,13 @@ function validateProviderConfig(
     url.hash ||
     ((custom || env.APP_ENV === "production") && url.port) ||
     (custom &&
-      (!allowedHosts.includes(url.hostname) ||
-        !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(url.hostname) ||
+      (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(url.hostname) ||
         /^[\d.]+$/.test(url.hostname) ||
-        /\.(?:localhost|local|internal)$/.test(url.hostname)))
+        /\.(?:localhost|local|internal)$/i.test(url.hostname)))
   ) {
     throw new HTTPException(400, {
       message:
-        "模型服务地址须使用 HTTPS 和管理员允许的服务域名，不能包含端口、凭据、查询参数或片段",
+        "模型服务地址须使用 HTTPS 和公开域名，不能包含端口、凭据、查询参数或片段",
     });
   }
 

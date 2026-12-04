@@ -14,6 +14,7 @@ import conversationsRoute from "@/routes/chat/conversations.route";
 import agentMyRoute from "@/routes/agent/my.route";
 import skillSessionsRoute from "@/routes/skill/sessions.route";
 import controlledSkillRoute from "@/routes/skill/controlled.route";
+import modelTestRoute from "@/routes/chat/model-test.route";
 
 const routes = new Hono<{ Bindings: ApiBindings }>();
 
@@ -29,6 +30,7 @@ const appRoutes = routes
   .route("/rpc/user/profile", avatarRoute)
   .route("/rpc/chat", conversationsRoute)
   .route("/rpc/chat", chatRoute)
+  .route("/rpc/chat/model-test", modelTestRoute)
   .route("/rpc/agent/my", agentMyRoute);
 
 const routedApp = appRoutes

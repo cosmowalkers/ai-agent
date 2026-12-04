@@ -56,7 +56,15 @@ export async function ensureCowCompanion(db: ApiDb, userId: string) {
   );
   const existing = await db.select().from(userAgentCompanions).where(predicate).get();
   if (existing && existing.defaultPrompt === sonSimulatorScript.defaultPrompt) {
-    return existing;
+    const legacyPreset = await db.$client.prepare(`
+      SELECT id FROM agent_memories
+      WHERE user_id = ? AND agent_id = ? AND type = 'preset_family'
+        AND (content LIKE '[family_context] %' OR content LIKE '[relationship_context] %')
+      LIMIT 1
+    `).bind(existing.userId, existing.id).first();
+    if (!legacyPreset) return existing;
+    await syncSonSimulator(db, existing, true);
+    return (await db.select().from(userAgentCompanions).where(predicate).get())!;
   }
   if (existing) {
     await syncSonSimulator(db, existing, true);
@@ -103,6 +111,21 @@ async function syncSonSimulator(
   }).where(eq(userAgentCompanions.id, agent.id)).run();
 
   if (!seedMemories) return;
+  // Older deployments stored the internal seed subtype in visible content.
+  // Keep the stable preset type and remove those implementation labels.
+  await db.$client.prepare(`
+    UPDATE agent_memories
+    SET content = TRIM(
+      CASE
+        WHEN content LIKE '[family_context] %' THEN SUBSTR(content, 18)
+        WHEN content LIKE '[relationship_context] %' THEN SUBSTR(content, 23)
+        ELSE content
+      END
+    ),
+    updated_at_ms = ?
+    WHERE user_id = ? AND agent_id = ? AND type = 'preset_family'
+      AND (content LIKE '[family_context] %' OR content LIKE '[relationship_context] %')
+  `).bind(nowMs, agent.userId, agent.id).run();
   const existingPreset = await db.$client.prepare(
     "SELECT id FROM agent_memories WHERE user_id = ? AND agent_id = ? AND type = 'preset_family' LIMIT 1",
   ).bind(agent.userId, agent.id).first();
@@ -116,7 +139,7 @@ async function syncSonSimulator(
       ON CONFLICT DO NOTHING
     `).bind(
       crypto.randomUUID(), agent.userId, agent.id, "preset_family",
-      `[${memory.type}] ${memory.content}`, key, memory.importance, nowMs, nowMs,
+      memory.content, key, memory.importance, nowMs, nowMs,
     ).run();
   }
 }

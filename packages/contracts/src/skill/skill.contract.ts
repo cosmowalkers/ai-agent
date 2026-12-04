@@ -148,6 +148,25 @@ export const SkillPermissionGrantSchema = z.object({
 });
 export type SkillPermissionGrant = z.infer<typeof SkillPermissionGrantSchema>;
 
+export const SkillCatalogItemSchema = z.object({
+  id: skillIdSchema,
+  version: semanticVersionSchema,
+  name: z.string().min(1),
+  description: z.string().min(1),
+  kind: SkillKindSchema,
+  scopes: z.array(SkillScopeSchema),
+  triggerExamples: z.array(z.string()),
+  enabled: z.boolean(),
+  available: z.boolean(),
+  permissionCodes: z.array(SkillPermissionCodeSchema),
+});
+export type SkillCatalogItem = z.infer<typeof SkillCatalogItemSchema>;
+
+export const SkillCatalogResponseSchema = z.object({
+  skills: z.array(SkillCatalogItemSchema),
+});
+export type SkillCatalogResponse = z.infer<typeof SkillCatalogResponseSchema>;
+
 export const SkillPermissionUpdateSchema = z.object({
   skillId: skillIdSchema,
   permission: SkillPermissionCodeSchema,

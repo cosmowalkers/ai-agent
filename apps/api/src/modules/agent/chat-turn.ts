@@ -35,6 +35,7 @@ import {
   analyzeConversationSafety,
   buildBoundaryResponse,
   countTrailingBoundaryRefusals,
+  getBoundaryResponseMarker,
   type ConversationSafety,
 } from "@/modules/agent/conversation-safety";
 import {
@@ -70,6 +71,7 @@ import {
   safetyProcessDetails,
   type AgentUIMessage,
 } from "@/modules/agent/process-trace";
+import { buildTemporalContext } from "@/modules/agent/temporal-context";
 import {
   executeConfiguredSkillTurn,
   isWorkflowCancellationText,
@@ -173,7 +175,10 @@ export async function runChatTurn(params: {
   let cancelUpstream: () => Promise<void> = async () => {};
   let cancelPromise: Promise<void> | null = null;
   let modelGateway: ReturnType<typeof createModelGateway>;
+  const temporalContext = buildTemporalContext();
   let skillInstruction: string | null = null;
+  let boundaryActive = false;
+  let boundaryFallback: string | null = null;
   let skillExecutionStatus: "completed" | "waiting_user" | "cancelled" | "skipped" = "skipped";
   try {
     modelGateway = createModelGateway({
@@ -295,6 +300,24 @@ export async function runChatTurn(params: {
         ],
         fields: [
           processField(
+            "today",
+            "今天日期",
+            temporalContext.today,
+            "由服务端时区生成的绝对日期，用于解释今天、明天和昨天。",
+          ),
+          processField(
+            "tomorrow",
+            "明天日期",
+            temporalContext.tomorrow,
+            "由服务端时区生成的绝对日期。",
+          ),
+          processField(
+            "timeZone",
+            "时区",
+            temporalContext.timeZone,
+            "当前日期上下文使用的时区。",
+          ),
+          processField(
             "shortTermMemory",
             "短期记忆",
             shortTermMemory.length > 0 ? shortTermMemory : ["暂无可用短期对话"],
@@ -336,8 +359,10 @@ export async function runChatTurn(params: {
       const persistedBoundaryResponse = buildBoundaryResponse(safety, {
         repeatCount: boundaryRepeatCount,
       });
+      boundaryActive = safety.boundaryAction !== "continue";
+      boundaryFallback = persistedBoundaryResponse;
       trace.complete("safety", "已沿用这条消息已保存的安全判断", safetyProcessDetails(safety));
-      if (persistedBoundaryResponse) {
+      if (boundaryActive) {
         trace.skip("intent", "安全边界已决定本轮回应方式");
         trace.skip("emotion", "安全边界已决定本轮回应方式");
         trace.skip("relationship", "安全边界已决定本轮回应方式");
@@ -428,7 +453,9 @@ export async function runChatTurn(params: {
       const boundaryResponse = buildBoundaryResponse(safety, {
         repeatCount: boundaryRepeatCount,
       });
-      if (boundaryResponse) {
+      boundaryActive = safety.boundaryAction !== "continue";
+      boundaryFallback = boundaryResponse;
+      if (boundaryActive) {
         trace.skip("intent", "安全边界已决定本轮回应方式");
         trace.skip("emotion", "安全边界已决定本轮回应方式");
         trace.skip("relationship", "安全边界已决定本轮回应方式");
@@ -553,7 +580,8 @@ export async function runChatTurn(params: {
       route,
       replyPolicy,
     });
-    const boundaryResponse = buildBoundaryResponse(safety, {
+    boundaryActive = safety.boundaryAction !== "continue";
+    boundaryFallback = buildBoundaryResponse(safety, {
       repeatCount: boundaryRepeatCount,
     });
     const persistedUser = await insertAgentConversationMessage({
@@ -584,7 +612,7 @@ export async function runChatTurn(params: {
           eq(agentConversationMessages.userId, userId),
         )).run();
     }
-    if (!boundaryResponse) {
+    if (!boundaryActive) {
       const skillExecution = await executeConfiguredSkillTurn({
         db,
         userId,
@@ -616,35 +644,42 @@ export async function runChatTurn(params: {
       })
       .where(eq(agentConversations.id, conversation.id))
       .run();
-    if (safety.allowMemoryExtraction && !boundaryResponse) {
+    if (safety.allowMemoryExtraction && !boundaryActive) {
       trace.start("memory", "正在确认是否需要整理新的家庭记忆");
     } else {
       trace.skip("memory", "本轮内容不适合写入家庭记忆");
     }
-    responsesProtocol = !boundaryResponse && modelGateway.providerConfig.wireApi === "responses";
-    // Use the same stream/persistence lifecycle for fixed and generated replies.
-    upstream = boundaryResponse
-      ? new Response(`data: ${JSON.stringify({
-          choices: [{ delta: { content: boundaryResponse }, finish_reason: "stop" }],
-        })}\n\n`)
-      : await modelGateway.streamChat({
-      messages: buildAgentChatPrompt({
-        agent,
-        memories,
-        safety,
-        intent,
-        emotion,
-        relationshipStage,
-        route,
-        replyPolicy,
-        summary: conversation.summary,
-        history: recentMessages,
-        latestUserText: userText,
-        recentFeedbacks,
-        skillInstruction,
-      }),
-      signal: abort.signal,
-    });
+    responsesProtocol = modelGateway.providerConfig.wireApi === "responses";
+    // Boundary turns use a stricter system instruction but still get a
+    // contextual model response. A deterministic fallback keeps the safety
+    // path available when the provider is unavailable.
+    try {
+      upstream = await modelGateway.streamChat({
+        messages: buildAgentChatPrompt({
+          agent,
+          memories,
+          safety,
+          intent,
+          emotion,
+          relationshipStage,
+          route,
+          replyPolicy,
+          summary: conversation.summary,
+          history: recentMessages,
+          latestUserText: userText,
+          recentFeedbacks,
+          skillInstruction,
+          temporalContext,
+          boundaryResponse: boundaryActive,
+        }),
+        signal: abort.signal,
+      });
+    } catch (error) {
+      if (!boundaryActive || !boundaryFallback) throw error;
+      upstream = new Response(`data: ${JSON.stringify({
+        choices: [{ delta: { content: boundaryFallback }, finish_reason: "stop" }],
+      })}\n\n`);
+    }
   } catch (error) {
     abort.abort();
     await release();
@@ -802,11 +837,18 @@ export async function runChatTurn(params: {
           ? chunk.delta : undefined)
         : choice?.delta?.content;
       if (typeof delta === "string") {
-        if (assistantText.length + delta.length > 64_000) {
+        let outputDelta = delta;
+        if (boundaryActive && assistantText.length === 0) {
+          const marker = getBoundaryResponseMarker(safety);
+          if (marker && !delta.startsWith(marker)) {
+            outputDelta = `${marker}。${delta}`;
+          }
+        }
+        if (assistantText.length + outputDelta.length > 64_000) {
           throw new Error("模型回复过长，请缩短问题后重试");
         }
-        assistantText += delta;
-        if (!canceled) controller.enqueue({ type: "text-delta", id: assistantMessageId, delta });
+        assistantText += outputDelta;
+        if (!canceled) controller.enqueue({ type: "text-delta", id: assistantMessageId, delta: outputDelta });
       }
       if (!responsesProtocol && choice?.finish_reason && choice.finish_reason !== "stop") {
         throw new Error("回复未完整生成，请重试");

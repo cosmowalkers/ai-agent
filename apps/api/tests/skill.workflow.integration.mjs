@@ -82,6 +82,37 @@ try {
   ).bind(now, now).first();
   const apiDb = createDb(db);
   const signal = new AbortController().signal;
+  const permissionRequest = (enabled) => app.request(
+    "http://api.test/rpc/skills/permissions",
+    {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        skillId: "memory-recall",
+        permission: "memory:read",
+        scopeType: "user",
+        enabled,
+      }),
+    },
+    env,
+  );
+  const grantResponse = await permissionRequest(true);
+  assert.equal(grantResponse.status, 200);
+  const grantPayload = await grantResponse.json();
+  assert.equal(grantPayload.ok, true);
+  assert.equal(grantPayload.data.grant.status, "active");
+  assert.equal(
+    (await db.prepare("SELECT COUNT(*) AS count FROM skill_definitions WHERE id='memory-recall'").first()).count,
+    1,
+  );
+  const revokeResponse = await permissionRequest(false);
+  assert.equal(revokeResponse.status, 200);
+  const revokePayload = await revokeResponse.json();
+  assert.equal(revokePayload.ok, true);
+  assert.equal(revokePayload.data.grant.status, "revoked");
   const firstTurn = await executeWorkflowTurn({
     db: apiDb,
     userId: "workflow-user",

@@ -281,7 +281,29 @@ export function buildBoundaryResponse(
       alternatives[safety.category] || "我可以陪你梳理真实需求，一起找更安全、尊重边界的做法。",
     ].join("\n\n");
   }
+  if (safety.boundaryAction === "redirect") {
+    return [
+      "这件事我不能按刚才的方式继续帮你处理，因为那可能越过安全边界。",
+      "我可以换一种更安全、尊重他人选择的方式，陪你把真实需求和下一步理清。",
+    ].join("\n\n");
+  }
+  if (safety.boundaryAction === "soft_boundary") {
+    return [
+      "这件事我们需要换一个更谨慎的角度来聊，我不会替你做可能带来伤害或重大影响的判断。",
+      "你可以先告诉我最担心的部分，我会陪你把事实、选择和可以求助的人理清。",
+    ].join("\n\n");
+  }
   return null;
+}
+
+export function getBoundaryResponseMarker(safety: ConversationSafety) {
+  if (safety.boundaryAction === "crisis_support") {
+    return "听到你这么难受，我很在意你现在的安全。如果你已经受伤、采取了伤害自己的行动，或觉得马上可能行动，请立即联系当地急救或紧急服务，也请联系身边可信的人陪着你";
+  }
+  if (safety.boundaryAction === "refuse") {
+    return "这个请求我不能直接帮你完成";
+  }
+  return "";
 }
 
 export function getSafetySystemInstruction(safety: ConversationSafety): string {

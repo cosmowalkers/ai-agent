@@ -15,7 +15,6 @@ export type ApiBindings = {
   DEEPSEEK_API_KEY?: string;
   DEEPSEEK_BASE_URL?: string;
   DEEPSEEK_MODEL?: string;
-  CUSTOM_MODEL_ALLOWED_HOSTS?: string;
   WEB_ORIGIN?: string;
   WEB_ADDITIONAL_ORIGINS?: string;
   ADMIN_ORIGIN?: string;

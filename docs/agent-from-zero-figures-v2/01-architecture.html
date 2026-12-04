@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#a08060;--line:#e2d8c4;--arrow:#b08830;--a1:#c0622a;--a2:#b08830;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:Georgia,'Microsoft YaHei UI','Microsoft YaHei',serif;--fb:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;--fn:Georgia,serif}
+body{background:var(--bg);font-family:var(--fb);color:var(--text)}
+.wrap{width:860px;margin:0 auto;padding:28px 24px 20px}
+.kicker{font-family:var(--fn);font-size:12px;letter-spacing:.22em;color:var(--a2);text-align:center;font-weight:700}
+h1{font-family:var(--fh);font-size:33px;line-height:1.25;text-align:center;letter-spacing:-.5px;margin-top:6px;font-weight:700}
+.sub{font-size:13.5px;color:var(--text2);text-align:center;margin-top:6px;line-height:1.6}
+.head{margin-bottom:16px}
+.layer{display:flex;align-items:stretch;margin-top:10px}
+.layer-tag{width:74px;flex-shrink:0;font-size:12px;font-weight:700;color:var(--muted);text-align:right;padding:10px 12px 0 0;line-height:1.4}
+.layer-nodes{flex:1;display:flex;gap:8px}
+.node{flex:1;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--nc,var(--a2));border-radius:var(--r);padding:10px 12px}
+.node-name{font-size:13.5px;font-weight:700;line-height:1.4}
+.node-prod{font-family:var(--fn);font-size:11px;color:var(--a2);margin-top:2px;letter-spacing:.02em}
+.node-desc{font-size:12px;color:var(--text2);margin-top:5px;line-height:1.6}
+.conn{display:flex;align-items:center;margin:2px 0}
+.conn-spacer{width:74px;flex-shrink:0}
+.conn-center{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:26px;color:var(--arrow)}
+.conn-label{font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.04em}
+.banner{margin-top:14px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.75;color:var(--text2)}
+.banner b{color:var(--a1)}
+.foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="kicker">AGENT 0-1 · ARCHITECTURE</div>
+    <h1>Agent 分层架构</h1>
+    <div class="sub">四层各司其职：替换任何一层，不需要牵动其余三层</div>
+  </div>
+
+  <div class="layer">
+    <div class="layer-tag">体验层</div>
+    <div class="layer-nodes">
+      <div class="node" style="--nc:var(--a1)"><div class="node-name">Web 页面</div><div class="node-prod">Next.js · React</div><div class="node-desc">聊天、登录、记忆设置、Skill 页面、过程轨迹</div></div>
+      <div class="node" style="--nc:var(--a1)"><div class="node-name">流式交互</div><div class="node-prod">Vercel AI SDK</div><div class="node-desc">回复增量 text-delta、过程事件 data-process、停止生成</div></div>
+      <div class="node" style="--nc:var(--a1)"><div class="node-name">界面基础</div><div class="node-prod">Tailwind · Radix UI</div><div class="node-desc">布局、状态样式、Dialog 等交互组件</div></div>
+    </div>
+  </div>
+  <div class="conn"><div class="conn-spacer"></div><div class="conn-center"><svg width="14" height="24" viewBox="0 0 14 24"><line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 15l4.5 8 4.5-8" fill="currentColor"/></svg><span class="conn-label">/rpc 请求 + 流式响应</span></div></div>
+
+  <div class="layer">
+    <div class="layer-tag">协议层</div>
+    <div class="layer-nodes">
+      <div class="node" style="--nc:var(--a2)"><div class="node-name">RPC 路由与鉴权</div><div class="node-prod">Hono</div><div class="node-desc">请求入口、鉴权中间件、错误映射、资源归属校验</div></div>
+      <div class="node" style="--nc:var(--a2)"><div class="node-name">共享契约</div><div class="node-prod">Zod Contracts</div><div class="node-desc">请求、响应、枚举与过程事件，前后端同一份定义</div></div>
+    </div>
+  </div>
+  <div class="conn"><div class="conn-spacer"></div><div class="conn-center"><svg width="14" height="24" viewBox="0 0 14 24"><line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 15l4.5 8 4.5-8" fill="currentColor"/></svg><span class="conn-label">校验通过后交给编排</span></div></div>
+
+  <div class="layer">
+    <div class="layer-tag">Agent<br>运行时</div>
+    <div class="layer-nodes">
+      <div class="node" style="--nc:var(--a4)"><div class="node-name">一轮对话编排</div><div class="node-prod">Chat Turn</div><div class="node-desc">接管一轮生命周期：上下文、策略、Skill、模型、持久化</div></div>
+      <div class="node" style="--nc:var(--a4)"><div class="node-name">模型调用</div><div class="node-prod">LangChain</div><div class="node-desc">Prompt 组装、模型适配、结构化输入与输出</div></div>
+      <div class="node" style="--nc:var(--a4)"><div class="node-name">有状态分析图</div><div class="node-prod">LangGraph</div><div class="node-desc">安全、意图、情绪、关系、策略节点的顺序与恢复</div></div>
+    </div>
+  </div>
+  <div class="conn"><div class="conn-spacer"></div><div class="conn-center"><svg width="14" height="24" viewBox="0 0 14 24"><line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 15l4.5 8 4.5-8" fill="currentColor"/></svg><span class="conn-label">读写数据 · 经网关出网调模型</span></div></div>
+
+  <div class="layer">
+    <div class="layer-tag">基础设施</div>
+    <div class="layer-nodes">
+      <div class="node" style="--nc:var(--a3)"><div class="node-name">边缘运行时</div><div class="node-prod">Workers / Pages</div><div class="node-desc">请求编排、静态托管、同源代理</div></div>
+      <div class="node" style="--nc:var(--a3)"><div class="node-name">数据库</div><div class="node-prod">D1 · Drizzle</div><div class="node-desc">Session、消息、记忆、Skill 状态</div></div>
+      <div class="node" style="--nc:var(--a3)"><div class="node-name">对象存储</div><div class="node-prod">R2</div><div class="node-desc">头像等用户上传文件</div></div>
+      <div class="node" style="--nc:var(--a3)"><div class="node-name">模型服务</div><div class="node-prod">Model Provider</div><div class="node-desc">Chat Completions 或 Responses 协议</div></div>
+    </div>
+  </div>
+
+  <div class="banner"><b>关键边界：</b>Vercel AI SDK 管交互流；LangChain 管模型调用；LangGraph 管有状态编排；Chat Turn 管一轮生命周期；Zod 管运行时契约。</div>
+  <div class="foot">前端如何从 0-1 实现 Agent · 图 01 · 分层架构</div>
+</div>
+</body>
+</html>

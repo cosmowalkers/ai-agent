@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#a08060;--line:#e2d8c4;--arrow:#b08830;--a1:#c0622a;--a2:#b08830;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:Georgia,'Microsoft YaHei UI','Microsoft YaHei',serif;--fb:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;--fn:Georgia,serif}
+body{background:var(--bg);font-family:var(--fb);color:var(--text)}
+.wrap{width:860px;margin:0 auto;padding:28px 24px 20px}
+.kicker{font-family:var(--fn);font-size:12px;letter-spacing:.22em;color:var(--a2);text-align:center;font-weight:700}
+h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;letter-spacing:-.5px;margin-top:6px;font-weight:700}
+.sub{font-size:13.5px;color:var(--text2);text-align:center;margin-top:6px;line-height:1.6}
+.head{margin-bottom:14px}
+.steps{display:flex;flex-direction:column}
+.step{display:flex;gap:10px;align-items:stretch}
+.num{font-family:var(--fn);font-size:17px;font-weight:700;color:var(--a2);min-width:26px;text-align:right;padding-top:11px}
+.card{flex:1;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px}
+.card.gate{border-left:3px solid var(--a4);background:var(--tint)}
+.stitle{font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sbody{font-size:12.5px;color:var(--text2);line-height:1.65;margin-top:4px}
+.drop{font-size:11.5px;color:var(--a4);margin-top:4px}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid}
+.tag.m{color:var(--a1);border-color:var(--a1)}
+.tag.c{color:var(--a3);border-color:var(--a3)}
+.tag.mc{color:var(--a4);border-color:var(--a4)}
+.av{display:flex;justify-content:center;height:20px;color:var(--arrow)}
+.row{display:flex;gap:8px}
+.row .col{flex:1;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.colhead{font-size:12.5px;font-weight:700;color:var(--a1);margin-bottom:4px}
+.colbody{font-size:11.5px;color:var(--text2);line-height:1.6}
+.phase{display:flex;align-items:center;gap:8px;margin:12px 0 8px;font-size:12px;font-weight:700;color:var(--a3);letter-spacing:.08em}
+.phase::after{content:"";flex:1;border-top:1px dashed var(--line)}
+.banner{margin-top:14px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.75;color:var(--text2)}
+.banner b{color:var(--a1)}
+.foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="kicker">AGENT 0-1 · MEMORY OVERVIEW</div>
+    <h1>记忆：回复前读，回复后写</h1>
+    <div class="sub">短期记忆回答“这几轮在聊什么”，长期记忆回答“跨会话要记住什么”</div>
+  </div>
+  <div class="phase">读 · 回复开始之前</div>
+  <div class="steps">
+    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">读取短期记忆</div><div class="sbody">当前会话的最近消息与会话摘要，用于理解指代、语气和上下文。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">读取长期记忆</div><div class="sbody">当前 Agent 的有效记忆，跨会话保留；按 Agent 隔离，不同 Agent 不共享。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">组成分析上下文</div><div class="sbody">与本轮输入一起交给策略图，安全、意图、情绪等节点都能引用。</div></div></div>
+  </div>
+  <div class="phase">写 · 回复完成之后的后台</div>
+  <div class="steps">
+    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">回复先落库</div><div class="sbody">消息保存、流式结束；记忆服务失败也不会让父亲看不到已生成的回复。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">05</div><div class="card"><div class="stitle">后台启动准入</div><div class="sbody">用 waitUntil 延续请求生命周期，在回复之后异步判断这句话值不值得记。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">06</div><div class="card"><div class="stitle">写入或放弃</div><div class="sbody">通过来源、敏感、去重、revision 四道关卡才写长期记忆，详见图 06。</div></div></div>
+  </div>
+  <div class="banner"><b>一句话：</b>记忆不是复制聊天记录，而是经过筛选的事实；读在回复前，写在回复后。</div>
+  <div class="foot">前端如何从 0-1 实现 Agent · 图 05 · 记忆读写总览</div>
+</div>
+</body>
+</html>

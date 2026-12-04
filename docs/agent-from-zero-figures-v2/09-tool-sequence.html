@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#a08060;--line:#e2d8c4;--arrow:#b08830;--a1:#c0622a;--a2:#b08830;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:Georgia,'Microsoft YaHei UI','Microsoft YaHei',serif;--fb:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;--fn:Georgia,serif}
+body{background:var(--bg);font-family:var(--fb);color:var(--text)}
+.wrap{width:860px;margin:0 auto;padding:28px 24px 20px}
+.kicker{font-family:var(--fn);font-size:12px;letter-spacing:.22em;color:var(--a2);text-align:center;font-weight:700}
+h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;letter-spacing:-.5px;margin-top:6px;font-weight:700}
+.sub{font-size:13.5px;color:var(--text2);text-align:center;margin-top:6px;line-height:1.6}
+.head{margin-bottom:16px}
+.seq{position:relative}
+.seq-head{display:flex;gap:8px}
+.actor{flex:1;text-align:center;border:1.5px solid var(--a2);border-radius:10px;padding:8px 6px;background:var(--card)}
+.actor b{font-size:13px}
+.actor span{display:block;font-size:11px;color:var(--text2);margin-top:2px}
+.seq-body{position:relative;margin-top:6px}
+.life{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--line);left:calc((var(--i) + 0.5) * (100% / var(--actors)));z-index:1}
+.seq-line{position:relative;height:58px}
+.seg{position:absolute;top:0;bottom:0;width:7px;background:var(--a2);opacity:.5;left:calc((var(--i) + 0.5) * (100% / var(--actors)) - 3.5px);z-index:1}
+.msg{position:absolute;bottom:10px;height:0;z-index:2;left:calc((min(var(--from),var(--to)) + 0.5) * (100% / var(--actors)));width:calc(var(--span) * (100% / var(--actors)))}
+.msg.req{border-top:1.6px solid var(--a1)}
+.msg.res{border-top:1.6px dashed var(--a3);--hc:var(--a3)}
+.msg.l2r::after{content:"";position:absolute;right:-1px;top:-4.6px;border-left:8px solid var(--hc,var(--a1));border-top:4px solid transparent;border-bottom:4px solid transparent}
+.msg.r2l::after{content:"";position:absolute;left:-1px;top:-4.6px;border-right:8px solid var(--hc,var(--a1));border-top:4px solid transparent;border-bottom:4px solid transparent}
+.msg .label{position:absolute;bottom:9px;left:10px;right:10px;text-align:center;font-size:11px;line-height:1.45;color:var(--text2);z-index:3}
+.msg .label b{color:var(--a1);font-family:var(--fn)}
+.optwrap{position:relative;z-index:0;background:rgba(192,98,42,.05);border:1.5px solid var(--a4);border-left:5px solid var(--a4);border-radius:10px;padding:14px 8px 6px;margin:10px 0}.frag{position:absolute;left:calc((var(--from) + 0.5) * (100% / var(--actors)) - 14px);width:calc((var(--to) - var(--from) + 1) * (100% / var(--actors)) + 28px);top:calc(var(--top) * 58px - 4px);height:calc(var(--h) * 58px + 8px);background:rgba(192,98,42,.05);border:1.5px solid var(--a4);border-left:5px solid var(--a4);border-radius:10px;z-index:0}
+.frag-tag{position:absolute;top:-11px;left:10px;background:var(--a4);padding:2px 10px;border-radius:999px;font-size:11px;color:#ffffff;font-weight:700}
+.band{position:relative;z-index:0;margin:2px 0;border:1px dashed var(--line);border-radius:8px;background:var(--tint);padding:6px 12px;font-size:11.5px;line-height:1.6;color:var(--text2)}
+.band b{color:var(--a4)}
+.legend{display:flex;gap:18px;justify-content:center;margin-top:26px;font-size:11.5px;color:var(--text2);flex-wrap:wrap}
+.legend i{display:inline-block;vertical-align:middle;margin-right:6px}
+.lg-req{width:26px;border-top:1.6px solid var(--a1)}
+.lg-res{width:26px;border-top:1.6px dashed var(--a3)}
+.lg-act{width:7px;height:12px;background:var(--a2);opacity:.5;border-radius:2px}
+.banner{margin-top:12px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.75;color:var(--text2)}
+.banner b{color:var(--a1)}
+.foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="kicker">AGENT 0-1 · TOOL EXECUTION</div>
+    <h1>一次记忆检索：三道关之后才碰数据</h1>
+    <div class="sub">用户：“你还记得我之前说过的跑步安排吗？”</div>
+  </div>
+
+  <div class="seq" style="--actors:5">
+    <div class="seq-head">
+      <div class="actor"><b>用户浏览器</b><span>发起方</span></div>
+      <div class="actor"><b>Web 页面</b><span>React</span></div>
+      <div class="actor"><b>API Worker</b><span>Tool 执行器</span></div>
+      <div class="actor"><b>权限网关</b><span>Policy Gate</span></div>
+      <div class="actor"><b>数据库 D1</b><span>授权 · 账本 · 记忆</span></div>
+    </div>
+    <div class="seq-body">
+      <i class="life" style="--i:0"></i><i class="life" style="--i:1"></i><i class="life" style="--i:2"></i><i class="life" style="--i:3"></i><i class="life" style="--i:4"></i>
+
+      <div class="seq-line"><div class="msg req l2r" style="--from:0;--to:1;--span:1"><span class="label"><b>1</b> 用户问“你还记得我之前说过的跑步安排吗？”</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg req l2r" style="--from:1;--to:2;--span:1"><span class="label"><b>2</b> 选择器规则评分命中 memory-recall</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:2;--to:4;--span:2"><span class="label"><b>3</b> 启用检查：Binding 是否为开启状态</span></div></div>
+      <div class="band"><b>API 内部：</b>输入 Schema 校验通过；生成幂等键 = 用户 + Tool + 父亲消息 ID；查无同键执行记录</div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:3"></i><div class="msg req l2r" style="--from:2;--to:3;--span:1"><span class="label"><b>4</b> 权限检查：是否存在 memory:read 授权</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:3"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:3;--to:4;--span:1"><span class="label"><b>5</b> 写 Audit：允许或拒绝都记一笔</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:2;--to:3;--span:1"><span class="label"><b>6</b> 返回 allowed 与授权范围</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:2;--to:4;--span:2"><span class="label"><b>7</b> 查询当前 Agent 的有效记忆</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:2;--to:4;--span:2"><span class="label"><b>8</b> 返回 3 条相关记忆</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:2;--to:4;--span:2"><span class="label"><b>9</b> 写 Execution（耗时、成功）与 Run（completed）</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:1;--to:2;--span:1"><span class="label"><b>10</b> 基于真实记忆生成回复与过程事件</span></div></div>
+      <div class="seq-line"><div class="msg res r2l" style="--from:0;--to:1;--span:1"><span class="label"><b>11</b> 周野答：“你说过每周三夜跑，加班周顺延……”</span></div></div>
+
+      <div class="frag" style="--from:2;--to:3"><span class="frag-tag">子时序 opt · 权限未授予时</span></div>
+      <div class="seq-line optrow"><div class="msg res r2l" style="--from:2;--to:3;--span:1"><span class="label"><b>4′</b> denied：无有效授权，Audit 记 denied</span></div></div>
+      <div class="seq-line optrow"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:1;--to:2;--span:1"><span class="label"><b>5′</b> 内部指令：告知父亲未开权限，不要编造记忆</span></div></div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><i class="lg-req"></i>实线 = 请求</span>
+    <span><i class="lg-res"></i>虚线 = 响应 / 回写</span>
+    <span><i class="lg-act"></i>竖条 = 该参与者处理中</span>
+    <span>子框 = opt 子时序</span>
+  </div>
+  <div class="banner"><b>三道关的顺序：</b>启用 → Schema 与幂等 → 权限；任何一关没过，查询都不会到达记忆数据；允许与拒绝都会留下 Audit。</div>
+  <div class="foot">前端如何从 0-1 实现 Agent · 图 09 · Tool 执行时序</div>
+</div>
+<script>addEventListener("load",function(){var frag=document.querySelector(".frag");if(!frag)return;var rows=document.querySelectorAll(".optrow");if(!rows.length)return;var first=rows[0];var last=rows[rows.length-1];var top=first.offsetTop-6;frag.style.top=top+"px";frag.style.height=(last.offsetTop+last.offsetHeight-top+6)+"px";});</script>
+</body>
+</html>

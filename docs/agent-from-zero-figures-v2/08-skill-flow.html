@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#a08060;--line:#e2d8c4;--arrow:#b08830;--a1:#c0622a;--a2:#b08830;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:Georgia,'Microsoft YaHei UI','Microsoft YaHei',serif;--fb:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;--fn:Georgia,serif}
+body{background:var(--bg);font-family:var(--fb);color:var(--text)}
+.wrap{width:860px;margin:0 auto;padding:28px 24px 20px}
+.kicker{font-family:var(--fn);font-size:12px;letter-spacing:.22em;color:var(--a2);text-align:center;font-weight:700}
+h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;letter-spacing:-.5px;margin-top:6px;font-weight:700}
+.sub{font-size:13.5px;color:var(--text2);text-align:center;margin-top:6px;line-height:1.6}
+.head{margin-bottom:14px}
+.steps{display:flex;flex-direction:column}
+.step{display:flex;gap:10px;align-items:stretch}
+.num{font-family:var(--fn);font-size:17px;font-weight:700;color:var(--a2);min-width:26px;text-align:right;padding-top:11px}
+.card{flex:1;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px}
+.card.gate{border-left:3px solid var(--a4);background:var(--tint)}
+.stitle{font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sbody{font-size:12.5px;color:var(--text2);line-height:1.65;margin-top:4px}
+.drop{font-size:11.5px;color:var(--a4);margin-top:4px}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid}
+.tag.m{color:var(--a1);border-color:var(--a1)}
+.tag.c{color:var(--a3);border-color:var(--a3)}
+.tag.mc{color:var(--a4);border-color:var(--a4)}
+.av{display:flex;justify-content:center;height:20px;color:var(--arrow)}
+.row{display:flex;gap:8px}
+.row .col{flex:1;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.colhead{font-size:12.5px;font-weight:700;color:var(--a1);margin-bottom:4px}
+.colbody{font-size:11.5px;color:var(--text2);line-height:1.6}
+.phase{display:flex;align-items:center;gap:8px;margin:12px 0 8px;font-size:12px;font-weight:700;color:var(--a3);letter-spacing:.08em}
+.phase::after{content:"";flex:1;border-top:1px dashed var(--line)}
+.banner{margin-top:14px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.75;color:var(--text2)}
+.banner b{color:var(--a1)}
+.foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="kicker">AGENT 0-1 · SKILL PIPELINE</div>
+    <h1>Skill：选择、放行、执行、记账</h1>
+    <div class="sub">每一步都可解释：选择有分数和理由，执行有权限判定，结果有三本账</div>
+  </div>
+  <div class="steps">
+    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">选择（两条路径）</div><div class="sbody">显式命令：消息以 /skill 加 ID 或 /ID 开头，直接按 ID 命中，分数 100。规则评分：语义模式每命中 +6，关键词每命中 +2（封顶 8），总分 ≥4 才进候选，按分数 → 优先级取第一，理由记录命中数。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">清单校验</div><div class="sbody">ID、版本、类型、作用范围与注册表一致；防止契约先行、运行时能力缺位。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">启用检查</div><div class="sbody">看 Skill 页的 Binding 开关；被禁用就不执行，并给模型一条如实说明的内部指令。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="row">
+      <div class="col"><div class="colhead">Prompt 注入</div><div class="colbody">把该 Skill 的回应方法写进本轮回复 Prompt，如“先复述感受”；不改状态、不调外部能力。</div></div>
+      <div class="col"><div class="colhead">Workflow 会话</div><div class="colbody">读跨轮状态 → 问本轮问题 → 写回状态；revision 防并发覆盖，TTL 防僵尸会话。</div></div>
+      <div class="col"><div class="colhead">Tool 执行</div><div class="colbody">启用 → Schema → 幂等键 → 权限网关 → 带超时 handler → 输出校验，详见图 09。</div></div>
+    </div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">记三本账</div><div class="sbody">Run：为什么选、结果如何；Execution：执行了什么、耗时与错误；Audit：权限允许还是拒绝。</div></div></div>
+  </div>
+  <div class="banner"><b>失败原则：</b>任何一关没过，都给模型“如实说明、不要编造”的内部指令，而不是让它自行补全事实。</div>
+  <div class="foot">前端如何从 0-1 实现 Agent · 图 08 · Skill 选择与执行流程</div>
+</div>
+</body>
+</html>

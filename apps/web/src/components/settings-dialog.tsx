@@ -117,6 +117,36 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
   const careLoading = carePlan.loading || workspace.loading;
   const careReady = !!carePlan.data && !!agentId;
   const careEvents = events.data?.events ?? [];
+  const refreshMemoryFirstPage = useCallback(async () => {
+    try {
+      const firstPage = await getMemories();
+      memoryPage.setData((current) => {
+        const existing = current?.memories ?? [];
+        const incomingIds = new Set(firstPage.memories.map((memory) => memory.id));
+        return {
+          memories: [
+            ...firstPage.memories,
+            ...existing.filter((memory) => !incomingIds.has(memory.id)),
+          ],
+          // Preserve a cursor for pages the user already loaded. A background
+          // refresh must not make those older rows disappear.
+          nextCursor: current?.nextCursor ?? firstPage.nextCursor,
+        };
+      });
+    } catch (error) {
+      setMemoryError(error instanceof Error ? error.message : "读取失败");
+    }
+  }, [memoryPage.setData]);
+  useEffect(() => {
+    if (!open || !visited.includes("memory")) return;
+    // Memory extraction runs after the chat stream through waitUntil. Refresh
+    // a few times while the panel is open so a newly committed fact appears
+    // without requiring the user to close and reopen settings.
+    const timers = [1500, 4000, 9000].map((delay) =>
+      window.setTimeout(() => { void refreshMemoryFirstPage(); }, delay),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [open, visited, refreshMemoryFirstPage]);
   function setCareForm(update: (current: UpsertAgentCarePlanRequest) => UpsertAgentCarePlanRequest) {
     setCareDraft((current) => update(current ?? careForm));
     setCareNotice("");

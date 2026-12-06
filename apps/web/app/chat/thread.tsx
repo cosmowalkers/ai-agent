@@ -2,11 +2,11 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import type { ConversationProcessEvent, SkillCatalogItem, SkillPermissionGrant } from "@repo/contracts";
+import { ConversationProcessEventSchema, type ConversationProcessEvent, type SkillCatalogItem, type SkillPermissionGrant } from "@repo/contracts";
 import type { AgentCareEvent, AgentMessageFeedback, AgentMessageFeedbackReason, ConversationHistory } from "@repo/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
-import { Activity, ArrowUp, Check, ChevronUp, CircleCheck, CircleX, Copy, KeyRound, Leaf, LoaderCircle, MessageCircle, Plus, RotateCcw, ShieldCheck, Sparkles, Square, Sunrise, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Activity, ArrowUp, Check, ChevronUp, CircleCheck, CircleX, Copy, KeyRound, Leaf, LoaderCircle, MessageCircle, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Square, Sunrise, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 import { localLlmConfigChangedEventName, readEnabledLocalLlmConfig, readLocalLlmConfig, type LocalLlmConfig } from "@/auth/local-llm-config";
@@ -123,6 +123,14 @@ const enumCatalog: Record<string, { label: string; values: Record<string, string
   safetyLevel: {
     label: "安全等级",
     values: { safe: "安全", caution: "谨慎", redirect: "重定向", block: "拒绝", crisis: "危机支持" },
+  },
+  riskTarget: {
+    label: "风险对象",
+    values: { user: "用户自身", agent: "当前 Agent", other_person: "其他人", unknown: "未知" },
+  },
+  immediacy: {
+    label: "紧迫程度",
+    values: { none: "无明确现实危险", possible: "可能发生", imminent: "即将或正在发生" },
   },
   category: {
     label: "安全分类",
@@ -270,36 +278,96 @@ function EnumHint({ fieldKey }: { fieldKey: string }) {
     <span aria-hidden="true">?</span>
     <span className="process-enum-tooltip" role="tooltip">
       <strong>{info.label}的完整枚举</strong>
-      {Object.entries(info.values).map(([key, label]) => <span key={key}><code>{key}</code><em>{label}</em></span>)}
+      {Object.values(info.values).map((label) => <span key={label}><em>{label}</em></span>)}
     </span>
   </span>;
 }
 
 function ProcessRail({ trace, streaming }: { trace: ProcessTrace; streaming: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [expandedAll, setExpandedAll] = useState(false);
+  const nodeRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const inspectedByUser = useRef(false);
+  const previousTurn = useRef<string | null>(trace.turnId);
+  useEffect(() => {
+    if (previousTurn.current === trace.turnId) return;
+    previousTurn.current = trace.turnId;
+    inspectedByUser.current = false;
+    setSelected(null);
+    setCollapsed(false);
+    setExpandedAll(false);
+  }, [trace.turnId]);
+  useEffect(() => {
+    if (inspectedByUser.current) return;
+    const current = trace.order.at(-1);
+    if (current) {
+      nodeRefs.current[current]?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: "smooth",
+      });
+    }
+  }, [trace.order, trace.nodes]);
   const active = selected ? trace.nodes[selected] : trace.nodes[trace.order.at(-1) ?? ""];
   if (trace.order.length === 0) return null;
   return <section className="process-trace" aria-label="本轮对话处理过程">
-    <div className="process-trace-heading"><span>{streaming ? "周野正在想一想" : "这句话是这样接住的"}</span><span>{trace.order.length} 个节点</span></div>
-    <div className="process-rail" role="list">
+    <div className="process-trace-heading">
+      <span>{streaming ? "周野正在想一想" : "这句话是这样接住的"}</span>
+      <span className="process-trace-heading-actions">
+        <span>{trace.order.length} 个节点</span>
+        <button type="button" className="process-trace-collapse" aria-expanded={!collapsed} onClick={() => {
+          inspectedByUser.current = true;
+          setCollapsed((value) => !value);
+        }}>
+          {collapsed ? "展开流程" : "收起流程"}
+        </button>
+        {!collapsed && <button type="button" className="process-trace-collapse" aria-expanded={expandedAll} onClick={() => {
+          inspectedByUser.current = true;
+          setExpandedAll((value) => !value);
+        }}>
+          {expandedAll ? "收起详情" : "展开全部"}
+        </button>}
+      </span>
+    </div>
+    {!collapsed && <div className="process-rail" role="list" aria-label="处理阶段">
       {trace.order.map((stage) => {
         const node = trace.nodes[stage]!;
-        return <button type="button" role="listitem" className={`process-node process-node-${node.status}`} data-selected={selected === stage}
-          aria-pressed={selected === stage} key={stage} onClick={() => setSelected((value) => value === stage ? null : stage)}>
+        return <button
+          type="button"
+          ref={(element) => { nodeRefs.current[stage] = element; }}
+          className={`process-node process-node-${node.status}`}
+          data-selected={selected === stage}
+          aria-pressed={selected === stage}
+          aria-label={`${processLabels[stage] ?? node.title}，${processStatusLabel(node.status)}`}
+          key={stage}
+          onClick={() => {
+            inspectedByUser.current = true;
+            setSelected((value) => value === stage ? null : stage);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setSelected(null);
+              setCollapsed(true);
+            }
+          }}
+        >
           <span className="process-node-icon" aria-hidden="true">{node.status === "completed" ? "✓" : node.status === "started" || node.status === "running" ? "◌" : node.status === "skipped" ? "–" : "!"}</span>
           <span className="process-node-copy"><strong>{processLabels[stage] ?? node.title}</strong><small>{node.summary}</small></span>
         </button>;
       })}
-    </div>
-    {active && <div className="process-detail">
-      <div><strong>{processLabels[active.stage] ?? active.title}</strong><span className={`process-status process-status-${active.status}`}>{active.status === "completed" ? "已完成" : active.status === "skipped" ? "已跳过" : active.status === "failed" ? "已降级" : active.status === "canceled" ? "已中断" : "进行中"}</span></div>
-      <p>{active.details?.conclusion ?? active.summary}</p>
-      {(active.details?.observed?.length || active.details?.planned?.length || active.details?.avoid?.length) ? <dl>
-        {active.details?.observed?.length ? <><dt>我观察到</dt><dd>{active.details.observed.join("；")}</dd></> : null}
-        {active.details?.planned?.length ? <><dt>我准备</dt><dd>{active.details.planned.join("；")}</dd></> : null}
-        {active.details?.avoid?.length ? <><dt>我会避免</dt><dd>{active.details.avoid.join("；")}</dd></> : null}
-      </dl> : null}
     </div>}
+    {!collapsed && trace.missingSequences.length > 0 && <p className="process-trace-gap" role="status">部分过程事件仍在等待补齐，已按当前收到的顺序展示。</p>}
+    {!collapsed && (expandedAll ? trace.order.map((stage) => trace.nodes[stage]!) : active ? [active] : []).map((node) => <div className="process-detail" key={node.stage}>
+      <div><strong>{processLabels[node.stage] ?? node.title}</strong><span className={`process-status process-status-${node.status}`}>{node.status === "completed" ? "已完成" : node.status === "skipped" ? "已跳过" : node.status === "failed" ? "已降级" : node.status === "canceled" ? "已中断" : "进行中"}</span></div>
+      <p>{node.details?.conclusion ?? node.summary}</p>
+      {(node.details?.observed?.length || node.details?.planned?.length || node.details?.avoid?.length) ? <dl>
+        {node.details?.observed?.length ? <><dt>我观察到</dt><dd>{node.details.observed.join("；")}</dd></> : null}
+        {node.details?.planned?.length ? <><dt>我准备</dt><dd>{node.details.planned.join("；")}</dd></> : null}
+        {node.details?.avoid?.length ? <><dt>我会避免</dt><dd>{node.details.avoid.join("；")}</dd></> : null}
+      </dl> : null}
+    </div>)}
   </section>;
 }
 
@@ -320,9 +388,19 @@ function ProcessInspector({ trace, open, onOpenChange }: {
   onOpenChange: (open: boolean) => void;
 }) {
   const [selectedStage, setSelectedStage] = useState(trace.order.at(-1) ?? "");
+  const detailPanelRef = useRef<HTMLElement | null>(null);
+  const previousTurnId = useRef(trace.turnId);
+  useEffect(() => {
+    if (previousTurnId.current === trace.turnId) return;
+    previousTurnId.current = trace.turnId;
+    setSelectedStage(trace.order.at(-1) ?? "");
+  }, [trace.turnId, trace.order]);
   useEffect(() => {
     if (!trace.nodes[selectedStage]) setSelectedStage(trace.order.at(-1) ?? "");
   }, [selectedStage, trace.nodes, trace.order]);
+  useEffect(() => {
+    detailPanelRef.current?.scrollTo({ top: 0 });
+  }, [selectedStage]);
   const completed = trace.order.filter((stage) => trace.nodes[stage]?.status === "completed").length;
   const abnormal = trace.order.filter((stage) => ["failed", "canceled"].includes(trace.nodes[stage]?.status ?? "")).length;
   const active = trace.nodes[selectedStage] ?? trace.nodes[trace.order.at(-1) ?? ""];
@@ -331,7 +409,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
       <header className="process-inspector-header">
         <div>
           <DialogTitle>本轮处理详情</DialogTitle>
-          <DialogDescription>Agent Runtime Trace · 结构化公开字段</DialogDescription>
+          <DialogDescription>本轮公开处理信息</DialogDescription>
         </div>
         <DialogClose asChild><button className="icon-button" aria-label="关闭处理详情"><X size={19} /></button></DialogClose>
       </header>
@@ -339,7 +417,6 @@ function ProcessInspector({ trace, open, onOpenChange }: {
         <span className={abnormal ? "process-summary-danger" : "process-summary-ok"}>{abnormal ? "存在异常" : "处理完成"}</span>
         <span>{trace.order.length} 个阶段</span>
         <span>{completed} 个完成</span>
-        {trace.turnId && <code>{trace.turnId.slice(0, 8)}…</code>}
       </div>
       <div className="process-inspector-body">
         <div className="process-inspector-layout">
@@ -350,7 +427,21 @@ function ProcessInspector({ trace, open, onOpenChange }: {
               const node = trace.nodes[stage]!;
               const isError = node.status === "failed" || node.status === "canceled";
               return <div className="process-step-item" key={stage}>
-                <button type="button" className={`process-step-tab process-step-tab-${node.status}`} data-selected={selectedStage === stage} onClick={() => setSelectedStage(stage)} aria-current={selectedStage === stage ? "step" : undefined}>
+                <button
+                  type="button"
+                  className={`process-step-tab process-step-tab-${node.status}`}
+                  data-selected={selectedStage === stage}
+                  onClick={() => setSelectedStage(stage)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      onOpenChange(false);
+                    }
+                  }}
+                  aria-current={selectedStage === stage ? "step" : undefined}
+                  aria-expanded={selectedStage === stage}
+                  aria-controls="process-detail-panel"
+                >
                   <span className="process-step-number">{node.status === "completed" ? <CircleCheck size={16} /> : isError ? <CircleX size={16} /> : String(index + 1).padStart(2, "0")}</span>
                   <span className="process-step-copy"><strong>{processLabels[stage] ?? node.title}</strong><small>{processStatusLabel(node.status)}</small></span>
                 </button>
@@ -358,7 +449,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
               </div>;
             })}
           </nav>
-          {active && <section className="process-detail-panel" aria-live="polite">
+          {active && <section id="process-detail-panel" ref={detailPanelRef} className="process-detail-panel process-inspector-detail-scroll" aria-live="polite">
             <header className="process-detail-panel-header">
               <div>
                 <span className="process-detail-eyebrow">STEP {String(trace.order.indexOf(active.stage) + 1).padStart(2, "0")} / {String(trace.order.length).padStart(2, "0")}</span>
@@ -375,9 +466,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
             </div> : null}
             {active.details?.fields?.length ? <div className="process-fields">
               {active.details.fields.map((field) => <div className="process-field" key={field.key}>
-                <div className="process-field-label"><span>{field.label}</span><code>{field.key}</code><EnumHint fieldKey={field.key} /></div>
-                <code className="process-field-value">{processValue(field.value)}</code>
-                {field.displayValue !== undefined && <span className="process-field-display">{processValue(field.displayValue)}</span>}
+                <div className="process-field-readable"><span>{field.label}</span><span className="process-field-display process-field-value">：{processValue(field.displayValue ?? field.value)}</span><EnumHint fieldKey={field.key} /></div>
                 {field.description && <small>{field.description}</small>}
               </div>)}
             </div> : <p className="process-inspector-conclusion">{active.details?.conclusion ?? "暂无更多公开字段。"}</p>}
@@ -416,9 +505,15 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [syncRequested, setSyncRequested] = useState(0);
   const [documentVisible, setDocumentVisible] = useState(true);
   const [processTrace, setProcessTrace] = useState(emptyProcessTrace);
+  const [traceByMessageId, setTraceByMessageId] = useState<Record<string, ProcessTrace>>({});
+  const [traceArchives, setTraceArchives] = useState<Record<string, ProcessTrace[]>>({});
+  const processOwnerId = useRef<string | null>(null);
+  const processTraceRef = useRef(emptyProcessTrace);
   const [processDialogOpen, setProcessDialogOpen] = useState(false);
+  const [processDialogTrace, setProcessDialogTrace] = useState<ProcessTrace | null>(null);
   const [localLlmConfig, setLocalLlmConfig] = useState<LocalLlmConfig | null>(() => readLocalLlmConfig());
   const [skillPopoverOpen, setSkillPopoverOpen] = useState(false);
+  const [skillSearch, setSkillSearch] = useState("");
   const [permissionPopoverOpen, setPermissionPopoverOpen] = useState(false);
   const [skillCatalog, setSkillCatalog] = useState<SkillCatalogItem[]>([]);
   const [skillCatalogLoading, setSkillCatalogLoading] = useState(false);
@@ -426,6 +521,8 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [permissionError, setPermissionError] = useState("");
+  const [retrying, setRetrying] = useState(false);
+  const [retryNotice, setRetryNotice] = useState("");
   const syncFinished = useRef(0);
   const mergedCareIds = useRef(new Set<string>());
   const readCareIds = useRef(new Set<string>());
@@ -471,7 +568,13 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     transport, messages: uiMessages(history?.messages ?? []), throttle: 40,
     onData: (part) => {
       if (part.type === "data-process") {
-        setProcessTrace((current) => applyProcessEvent(current, part.data as ConversationProcessEvent));
+        const parsed = ConversationProcessEventSchema.safeParse(part.data);
+        if (!parsed.success) return;
+        setProcessTrace((current) => {
+          const next = applyProcessEvent(current, parsed.data);
+          processTraceRef.current = next;
+          return next;
+        });
       }
     },
     onFinish: ({ isAbort, isError }) => { setInterrupted(isAbort || isError); setSyncRequested((current) => current + 1); onUpdated(); },
@@ -480,6 +583,10 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const historyAnchor = useHistoryScrollAnchor(scrollContext, messages);
   const streaming = status === "submitted" || status === "streaming";
   const busy = streaming || creating;
+  const replaceProcessTrace = useCallback((next: ProcessTrace) => {
+    processTraceRef.current = next;
+    setProcessTrace(next);
+  }, []);
   const skillQuery = skillCommandQuery(draft);
   const skillSuggestions = skillQuery === null
     ? []
@@ -548,6 +655,11 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     return () => window.removeEventListener("cow:select-skill", selectSkill);
   }, []);
   useEffect(() => {
+    if (!streaming) return;
+    const latest = messages.at(-1);
+    if (latest?.role === "assistant") processOwnerId.current ??= latest.id;
+  }, [messages, streaming]);
+  useEffect(() => {
     if (streaming) return;
     const incoming = careEvents.filter((event) => !mergedCareIds.current.has(event.id));
     if (!incoming.length) return;
@@ -558,6 +670,21 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       status: "completed", createdAtMs: event.generatedAtMs, feedback: null,
     }))));
   }, [careEvents, streaming, setMessages]);
+  useEffect(() => {
+    processTraceRef.current = processTrace;
+    const owner = processOwnerId.current;
+    if (streaming || !owner || processTrace.order.length === 0) return;
+    setTraceByMessageId((current) => {
+      const previous = current[owner];
+      if (
+        previous?.turnId === processTrace.turnId &&
+        previous.order.at(-1) === processTrace.order.at(-1) &&
+        previous.nodes[processTrace.order.at(-1) ?? ""]?.sequence ===
+          processTrace.nodes[processTrace.order.at(-1) ?? ""]?.sequence
+      ) return current;
+      return { ...current, [owner]: processTrace };
+    });
+  }, [processTrace, streaming]);
   useEffect(() => {
     const unread = careEvents.filter((event) => !readCareIds.current.has(event.id));
     if (!conversationId.current || streaming || !visible || !documentVisible ||
@@ -626,7 +753,14 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     const content = text.trim();
     if (!content || busy) return;
     setCreationError(""); setInterrupted(false); clearError();
-    setProcessTrace(emptyProcessTrace);
+    const previousOwner = processOwnerId.current;
+    if (previousOwner && processTraceRef.current.order.length > 0) {
+      setTraceByMessageId((current) => ({ ...current, [previousOwner]: processTraceRef.current }));
+    }
+    replaceProcessTrace(emptyProcessTrace);
+    processOwnerId.current = null;
+    setProcessDialogOpen(false);
+    setProcessDialogTrace(null);
     try {
       if (!conversationId.current) {
         setCreating(true);
@@ -679,17 +813,65 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       setPermissionSaving(false);
     }
   }
-  function retryReply(messageId?: string) {
-    historyAnchor.cancel();
+  async function retryReply(messageId?: string) {
+    if (retrying || busy) return;
+    historyAnchor.capture();
     const failed = messages.filter((message, index) => message.metadata?.status === "failed" &&
       !messages.slice(index + 1).some((item) => item.role === "user")).at(-1);
+    setRetrying(true);
+    setRetryNotice("");
+    const previousOwner = processOwnerId.current ?? messageId ?? failed?.id ?? null;
+    if (previousOwner && processTraceRef.current.order.length > 0) {
+      const snapshot = processTraceRef.current;
+      const archiveKeys = new Set([
+        previousOwner,
+        ...(failed?.id ? [failed.id] : []),
+        ...(failed?.metadata?.id ? [failed.metadata.id] : []),
+      ]);
+      setTraceArchives((current) => {
+        const next = { ...current };
+        for (const key of archiveKeys) {
+          next[key] = [...(next[key] ?? []), snapshot];
+        }
+        return next;
+      });
+    }
+    replaceProcessTrace(emptyProcessTrace);
+    processOwnerId.current = null;
+    setProcessDialogOpen(false);
+    setProcessDialogTrace(null);
     clearError(); setInterrupted(false);
-    void regenerate({ messageId: messageId ?? failed?.id }).catch(() => {});
+    try {
+      if (error?.message.includes("这段对话正在回复") && conversationId.current) {
+        const fresh = await getConversation(conversationId.current);
+        if (!mounted.current) return;
+        setMessages((current) => mergeThreadMessages(current, fresh.messages));
+        const latest = fresh.messages.at(-1);
+        if (latest?.role === "assistant" && latest.status === "completed") return;
+        if (latest?.role === "user" || !latest) {
+          setInterrupted(true);
+          setRetryNotice("周野还在回复，已同步当前对话。等这次回复完成后，再点“重新回复”即可。");
+          return;
+        }
+      }
+      await regenerate({ messageId: messageId ?? failed?.id });
+    } catch (error) {
+      if (mounted.current) setRetryNotice(error instanceof Error ? error.message : "重新回复失败，请稍后再试");
+    } finally {
+      if (mounted.current) setRetrying(false);
+    }
   }
   const empty = messages.length === 0;
   const activeLlmConfig = localLlmConfig?.enabled ? localLlmConfig : null;
   const currentModel = activeLlmConfig?.model || "deepseek-chat";
   const currentEffort = activeLlmConfig?.reasoningEffort || "默认";
+  const filteredSkillCatalog = skillCatalog.filter((skill) => {
+    const query = skillSearch.trim().toLocaleLowerCase();
+    if (!query) return true;
+    return [skill.id, skill.name, skill.description, skill.kind].some((value) =>
+      value.toLocaleLowerCase().includes(query),
+    );
+  });
   const prompts = [
     { icon: Sunrise, title: "爸爸刚下班", text: "爸刚下班，今天有点累，但想和你聊两句。" },
     { icon: Leaf, title: "聊聊最近的考试", text: "最近考试有点多，你是不是也有压力？" },
@@ -757,17 +939,20 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         }} />
       <div className="composer-toolbar">
         <div className="composer-context">
-          <Popover open={skillPopoverOpen} onOpenChange={setSkillPopoverOpen}>
+            <Popover open={skillPopoverOpen} onOpenChange={(open) => { setSkillPopoverOpen(open); if (!open) setSkillSearch(""); }}>
             <PopoverTrigger asChild><button type="button" className="composer-skill-trigger" aria-label="打开技能选择" aria-expanded={skillPopoverOpen}><Plus size={16} /><span>技能</span></button></PopoverTrigger>
             <PopoverContent className="skill-popover">
               <div className="composer-popover-heading"><div><strong>选择技能</strong><span>决定这一轮怎么聊</span></div><span className="composer-popover-kicker">+</span></div>
-              {skillCatalogLoading ? <p className="composer-popover-loading">正在读取技能…</p> : skillCatalog.map((skill) =>
-                <button type="button" className="skill-popover-item" data-skill-id={skill.id} key={`${skill.id}@${skill.version}`} disabled={!skill.available || !skill.enabled} onClick={() => chooseSkillFromPopover(skill.id)}>
-                  <span className={`skill-popover-icon skill-popover-icon-${skill.kind}`}>{skill.kind === "tool" ? <ShieldCheck size={15} /> : skill.kind === "workflow" ? <Activity size={15} /> : <Sparkles size={15} />}</span>
-                  <span className="skill-popover-copy"><strong>{skill.name}</strong><small>{skill.description}</small></span>
-                  <code>/{skill.id}</code>
-                </button>,
-              )}
+                <label className="skill-popover-search"><Search size={14} /><input aria-label="搜索技能" placeholder="搜索技能或用途" value={skillSearch} onChange={(event) => setSkillSearch(event.target.value)} /></label>
+                <div className="skill-popover-list" aria-busy={skillCatalogLoading}>
+                  {skillCatalogLoading ? <p className="composer-popover-loading">正在读取技能…</p> : filteredSkillCatalog.length === 0 ? <p className="composer-popover-loading">没有匹配的技能</p> : filteredSkillCatalog.map((skill) =>
+                    <button type="button" className="skill-popover-item" data-skill-id={skill.id} key={`${skill.id}@${skill.version}`} disabled={!skill.available || !skill.enabled} onClick={() => chooseSkillFromPopover(skill.id)}>
+                      <span className={`skill-popover-icon skill-popover-icon-${skill.kind}`}>{skill.kind === "tool" ? <ShieldCheck size={15} /> : skill.kind === "workflow" ? <Activity size={15} /> : <Sparkles size={15} />}</span>
+                      <span className="skill-popover-copy"><strong>{skill.name}</strong><small>{skill.description}</small></span>
+                      <code>/{skill.id}</code>
+                    </button>,
+                  )}
+                </div>
               <button type="button" className="skill-popover-manage" onClick={() => { setSkillPopoverOpen(false); onOpenSkills?.(); }}>打开完整管理</button>
             </PopoverContent>
           </Popover>
@@ -781,7 +966,6 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
               <button type="button" className="skill-popover-manage" onClick={() => { setPermissionPopoverOpen(false); onOpenSkills?.(); }}>打开完整权限管理</button>
             </PopoverContent>
           </Popover>
-          <span className="composer-agent-context">周野 <span className="toolbar-divider">/</span> 父子聊聊</span>
         </div>
         <div className="composer-actions">
           <span className="composer-model-status" title={`当前模型：${currentModel}，努力程度：${currentEffort}`}>
@@ -793,7 +977,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         </div>
       </div>
     </form>
-    {(creationError || error || (interrupted && !busy)) && <div className="chat-error error-notice" role="alert"><span>{creationError || error?.message || "上次回复未完成，可以重新回复。"}</span>{(error || interrupted) && <button className="text-link" type="button" disabled={busy} onClick={() => retryReply()}><RotateCcw size={14} />重新回复</button>}</div>}
+    {(creationError || error || retryNotice || (interrupted && !busy)) && <div className={`chat-error ${error?.message.includes("这段对话正在回复") || retryNotice ? "chat-error-busy" : "error-notice"}`} role="alert"><span>{creationError || retryNotice || (error?.message.includes("这段对话正在回复") ? "周野正在回复，稍后再发送。" : error?.message) || "上次回复未完成，可以重新回复。"}</span>{(error || interrupted) && <button className="text-link" type="button" disabled={busy || retrying} onClick={() => void retryReply()}>{retrying ? <LoaderCircle className="spinning" size={14} /> : <RotateCcw size={14} />}{retrying ? "正在同步" : "重新回复"}</button>}</div>}
     <p className="composer-footnote">周野是 AI 角色，重要信息请再确认。<span>按你的节奏聊。</span></p>
   </div>;
 
@@ -832,22 +1016,36 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         {messages.map((message, index) => {
           const text = textOf(message);
           const failed = message.metadata?.status === "failed";
-          if (!text && !failed) return null;
           const generating = streaming && message === messages.at(-1);
+          if (!text && !failed && !generating) return null;
           const persistedId = message.metadata?.id;
           const feedback = persistedId && Object.hasOwn(feedbackByMessageId, persistedId) ? feedbackByMessageId[persistedId] : message.metadata?.feedback;
           const retryable = failed && !messages.slice(index + 1).some((item) => item.role === "user");
-          const hasProcessTrace = message === messages.at(-1) && !streaming && processTrace.order.length > 0;
+          const hasProcessTrace = message.id === processOwnerId.current && !streaming && processTrace.order.length > 0;
+          const messageTrace = message.id === processOwnerId.current
+            ? processTrace
+            : traceByMessageId[message.id];
+          const archivedTraces = traceArchives[message.id] ?? [];
           const avatar = <div className="assistant-avatar-core"><CowMark /></div>;
           return <article className={`chat-message ${message.role === "user" ? "user-message" : "assistant-message"}`} key={message.id} data-message-id={persistedId ?? message.id} data-message-status={message.metadata?.status ?? (generating ? "streaming" : "pending")} aria-label={message.role === "user" ? "你的消息" : "周野的回复"}>
-            {message.role === "assistant" && (hasProcessTrace ? <Tooltip><TooltipTrigger asChild>
-              <button type="button" className="assistant-avatar-column process-details-trigger" aria-label="查看本轮处理详情" onClick={() => setProcessDialogOpen(true)}>
+            {message.role === "assistant" && (
+              !streaming && (hasProcessTrace || messageTrace?.order.length || archivedTraces.length)
+                ? <Tooltip><TooltipTrigger asChild>
+              <button type="button" className="assistant-avatar-column process-details-trigger" aria-label="查看本轮处理详情" onClick={() => {
+                setProcessDialogTrace(messageTrace ?? archivedTraces.at(-1) ?? null);
+                setProcessDialogOpen(true);
+              }}>
                 {avatar}
               </button>
-            </TooltipTrigger><TooltipContent side="top">查看本轮处理详情</TooltipContent></Tooltip> : avatar)}
-            <div className="message-body">{message.role === "user" ? <p>{text}</p> : <MessageResponse className="reply-content" isAnimating={generating}
-              animated={generating && !reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>}
-              {message.role === "assistant" && <div className="message-actions" data-generating={generating}>
+            </TooltipTrigger><TooltipContent side="top">查看本轮处理详情</TooltipContent></Tooltip>
+                : <div className="assistant-avatar-column">{avatar}</div>
+            )}
+            <div className="message-body">{message.role === "user" ? <p>{text}</p> : ((text || !generating) && <MessageResponse className="reply-content" isAnimating={generating}
+              animated={generating && !reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>)}
+              {generating && <div className="process-inline-status" role="status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>}
+              {messageTrace && <ProcessRail trace={messageTrace} streaming={generating} />}
+              {archivedTraces.map((trace) => <ProcessRail key={`archived-${trace.turnId}`} trace={trace} streaming={false} />)}
+              {message.role === "assistant" && !generating && <div className="message-actions" data-generating={generating}>
                 {!generating && !!text && <Tooltip><TooltipTrigger asChild><button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(text); setCopiedId(message.id); setCopyError("");
@@ -921,18 +1119,25 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
                     </>
                   )}
                 {!generating && failed && (retryable ?
-                  <button className="text-link" type="button" disabled={busy} onClick={() => retryReply(message.id)}><RotateCcw size={14} />重新回复</button> :
+                  <button className="text-link" type="button" disabled={busy || retrying} onClick={() => void retryReply(message.id)}>{retrying ? <LoaderCircle className="spinning" size={14} /> : <RotateCcw size={14} />}{retrying ? "正在同步" : "重新回复"}</button> :
                   <span className="field-hint">这条回复未完成</span>)}
               </div>}
             </div>
           </article>;
         })}
-        {streaming && <div className="process-inline-status" role="status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>}
+        {streaming && messages.at(-1)?.role !== "assistant" && processTrace.order.length > 0 && <ProcessRail trace={processTrace} streaming />}
+        {streaming && messages.at(-1)?.role !== "assistant" && <div className="process-inline-status-row chat-message assistant-message" role="status">
+          <div className="assistant-avatar-column" aria-hidden="true"><div className="assistant-avatar-core"><CowMark /></div></div>
+          <div className="message-body process-inline-status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>
+        </div>}
         {(copyError || feedbackError) && <p className="error-notice" role="status">{copyError || feedbackError}</p>}
       </ConversationContent>
       <ConversationScrollButton aria-label="回到最新消息" className="scroll-bottom-button" />
     </Conversation>
     {composer}
-    <ProcessInspector trace={processTrace} open={processDialogOpen} onOpenChange={setProcessDialogOpen} />
+    <ProcessInspector trace={processDialogTrace ?? processTrace} open={processDialogOpen} onOpenChange={(open) => {
+      setProcessDialogOpen(open);
+      if (!open) setProcessDialogTrace(null);
+    }} />
   </div>;
 }

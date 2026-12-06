@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mergeConversations, mergeThreadMessages, uiMessages } from "../app/chat/state.ts";
+import { applyProcessEvent, emptyProcessTrace } from "../app/chat/process-trace.ts";
 
 const stored = (id, role, content, time, extra = {}) => ({
   id, role, content, createdAtMs: time, conversationId: "c", agentId: "a",
@@ -62,4 +63,25 @@ test("fresh history may cover only the latest page without discarding older load
   const result = mergeThreadMessages(uiMessages(all), all.slice(40));
   assert.equal(result.length, 80);
   assert.deepEqual(result.map((message) => message.metadata.id), all.map((message) => message.id));
+});
+
+test("process trace is idempotent, keeps first stage order, and reports sequence gaps", () => {
+  const event = (stage, sequence, status = "completed") => ({
+    version: 1,
+    turnId: "turn-1",
+    sequence,
+    stage,
+    title: stage,
+    status,
+    summary: `${stage}-${sequence}`,
+  });
+  let trace = applyProcessEvent(emptyProcessTrace, event("generation", 4));
+  trace = applyProcessEvent(trace, event("receive", 0));
+  trace = applyProcessEvent(trace, event("safety", 2));
+  assert.deepEqual(trace.order, ["receive", "safety", "generation"]);
+  assert.deepEqual(trace.missingSequences, [1, 3]);
+  const duplicate = applyProcessEvent(trace, event("safety", 1));
+  assert.equal(duplicate.nodes.safety.sequence, 2);
+  const otherTurn = applyProcessEvent(trace, { ...event("finish", 5), turnId: "turn-2" });
+  assert.deepEqual(otherTurn, trace);
 });

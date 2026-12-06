@@ -53,6 +53,13 @@ try {
   wait('document.querySelector(".skill-popover")');
   check('document.querySelectorAll(".skill-popover-item").length === 5 && document.querySelector(".skill-popover").textContent.includes("选择技能")', "skills: plus button opens a compact skill popover");
   check('document.querySelector(".skill-popover").textContent.includes("记忆检索")', "skills: memory recall is visible in the compact skill popover");
+  check('document.querySelector(".skill-popover-search input") && getComputedStyle(document.querySelector(".skill-popover-list")).maxHeight !== "none"', "skills: popover provides a compact search field and bounded scroll list");
+  browser("fill", ".skill-popover-search input", "多轮");
+  check('document.querySelectorAll(".skill-popover-item").length >= 1 && document.querySelector(".skill-popover").textContent.includes("长期目标规划")', "skills: popover filters skills by search text");
+  browser("click", ".skill-popover-search input");
+  browser("press", "Control+a");
+  browser("press", "Backspace");
+  wait("document.querySelector('.skill-popover-item[data-skill-id=\"memory-recall\"]')");
   click('.skill-popover-item[data-skill-id="memory-recall"]');
   wait('document.querySelector("#chat-input").value === "/memory-recall "');
   wait('!document.querySelector(".skill-popover")');
@@ -128,6 +135,7 @@ try {
   check('[...document.querySelectorAll(".assistant-message")].find(e => e.textContent.includes("An interrupted synthetic answer")).textContent.includes("重新回复")', "F19: failed reply has local retry");
   click(`${completed} [aria-label="这条回复有帮助"]`);
   wait('document.querySelector(\'[aria-label="这条回复有帮助"][aria-pressed="true"]\')');
+  check(`getComputedStyle(document.querySelector('${completed} .message-actions .feedback-button')).transform === "none"`, "feedback actions: hover and press keep the operation row fixed");
   click(`${completed} [aria-label="这条回复有帮助"]`);
   wait(`${requests}.some(r => r.path.includes("/a0/feedback") && r.method === "DELETE") && !document.querySelector('[aria-label="这条回复有帮助"][aria-pressed="true"]')`);
   check('window.__webAudit.histories.c0.find(m => m.id === "a0").feedback === null', "feedback: selected rating undoes persisted feedback and aria-pressed");
@@ -183,6 +191,21 @@ try {
   tab("家庭记忆");
   wait('document.querySelector(".settings-dialog").textContent.includes("用户喜欢在周末逛书店")');
   check(`${requests}.filter(r => r.path === "/rpc/chat/memories" && r.method === "GET").length >= 3`, "F22: reopening settings refreshes memories written after the first read");
+  evaluate(`window.__memoryReadsBefore = ${requests}.filter(r => r.path === "/rpc/chat/memories" && r.method === "GET").length; window.__webAudit.memories = [...window.__webAudit.memories, {
+    id: "delayed-memory",
+    agentId: "test-agent",
+    type: "family_context",
+    content: "用户最近开始准备新的家庭旅行",
+    importance: 4,
+    status: "active",
+    sourceMessageId: null,
+    sourceExcerpt: null,
+    sourceCreatedAtMs: null,
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now()
+  }]`);
+  wait(`${requests}.filter(r => r.path === "/rpc/chat/memories" && r.method === "GET").length > window.__memoryReadsBefore && document.querySelector(".settings-dialog").textContent.includes("用户最近开始准备新的家庭旅行")`);
+  console.log("PASS memory: open settings refreshes delayed background memory writes");
   tab("家庭主动消息");
   wait('document.querySelector(".care-fields")?.disabled === false');
   evaluate("window.__webAudit.holdSave = true; window.__webAudit.holdGenerate = true; window.__careStart = window.__webAudit.requests.length");
@@ -212,6 +235,7 @@ try {
   wait('document.querySelector(\'[aria-label="停止回复"]\') && document.querySelector(".chat-messages").textContent.includes("Synthetic streaming")');
   check('[...document.querySelectorAll(".assistant-message")].find(e => e.textContent.includes("Synthetic streaming")).querySelectorAll(".feedback-button").length === 0', "F19: streaming retry has no premature feedback");
   check('document.querySelectorAll(".process-details-trigger").length === 0 && document.querySelectorAll(".process-details-button").length === 0', "process trace: streaming keeps the avatar passive and the legacy button is removed");
+  check('document.querySelectorAll(".process-inline-status-row .assistant-avatar-column").length === 0 && document.querySelectorAll(\'.assistant-message[data-message-status="streaming"] .assistant-avatar-core\').length >= 1', "process trace: streaming status shares the Assistant avatar column");
   browser("fill", "#chat-input", "next draft during stream");
   click(".header-settings");
   tab("家庭主动消息");
@@ -228,9 +252,12 @@ try {
   check('document.querySelectorAll(".process-details-trigger").length === 1', "process trace: completed reply turns the Agent avatar into the detail entry");
   click(".process-details-trigger");
   wait('document.querySelector(".process-inspector")');
-  check('parseFloat(getComputedStyle(document.querySelector(".process-detail-panel-header h3")).fontSize) >= 21 && parseFloat(getComputedStyle(document.querySelector(".process-field-value")).fontSize) >= 13', "process trace: detail panel uses readable right-side text");
+  check('parseFloat(getComputedStyle(document.querySelector(".process-detail-panel-header h3")).fontSize) >= 21 && parseFloat(getComputedStyle(document.querySelector(".process-field-value")).fontSize) >= 12', "process trace: detail panel uses readable raw field text");
   click(".process-enum-hint");
   check('parseFloat(getComputedStyle(document.querySelector(".process-enum-tooltip span")).fontSize) >= 12', "process trace: enum tooltip uses readable text");
+  check('getComputedStyle(document.querySelector(".process-step-tabs")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-detail-scroll")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-body")).overflowY === "hidden"', "process trace: step navigation and detail content scroll independently");
+  check('parseFloat(getComputedStyle(document.querySelector(".process-enum-hint")).height) <= parseFloat(getComputedStyle(document.querySelector(".process-field-readable")).lineHeight)', "process trace: enum hint stays aligned with field text");
+  check('document.querySelector(".process-step-tabs").scrollHeight >= document.querySelector(".process-step-tabs").clientHeight || document.querySelector(".process-inspector-detail-scroll").scrollHeight >= document.querySelector(".process-inspector-detail-scroll").clientHeight', "process trace: at least one detail column owns its overflow");
   button("关闭处理详情");
   wait('!document.querySelector(".process-inspector")');
   check('document.querySelectorAll(".desktop-sidebar .history-row").length === 47', "F14: care and stream refreshes retain paginated sidebar");

@@ -39,6 +39,7 @@ yarn-error.log*
 .taste-skill/
 .DS_Store
 *.pem
+.obsidian/
 
 
 apps/api/.dev.vars

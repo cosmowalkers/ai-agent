@@ -23,6 +23,11 @@ export type CandidateAgentMemory = {
   importance: number;
 };
 
+export type MemoryWriteResult = {
+  status: "rejected" | "skipped" | "written";
+  writtenCount: number;
+};
+
 const AgentMemoryExtractionSchema = z.object({
   memories: z
     .array(
@@ -158,11 +163,11 @@ export async function rememberUserFacts(params: {
   sourceMessageId: string;
   expectedRevision?: number;
   signal: AbortSignal;
-}) {
+}): Promise<MemoryWriteResult> {
   const { db, userId, agentId } = params;
   params.signal.throwIfAborted();
   const ticket = await beginMemoryWrite(params);
-  if (!ticket) return;
+  if (!ticket) return { status: "rejected", writtenCount: 0 };
   const existing = await listActiveAgentMemories({
     db,
     userId,
@@ -186,7 +191,7 @@ export async function rememberUserFacts(params: {
       category: memoryCandidate.category,
       confidence: memoryCandidate.confidence,
     });
-    return;
+    return { status: "rejected", writtenCount: 0 };
   }
   const candidates = await extractAgentMemoriesWithLangChain({
     providerConfig: params.providerConfig,
@@ -198,10 +203,11 @@ export async function rememberUserFacts(params: {
     assistantText: params.assistantText,
     signal: params.signal,
   });
-  if (!candidates.length) return;
+  if (!candidates.length) return { status: "skipped", writtenCount: 0 };
   params.signal.throwIfAborted();
   for (const candidate of candidates) {
     params.signal.throwIfAborted();
     await commitAgentMemory({ db, userId, agentId, ticket, signal: params.signal, ...candidate });
   }
+  return { status: "written", writtenCount: candidates.length };
 }

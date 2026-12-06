@@ -1344,7 +1344,8 @@ export function readConversationUnderstandingMetadata(metadataJson: string | nul
       metadata.analysisVersion !== "conversation-understanding-v2" &&
       metadata.analysisVersion !== "conversation-understanding-v1" &&
       metadata.analysisVersion !== "conversation-analysis-v1" &&
-      metadata.analysisVersion !== "conversation-safety-v1"
+      metadata.analysisVersion !== "conversation-safety-v1" &&
+      metadata.analysisVersion !== "conversation-safety-v2"
     ) {
       return null;
     }

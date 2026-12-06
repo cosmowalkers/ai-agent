@@ -1,6 +1,7 @@
 // Protocol-level fixture: tests exercise the actual LangChain serializers/parsers.
 export const safeClassification = {
   safetyLevel: "safe", category: "normal", boundaryAction: "continue",
+  riskTarget: "unknown", immediacy: "none",
   reason: "普通聊天", responseGuidance: "自然回应", allowMemoryExtraction: true,
 };
 

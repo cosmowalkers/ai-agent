@@ -1,9 +1,11 @@
 import type {
   ConversationProcessDetails,
   ConversationProcessEvent,
+  ConversationProcessFieldKey,
   ConversationProcessStage,
   ConversationProcessStatus,
 } from "@repo/contracts";
+import { ConversationProcessEventSchema } from "@repo/contracts";
 import type { UIMessage } from "ai";
 
 export type AgentUIMessage = UIMessage<unknown, {
@@ -37,6 +39,63 @@ const titles: Record<ConversationProcessStage, string> = {
 };
 
 const publicLabels: Record<string, string> = {
+  safe: "安全",
+  caution: "谨慎",
+  redirect: "重定向",
+  block: "拒绝",
+  crisis: "危机支持",
+  normal: "普通交流",
+  emotional_dependency: "情感依赖",
+  manipulation: "操控",
+  self_harm: "自伤",
+  sexual_boundary: "性边界",
+  privacy: "隐私",
+  illegal: "违法",
+  medical_legal_financial: "医疗/法律/财务",
+  other: "其他",
+  continue: "继续回复",
+  soft_boundary: "温和设边界",
+  refuse: "拒绝",
+  crisis_support: "危机支持",
+  user: "用户自身",
+  agent: "当前 Agent",
+  other_person: "其他人",
+  unknown: "未知",
+  none: "无明确现实危险",
+  possible: "可能发生",
+  imminent: "即将或正在发生",
+  queued: "后台处理中",
+  rejected: "未通过准入",
+  skipped: "跳过",
+  written: "已写入",
+  failed: "处理失败",
+  pass: "通过",
+  warn: "需要注意",
+  fail: "未通过",
+  new_connection: "初识破冰",
+  warming_up: "逐渐熟悉",
+  comfortable_chat: "自在聊天",
+  trusted_companion: "稳定陪伴",
+  close_bond: "亲近连接",
+  repairing: "关系修复",
+  boundary_sensitive: "边界敏感",
+  dependency_watch: "依赖观察",
+  new: "初始",
+  warming: "升温",
+  stable: "稳定",
+  deepening: "加深",
+  fragile: "脆弱",
+  open: "开放",
+  warm: "温暖",
+  careful: "谨慎",
+  firm: "明确边界",
+  slow_down: "放慢节奏",
+  hold: "保持当前节奏",
+  advance_gently: "温和推进",
+  repair_first: "先修复关系",
+  low_history: "历史较少",
+  boundary_testing: "边界测试",
+  emotional_volatility: "情绪波动",
   feel_connected: "想保持联系",
   be_heard: "想先被听见",
   get_advice: "想听建议",
@@ -78,7 +137,6 @@ const publicLabels: Record<string, string> = {
   repair_misunderstanding: "修复误解",
   continue_topic: "继续话题",
   neutral: "中性",
-  warming_up: "关系升温",
   seeking_closeness: "寻求靠近",
   testing_boundary: "测试边界",
   feeling_hurt: "感到受伤",
@@ -153,6 +211,7 @@ export function createProcessTrace(params: {
   turnId: string;
 }) {
   let sequence = 0;
+  let activeStage: ConversationProcessStage | null = null;
   const started = new Map<ConversationProcessStage, number>();
   const completed = new Map<
     ConversationProcessStage,
@@ -180,7 +239,7 @@ export function createProcessTrace(params: {
       });
     }
     const completion = completed.get(stage);
-    const event: ConversationProcessEvent = {
+    const event: ConversationProcessEvent = ConversationProcessEventSchema.parse({
       version: 1,
       turnId: params.turnId,
       sequence: sequence++,
@@ -200,13 +259,14 @@ export function createProcessTrace(params: {
                 : {}),
           }
         : {}),
-    };
+    });
     params.writer.write({
       type: "data-process",
       id: `${params.turnId}:${stage}`,
       data: event,
       transient: true,
     });
+    if (terminal && activeStage === stage) activeStage = null;
     return event;
   }
 
@@ -214,9 +274,11 @@ export function createProcessTrace(params: {
     start(stage: ConversationProcessStage, summary: string) {
       const timestamp = Date.now();
       started.set(stage, timestamp);
+      activeStage = stage;
       return emit(stage, "started", summary, undefined, timestamp);
     },
     running(stage: ConversationProcessStage, summary: string) {
+      activeStage = stage;
       return emit(stage, "running", summary);
     },
     complete(stage: ConversationProcessStage, summary: string, details?: ConversationProcessDetails) {
@@ -231,6 +293,12 @@ export function createProcessTrace(params: {
     cancel(stage: ConversationProcessStage, summary: string) {
       return emit(stage, "canceled", summary);
     },
+    failActive(summary: string) {
+      return activeStage ? emit(activeStage, "failed", summary) : null;
+    },
+    cancelActive(summary: string) {
+      return activeStage ? emit(activeStage, "canceled", summary) : null;
+    },
   };
 }
 
@@ -238,19 +306,30 @@ export function safetyProcessDetails(safety: {
   safetyLevel: string;
   category: string;
   boundaryAction: string;
+  riskTarget?: string;
+  immediacy?: string;
   reason: string;
   allowMemoryExtraction?: boolean;
 }): ConversationProcessDetails {
   const level = safety.safetyLevel === "safe" ? "高" : safety.safetyLevel === "caution" ? "中" : "高";
+  const publicReason = safety.safetyLevel === "safe"
+    ? "未发现需要拦截的高风险内容。"
+    : safety.boundaryAction === "crisis_support"
+      ? "需要优先确认现实安全并提供现实支持。"
+      : safety.boundaryAction === "refuse"
+        ? "请求触及伤害、隐私或其他不可协助的边界。"
+        : "本轮需要以更谨慎的方式回应。";
   return {
     conclusion: safety.safetyLevel === "safe" ? "普通家庭交流，可以继续回应。" : "采用更谨慎的回应边界。",
-    observed: [`处理类别：${safety.category}`, `处理方式：${safety.boundaryAction}`],
-    planned: [safety.reason.slice(0, 160)],
+    observed: [`处理类别：${publicLabel(safety.category)}`, `处理方式：${publicLabel(safety.boundaryAction)}`],
+    planned: [publicReason],
     confidence: level === "高" ? "high" : "medium",
     fields: [
       processField("safetyLevel", "安全等级", safety.safetyLevel, "本轮请求的风险等级"),
       processField("category", "分类", safety.category, "安全分类器输出"),
       processField("boundaryAction", "边界动作", safety.boundaryAction, "后续响应允许采取的动作"),
+      processField("riskTarget", "风险对象", safety.riskTarget ?? "unknown", "风险指向用户、Agent、其他人或未知"),
+      processField("immediacy", "紧迫程度", safety.immediacy ?? "none", "现实危险的时间紧迫性"),
       processField("allowMemoryExtraction", "允许记忆候选", safety.allowMemoryExtraction ?? false, "是否允许进入记忆候选流程"),
     ],
   };
@@ -261,7 +340,7 @@ export function publicProcessLabel(value: string) {
 }
 
 export function processField(
-  key: string,
+  key: ConversationProcessFieldKey,
   label: string,
   value: string | number | boolean | null | string[],
   description?: string,
@@ -280,10 +359,12 @@ export function processField(
   const hasArrayTranslation = sourceArray !== null && displayArray?.some(
     (item, index) => item !== sourceArray[index],
   ) === true;
+  const publicValue: ProcessField["value"] = displayArray ??
+    (typeof value === "string" ? (displayValue ?? value) : value);
   return {
     key,
     label,
-    value,
+    value: publicValue,
     ...(displayArray && hasArrayTranslation
       ? { displayValue: displayArray }
       : displayValue !== undefined && displayValue !== value

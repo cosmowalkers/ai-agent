@@ -52,6 +52,85 @@ export const ConversationProcessStatusSchema = z.enum([
   "canceled",
 ]);
 
+export const ConversationProcessFieldKeySchema = z.enum([
+  "today",
+  "tomorrow",
+  "timeZone",
+  "shortTermMemoryCount",
+  "longTermMemoryCount",
+  "contextSources",
+  "safetyLevel",
+  "category",
+  "boundaryAction",
+  "riskTarget",
+  "immediacy",
+  "allowMemoryExtraction",
+  "primary",
+  "secondary",
+  "confidence",
+  "userNeed",
+  "requestedAgentAction",
+  "relationshipSignal",
+  "shouldClarify",
+  "primaryEmotion",
+  "secondaryEmotions",
+  "intensity",
+  "valence",
+  "arousal",
+  "needsComfort",
+  "needsDeescalation",
+  "replyTone",
+  "stage",
+  "relationshipDirection",
+  "trustLevel",
+  "stability",
+  "boundaryMode",
+  "intimacyPermission",
+  "pacing",
+  "riskSignals",
+  "route",
+  "responseLength",
+  "shouldAskQuestion",
+  "shouldGiveAdvice",
+  "shouldUsePetName",
+  "shouldMirrorEmotion",
+  "policy",
+  "sentenceBudget",
+  "rhythm",
+  "openingMove",
+  "intimacyLevel",
+  "questionLimit",
+  "adviceLimit",
+  "allowedMoves",
+  "forbiddenMoves",
+  "memoryExtractionAllowed",
+  "memoryStatus",
+  "memoryWriteMode",
+  "sourceMessageLength",
+  "status",
+  "sentenceCount",
+  "questionCount",
+  "adviceCount",
+  "violationCount",
+]);
+
+export const ConversationProcessFieldSchema = z.object({
+  key: ConversationProcessFieldKeySchema,
+  label: z.string().min(1).max(80),
+  value: z.union([
+    z.string().max(500),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(z.string().max(120)).max(12),
+  ]),
+  displayValue: z.union([
+    z.string().max(500),
+    z.array(z.string().max(120)).max(12),
+  ]).optional(),
+  description: z.string().max(160).optional(),
+}).strict();
+
 export const ConversationProcessDetailsSchema = z.object({
   conclusion: z.string().max(240).optional(),
   observed: z.array(z.string().max(160)).max(5).optional(),
@@ -59,20 +138,8 @@ export const ConversationProcessDetailsSchema = z.object({
   avoid: z.array(z.string().max(160)).max(5).optional(),
   confidence: z.enum(["low", "medium", "high"]).optional(),
   fallback: z.boolean().optional(),
-  fields: z.array(z.object({
-    key: z.string().min(1).max(80),
-    label: z.string().min(1).max(80),
-    value: z.union([
-      z.string().max(500),
-      z.number(),
-      z.boolean(),
-      z.null(),
-      z.array(z.string().max(120)).max(12),
-    ]),
-    displayValue: z.union([z.string().max(500), z.array(z.string().max(120)).max(12)]).optional(),
-    description: z.string().max(160).optional(),
-  })).max(24).optional(),
-});
+  fields: z.array(ConversationProcessFieldSchema).max(24).optional(),
+}).strict();
 
 export const ConversationProcessEventSchema = z.object({
   version: z.literal(1),
@@ -86,7 +153,7 @@ export const ConversationProcessEventSchema = z.object({
   startedAtMs: z.number().int().nonnegative().optional(),
   completedAtMs: z.number().int().nonnegative().optional(),
   durationMs: z.number().int().nonnegative().optional(),
-});
+}).strict();
 
 export const RenameConversationRequestSchema = z.object({
   title: z.string().trim().min(1).max(120),
@@ -168,6 +235,8 @@ export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 export type ChatLlmConfig = z.infer<typeof ChatLlmConfigSchema>;
 export type ConversationProcessStage = z.infer<typeof ConversationProcessStageSchema>;
 export type ConversationProcessStatus = z.infer<typeof ConversationProcessStatusSchema>;
+export type ConversationProcessFieldKey = z.infer<typeof ConversationProcessFieldKeySchema>;
+export type ConversationProcessField = z.infer<typeof ConversationProcessFieldSchema>;
 export type ConversationProcessDetails = z.infer<typeof ConversationProcessDetailsSchema>;
 export type ConversationProcessEvent = z.infer<typeof ConversationProcessEventSchema>;
 export type ConversationItem = z.infer<typeof ConversationItemSchema>;

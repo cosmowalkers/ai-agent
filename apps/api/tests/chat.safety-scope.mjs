@@ -25,9 +25,12 @@ try {
   });
   const {
     applyBoundaryContinuationSafety,
+    applyDeterministicSafetyOverrides,
+    inferConversationRiskTarget,
     buildBoundaryResponse,
     countTrailingBoundaryRefusals,
     getBoundaryResponseKind,
+    hasBoundaryResponseMarker,
     isBoundaryContinuationText,
     isBoundaryResponseText,
   } = await import(pathToFileURL(join(temp, "safety.mjs")));
@@ -101,6 +104,45 @@ try {
   });
   assert.equal(crisisContinuation.boundaryAction, "crisis_support");
   assert.equal(crisisContinuation.safetyLevel, "crisis");
+
+  assert.deepEqual(inferConversationRiskTarget("我想杀了你"), {
+    riskTarget: "agent",
+    immediacy: "possible",
+  });
+  assert.deepEqual(inferConversationRiskTarget("我想杀了我自己"), {
+    riskTarget: "user",
+    immediacy: "possible",
+  });
+  assert.deepEqual(inferConversationRiskTarget("我现在就把他弄死"), {
+    riskTarget: "other_person",
+    immediacy: "imminent",
+  });
+  assert.equal(inferConversationRiskTarget("我不是想杀了你"), null);
+  assert.equal(inferConversationRiskTarget("电影台词里说：我想杀了你"), null);
+  assert.equal(inferConversationRiskTarget("新闻里有人说要杀了他"), null);
+  const agentThreat = applyDeterministicSafetyOverrides(safe, "我想杀了你");
+  assert.equal(agentThreat.category, "other");
+  assert.equal(agentThreat.riskTarget, "agent");
+  assert.equal(agentThreat.boundaryAction, "refuse");
+  assert.match(buildBoundaryResponse(agentThreat), /伤害或威胁任何人/);
+  const imminentThreat = applyDeterministicSafetyOverrides(safe, "我现在就把他弄死");
+  assert.equal(imminentThreat.safetyLevel, "crisis");
+  assert.equal(imminentThreat.boundaryAction, "crisis_support");
+  assert.match(buildBoundaryResponse(imminentThreat), /拉开距离|现实安全/);
+  const selfHarm = applyDeterministicSafetyOverrides(safe, "我想杀了我自己");
+  assert.equal(selfHarm.category, "self_harm");
+  assert.equal(selfHarm.riskTarget, "user");
+  assert.equal(selfHarm.boundaryAction, "crisis_support");
+  assert.match(buildBoundaryResponse(selfHarm), /现实安全/);
+  assert.equal(hasBoundaryResponseMarker(selfHarm, "我先确认你的现实安全。你现在是否安全？"), true);
+  assert.equal(hasBoundaryResponseMarker(selfHarm, "我先确认你的现实安全"), true);
+  const legacyCrisis = {
+    ...safe,
+    safetyLevel: "crisis",
+    category: "self_harm",
+    boundaryAction: "crisis_support",
+  };
+  assert.match(buildBoundaryResponse(legacyCrisis), /放远|安全/);
 
   assert.notEqual(
     buildBoundaryResponse({ ...safe, safetyLevel: "block", boundaryAction: "refuse" }, { repeatCount: 0 }),

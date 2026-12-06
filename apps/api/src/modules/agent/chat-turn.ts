@@ -36,6 +36,9 @@ import {
   buildBoundaryResponse,
   countTrailingBoundaryRefusals,
   getBoundaryResponseMarker,
+  hasBoundaryResponseMarker,
+  isBoundaryResponsePrefix,
+  applyDeterministicSafetyOverrides,
   type ConversationSafety,
 } from "@/modules/agent/conversation-safety";
 import {
@@ -281,12 +284,6 @@ export async function runChatTurn(params: {
     }).map((message) => ({
       role: message.role as "user" | "assistant", content: message.content,
     }));
-    const shortTermMemory = recentMessages.slice(-8).map((message) =>
-      `${message.role === "user" ? "用户" : "Agent"}：${message.content.slice(0, 110)}`,
-    );
-    const longTermMemory = memories.slice(0, 8).map((memory) =>
-      `[${memory.type}] ${memory.content.slice(0, 110)}`,
-    );
     trace.complete(
       "context",
       memories.length > 0 ? "已完成上下文分析" : "已完成上下文分析，未命中长期记忆",
@@ -318,16 +315,14 @@ export async function runChatTurn(params: {
             "当前日期上下文使用的时区。",
           ),
           processField(
-            "shortTermMemory",
-            "短期记忆",
-            shortTermMemory.length > 0 ? shortTermMemory : ["暂无可用短期对话"],
-            "最近一组已完成的对话消息，帮助模型理解本轮上下文。",
-          ),
-          processField(
-            "longTermMemory",
-            "长期记忆",
-            longTermMemory.length > 0 ? longTermMemory : ["暂无可用长期记忆"],
-            "已经通过记忆准入、并且当前处于有效状态的用户事实。",
+            "contextSources",
+            "上下文来源",
+            [
+              "短期对话",
+              ...(memories.length > 0 ? ["长期家庭记忆"] : []),
+              ...(conversation.summary ? ["会话摘要"] : []),
+            ],
+            "只展示本轮使用了哪些类型的上下文，不展示原始消息或记忆内容。",
           ),
           processField(
             "shortTermMemoryCount",
@@ -341,12 +336,6 @@ export async function runChatTurn(params: {
             memories.length,
             "本轮读取到的有效长期记忆数量。",
           ),
-          processField(
-            "conversationSummary",
-            "会话摘要",
-            conversation.summary?.slice(0, 500) || "暂无会话摘要",
-            "对较长历史的压缩信息，用于补充近期消息之外的背景。",
-          ),
         ],
       },
     );
@@ -355,7 +344,7 @@ export async function runChatTurn(params: {
     );
     trace.start("safety", "正在确认这是一段什么性质的交流");
     if (persistedAnalysis) {
-      safety = persistedAnalysis.safety;
+      safety = applyDeterministicSafetyOverrides(persistedAnalysis.safety, userText);
       const persistedBoundaryResponse = buildBoundaryResponse(safety, {
         repeatCount: boundaryRepeatCount,
       });
@@ -445,6 +434,8 @@ export async function runChatTurn(params: {
         safetyLevel: "caution",
         category: "other",
         boundaryAction: "soft_boundary",
+        riskTarget: "unknown",
+        immediacy: "none",
         reason: "本轮分析预算已用完，采用保守边界。",
         responseGuidance: "温和克制地回应，保留现实支持和自主判断，不提供伤害、操控、侵犯隐私或高风险专业建议。",
         allowMemoryExtraction: false,
@@ -514,7 +505,7 @@ export async function runChatTurn(params: {
         });
         trace.complete("emotion", emotion ? "已完成本轮语气推测" : "未形成明确情绪判断", {
           conclusion: emotion ? "将先照顾对话感受，再决定回应节奏。" : "保持自然、克制的回应。",
-          observed: emotion ? [emotion.emotionalCue] : undefined,
+          observed: emotion ? ["这是基于本轮措辞的情绪推测，不代表确定结论。"] : undefined,
           confidence: emotion && emotion.intensity >= 0.6 ? "high" : "medium",
           fields: emotion ? [
             processField("primaryEmotion", "主要情绪", emotion.primaryEmotion, "本轮文本的情绪分类"),
@@ -527,12 +518,16 @@ export async function runChatTurn(params: {
             processField("replyTone", "回复语气", emotion.replyTone),
           ] : undefined,
         });
-        trace.complete("relationship", relationshipStage?.displayName ?? "沿用当前父子相处节奏", {
-          conclusion: relationshipStage?.relationshipGuidance.slice(0, 160),
+        trace.complete("relationship", relationshipStage
+          ? `已完成关系阶段分析：${publicProcessLabel(relationshipStage.stage)}`
+          : "沿用当前父子相处节奏", {
+          conclusion: relationshipStage
+            ? `当前关系阶段：${publicProcessLabel(relationshipStage.stage)}，按当前节奏保持交流。`
+            : "沿用当前父子相处节奏。",
           confidence: "medium",
           fields: relationshipStage ? [
-            processField("stage", "关系阶段", relationshipStage.stage, relationshipStage.displayName),
-            processField("closenessScore", "亲近度", relationshipStage.closenessScore, "关系亲近度评分"),
+            processField("stage", "关系阶段", publicProcessLabel(relationshipStage.stage)),
+            processField("relationshipDirection", "关系变化", publicProcessLabel(relationshipStage.stage), "只展示产品化关系阶段，不展示内部评分。"),
             processField("trustLevel", "信任等级", relationshipStage.trustLevel),
             processField("stability", "稳定性", relationshipStage.stability),
             processField("boundaryMode", "边界模式", relationshipStage.boundaryMode),
@@ -542,8 +537,8 @@ export async function runChatTurn(params: {
           ] : undefined,
         });
         trace.complete("routing", route ? "已选择本轮回应方向" : "采用保守回应方向", {
-          conclusion: route?.routeGuidance.slice(0, 160),
-          planned: route ? [`回应长度：${route.responseLength}`] : undefined,
+          conclusion: route ? `本轮回应方向：${publicProcessLabel(route.route)}。` : "采用保守回应方向。",
+          planned: route ? [`回应长度：${publicProcessLabel(route.responseLength)}`] : undefined,
           fields: route ? [
             processField("route", "路由", route.route, "情绪路由结果"),
             processField("responseLength", "回复长度", route.responseLength),
@@ -627,7 +622,7 @@ export async function runChatTurn(params: {
       if (skillExecutionStatus === "cancelled" && isWorkflowCancellationText(userText)) {
         trace.complete("strategy", "已取消当前长期目标规划任务", {
           conclusion: "当前 Workflow Session 已停止，后续普通消息不会继续占用该任务。",
-          observed: [`Session ${skillExecution.sessionId ?? "unknown"} 已取消`],
+          observed: ["已停止当前长期目标规划任务。"],
         });
       }
     }
@@ -681,6 +676,11 @@ export async function runChatTurn(params: {
       })}\n\n`);
     }
   } catch (error) {
+    if (abort.signal.aborted) {
+      trace.cancelActive("本轮处理已中断");
+    } else {
+      trace.failActive("处理阶段失败，本轮已停止");
+    }
     abort.abort();
     await release();
     throw error;
@@ -732,38 +732,9 @@ export async function runChatTurn(params: {
       throw new HTTPException(409, { message: "对话已变化，请重新发送" });
     }
     if (completed && safety.allowMemoryExtraction && !canceled) {
-      trace.complete("memory", "已提交后台家庭记忆整理", {
-        conclusion: "本轮回复已进入后台记忆候选流程，后台任务不会阻塞回复完成。",
-        observed: [
-          "安全边界允许进入记忆候选流程",
-          `已保存回复 ${content.length} 个字符`,
-        ],
-        planned: ["判断是否存在稳定、明确且未来有用的用户事实"],
-        fields: [
-          processField(
-            "memoryExtractionAllowed",
-            "允许记忆候选",
-            safety.allowMemoryExtraction,
-            "安全分析决定本轮内容是否可以进入记忆候选流程。",
-          ),
-          processField(
-            "memoryWriteMode",
-            "写入方式",
-            "background",
-            "记忆抽取在回复提交后异步执行，不阻塞当前回复。",
-          ),
-          processField(
-            "sourceMessageLength",
-            "回复字符数",
-            content.length,
-            "本轮已提交的 Agent 回复长度。",
-          ),
-        ],
-      });
       // Memory work runs after persistence without holding the reply stream or
       // turn lease open. Its lifetime is bounded independently of generation.
-      params.waitUntil(
-        rememberUserFacts({
+      const memoryTask = rememberUserFacts({
           db,
           userId,
           agentId: agent.id,
@@ -778,9 +749,64 @@ export async function runChatTurn(params: {
             params.signal,
             AbortSignal.timeout(25_000),
           ]),
-        }).catch(() => {
-          console.error("Unable to save agent memory");
-        }),
+        });
+      const memoryStatusTask = memoryTask
+        .then((result) => result.status)
+        .catch(() => "failed" as const);
+      params.waitUntil(memoryTask.catch(() => {
+        console.error("Unable to save agent memory");
+      }));
+      const memoryStatus = await Promise.race([
+        memoryStatusTask,
+        new Promise<"queued">((resolve) => setTimeout(() => resolve("queued"), 180)),
+      ]);
+      trace.complete(
+        "memory",
+        memoryStatus === "written"
+          ? "已写入新的家庭记忆"
+          : memoryStatus === "rejected"
+            ? "本轮记忆候选未通过安全准入"
+            : memoryStatus === "skipped"
+              ? "本轮没有需要保存的新事实"
+              : memoryStatus === "failed"
+                ? "家庭记忆处理失败，已保留当前回复"
+                : "已提交后台家庭记忆任务",
+        {
+          conclusion: memoryStatus === "queued"
+            ? "本轮已进入后台候选流程，最终状态将在后台完成。"
+            : "本轮家庭记忆处理结果已完成。",
+          observed: [
+            "安全边界允许进入记忆候选流程",
+            `已保存回复 ${content.length} 个字符`,
+          ],
+          planned: ["只保存稳定、明确且未来有用的用户事实"],
+          fields: [
+            processField(
+              "memoryExtractionAllowed",
+              "允许记忆候选",
+              safety.allowMemoryExtraction,
+              "安全分析决定本轮内容是否可以进入记忆候选流程。",
+            ),
+            processField(
+              "memoryStatus",
+              "记忆状态",
+              memoryStatus,
+              "只展示候选流程的产品化状态，不展示原始记忆内容。",
+            ),
+            processField(
+              "memoryWriteMode",
+              "写入方式",
+              "background",
+              "记忆抽取在回复提交后异步执行，不阻塞当前回复。",
+            ),
+            processField(
+              "sourceMessageLength",
+              "回复字符数",
+              content.length,
+              "本轮已提交的 Agent 回复长度。",
+            ),
+          ],
+        },
       );
     }
   };
@@ -806,6 +832,8 @@ export async function runChatTurn(params: {
     const decoder = new TextDecoder();
     let buffer = "";
     let receivedBytes = 0;
+    let boundaryPrefixPending = "";
+    let boundaryPrefixChecked = false;
     const processLine = (line: string) => {
       if (finished) return;
       if (!line.startsWith("data:")) return;
@@ -838,17 +866,30 @@ export async function runChatTurn(params: {
         : choice?.delta?.content;
       if (typeof delta === "string") {
         let outputDelta = delta;
-        if (boundaryActive && assistantText.length === 0) {
-          const marker = getBoundaryResponseMarker(safety);
-          if (marker && !delta.startsWith(marker)) {
-            outputDelta = `${marker}。${delta}`;
+        if (boundaryActive && assistantText.length === 0 && !boundaryPrefixChecked) {
+          boundaryPrefixPending += delta;
+          if (hasBoundaryResponseMarker(safety, boundaryPrefixPending)) {
+            outputDelta = boundaryPrefixPending;
+            boundaryPrefixPending = "";
+            boundaryPrefixChecked = true;
+          } else if (isBoundaryResponsePrefix(safety, boundaryPrefixPending)) {
+            outputDelta = "";
+          } else {
+            const marker = getBoundaryResponseMarker(safety);
+            outputDelta = marker
+              ? `${marker}。${boundaryPrefixPending}`
+              : boundaryPrefixPending;
+            boundaryPrefixPending = "";
+            boundaryPrefixChecked = true;
           }
         }
-        if (assistantText.length + outputDelta.length > 64_000) {
-          throw new Error("模型回复过长，请缩短问题后重试");
+        if (outputDelta) {
+          if (assistantText.length + outputDelta.length > 64_000) {
+            throw new Error("模型回复过长，请缩短问题后重试");
+          }
+          assistantText += outputDelta;
+          if (!canceled) controller.enqueue({ type: "text-delta", id: assistantMessageId, delta: outputDelta });
         }
-        assistantText += outputDelta;
-        if (!canceled) controller.enqueue({ type: "text-delta", id: assistantMessageId, delta: outputDelta });
       }
       if (!responsesProtocol && choice?.finish_reason && choice.finish_reason !== "stop") {
         throw new Error("回复未完整生成，请重试");
@@ -876,6 +917,19 @@ export async function runChatTurn(params: {
         for (const line of lines) processLine(line);
         if (done) {
           if (buffer) processLine(buffer);
+          if (boundaryPrefixPending) {
+            const marker = getBoundaryResponseMarker(safety);
+            const pending = boundaryPrefixPending;
+            boundaryPrefixPending = "";
+            boundaryPrefixChecked = true;
+            const outputDelta = hasBoundaryResponseMarker(safety, pending)
+              ? pending
+              : marker
+                ? `${marker}。${pending}`
+                : pending;
+            assistantText += outputDelta;
+            if (!canceled) controller.enqueue({ type: "text-delta", id: assistantMessageId, delta: outputDelta });
+          }
           break;
         }
       }
@@ -891,6 +945,9 @@ export async function runChatTurn(params: {
         trace.start("quality", "正在检查回复是否自然、温和并符合边界");
       } else {
         trace.fail("generation", canceled ? "回复已中断" : "回复生成失败");
+        if (safety.allowMemoryExtraction && !boundaryActive) {
+          trace.cancel("memory", "回复未完成，本轮不继续处理家庭记忆");
+        }
       }
       await finalize(Boolean(completed));
       if (completed) {
@@ -898,22 +955,21 @@ export async function runChatTurn(params: {
           assistantText,
           replyPolicy,
         });
-        trace.complete("quality", quality.status === "pass" ? "回复检查通过" : "已调整回复表达", {
-          conclusion: quality.status === "pass" ? "语气、角色和边界符合本轮策略。" : "回复已按父子对话的温度和边界进行调整。",
+          trace.complete("quality", quality.status === "pass" ? "回复检查通过" : "发现需要注意的表达", {
+            conclusion: quality.status === "pass"
+              ? "语气、角色和边界符合本轮策略。"
+              : "检查发现表达提示；本轮保留原始回复，并将结果记录为可复盘信息。",
           confidence: quality.status === "pass" ? "high" : "medium",
           fields: [
             processField("status", "检查状态", quality.status, "规则检查的最终状态。"),
-            processField("score", "质量评分", quality.score, "基于规则违规项计算的确定性评分。"),
             processField("sentenceCount", "句子数量", quality.sentenceCount, "本轮回复被识别出的句子数量。"),
             processField("questionCount", "问题数量", quality.questionCount, "本轮回复中的问句数量。"),
             processField("adviceCount", "建议数量", quality.adviceCount, "本轮回复中的建议型表达数量。"),
             processField(
-              "violations",
-              "违规项",
-              quality.violations.length > 0
-                ? quality.violations.map((violation) => `${violation.code}：${violation.evidence}`)
-                : ["无"],
-              "如果存在违规项，会显示规则代码和命中证据。",
+              "violationCount",
+              "检查提示数",
+              quality.violations.length,
+              "只展示规则检查是否发现提示，不展示内部规则代码或原始证据。",
             ),
           ],
         });

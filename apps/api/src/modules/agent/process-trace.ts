@@ -5,7 +5,10 @@ import type {
   ConversationProcessStage,
   ConversationProcessStatus,
 } from "@repo/contracts";
-import { ConversationProcessEventSchema } from "@repo/contracts";
+import {
+  ConversationProcessEnumValues,
+  ConversationProcessEventSchema,
+} from "@repo/contracts";
 import type { UIMessage } from "ai";
 
 export type AgentUIMessage = UIMessage<unknown, {
@@ -64,7 +67,7 @@ const publicLabels: Record<string, string> = {
   none: "无明确现实危险",
   possible: "可能发生",
   imminent: "即将或正在发生",
-  queued: "后台处理中",
+  queued: "已提交后台任务",
   rejected: "未通过准入",
   skipped: "跳过",
   written: "已写入",
@@ -98,7 +101,10 @@ const publicLabels: Record<string, string> = {
   emotional_volatility: "情绪波动",
   feel_connected: "想保持联系",
   be_heard: "想先被听见",
+  be_comforted: "想被安慰",
   get_advice: "想听建议",
+  get_reply_draft: "想要回复草稿",
+  adjust_agent: "调整 Agent",
   short: "简短回应",
   medium: "适度展开",
   deep: "深入聊聊",
@@ -136,6 +142,18 @@ const publicLabels: Record<string, string> = {
   adjust_style: "调整风格",
   repair_misunderstanding: "修复误解",
   continue_topic: "继续话题",
+  focused: "聚焦",
+  still: "停留",
+  serious: "认真",
+  reassuring: "安抚",
+  multiple_questions: "连续追问",
+  diagnose_user: "擅自诊断",
+  take_sides_aggressively: "激化对立",
+  pressure_to_disclose: "施加披露压力",
+  promise_real_world_action: "承诺现实行动",
+  kept_original: "保留原回复",
+  adjusted: "已调整表达",
+  degraded: "已降级",
   neutral: "中性",
   seeking_closeness: "寻求靠近",
   testing_boundary: "测试边界",
@@ -202,13 +220,14 @@ const publicLabels: Record<string, string> = {
   set_soft_boundary: "设置温和边界",
 };
 
-function publicLabel(value: string) {
-  return publicLabels[value] ?? value.replaceAll("_", " ");
+function publicLabel(value: string, fallback = "其他") {
+  return publicLabels[value] ?? fallback;
 }
 
 export function createProcessTrace(params: {
   writer: ProcessWriter;
   turnId: string;
+  assistantClientId?: string;
 }) {
   let sequence = 0;
   let activeStage: ConversationProcessStage | null = null;
@@ -232,23 +251,27 @@ export function createProcessTrace(params: {
       status === "failed" ||
       status === "canceled" ||
       status === "skipped";
-    if (terminal && !previousCompletion && startedAtMs !== undefined) {
-      completed.set(stage, {
-        completedAtMs: timestamp,
-        durationMs: Math.max(0, timestamp - startedAtMs),
-      });
-    }
-    const completion = completed.get(stage);
-    const event: ConversationProcessEvent = ConversationProcessEventSchema.parse({
+    const nextCompletion =
+      terminal && !previousCompletion && startedAtMs !== undefined
+        ? {
+            completedAtMs: timestamp,
+            durationMs: Math.max(0, timestamp - startedAtMs),
+          }
+        : undefined;
+    const completion = previousCompletion ?? nextCompletion;
+    const parsed = ConversationProcessEventSchema.safeParse({
       version: 1,
       turnId: params.turnId,
-      sequence: sequence++,
+      ...(params.assistantClientId
+        ? { assistantClientId: params.assistantClientId }
+        : {}),
+      sequence,
       stage,
       title: titles[stage],
       status,
       summary: summary.slice(0, 240),
       ...(details ? { details } : {}),
-      ...(startedAtMs ? { startedAtMs } : {}),
+      ...(startedAtMs !== undefined ? { startedAtMs } : {}),
       ...(terminal
         ? {
             completedAtMs: completion?.completedAtMs ?? timestamp,
@@ -260,6 +283,12 @@ export function createProcessTrace(params: {
           }
         : {}),
     });
+    if (!parsed.success) {
+      return null;
+    }
+    if (nextCompletion) completed.set(stage, nextCompletion);
+    sequence += 1;
+    const event: ConversationProcessEvent = parsed.data;
     params.writer.write({
       type: "data-process",
       id: `${params.turnId}:${stage}`,
@@ -274,12 +303,15 @@ export function createProcessTrace(params: {
     start(stage: ConversationProcessStage, summary: string) {
       const timestamp = Date.now();
       started.set(stage, timestamp);
-      activeStage = stage;
-      return emit(stage, "started", summary, undefined, timestamp);
+      const event = emit(stage, "started", summary, undefined, timestamp);
+      if (event) activeStage = stage;
+      else started.delete(stage);
+      return event;
     },
     running(stage: ConversationProcessStage, summary: string) {
-      activeStage = stage;
-      return emit(stage, "running", summary);
+      const event = emit(stage, "running", summary);
+      if (event) activeStage = stage;
+      return event;
     },
     complete(stage: ConversationProcessStage, summary: string, details?: ConversationProcessDetails) {
       return emit(stage, "completed", summary, details);
@@ -345,29 +377,43 @@ export function processField(
   value: string | number | boolean | null | string[],
   description?: string,
 ): ProcessField {
-  const displayValue = Array.isArray(value)
-    ? value.map((item) => publicLabel(item))
+  const allowed = (ConversationProcessEnumValues as Partial<Record<
+    ConversationProcessFieldKey,
+    readonly string[]
+  >>)[key];
+  const sanitizeEnumValue = (item: string) => {
+    if (!allowed || allowed.includes(item)) return item;
+    if (allowed.includes("other")) return "other";
+    if (allowed.includes("unknown")) return "unknown";
+    return null;
+  };
+  const sanitizedValue = Array.isArray(value)
+    ? value.map((item) => sanitizeEnumValue(item)).filter((item): item is string => item !== null)
     : typeof value === "string"
-      ? publicLabel(value)
+      ? sanitizeEnumValue(value)
+      : value;
+  const displayValue = Array.isArray(sanitizedValue)
+    ? sanitizedValue.map((item) => allowed ? publicLabel(item) : item)
+    : typeof sanitizedValue === "string"
+      ? allowed ? publicLabel(sanitizedValue) : sanitizedValue
       : typeof value === "boolean"
         ? (value ? "是" : "否")
         : undefined;
-  const displayArray = Array.isArray(value)
-    ? value.map((item) => publicLabel(item))
+  const displayArray = Array.isArray(sanitizedValue)
+    ? sanitizedValue.map((item) => allowed ? publicLabel(item) : item)
     : null;
-  const sourceArray = Array.isArray(value) ? value : null;
+  const sourceArray = Array.isArray(sanitizedValue) ? sanitizedValue : null;
   const hasArrayTranslation = sourceArray !== null && displayArray?.some(
     (item, index) => item !== sourceArray[index],
   ) === true;
-  const publicValue: ProcessField["value"] = displayArray ??
-    (typeof value === "string" ? (displayValue ?? value) : value);
+  const publicValue: ProcessField["value"] = sanitizedValue;
   return {
     key,
     label,
     value: publicValue,
     ...(displayArray && hasArrayTranslation
       ? { displayValue: displayArray }
-      : displayValue !== undefined && displayValue !== value
+      : displayValue !== undefined && displayValue !== sanitizedValue
         ? { displayValue }
         : {}),
     ...(description ? { description } : {}),

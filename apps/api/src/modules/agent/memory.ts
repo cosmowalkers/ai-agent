@@ -205,9 +205,20 @@ export async function rememberUserFacts(params: {
   });
   if (!candidates.length) return { status: "skipped", writtenCount: 0 };
   params.signal.throwIfAborted();
+  let writtenCount = 0;
   for (const candidate of candidates) {
     params.signal.throwIfAborted();
-    await commitAgentMemory({ db, userId, agentId, ticket, signal: params.signal, ...candidate });
+    writtenCount += await commitAgentMemory({
+      db,
+      userId,
+      agentId,
+      ticket,
+      signal: params.signal,
+      ...candidate,
+    });
   }
-  return { status: "written", writtenCount: candidates.length };
+  return {
+    status: writtenCount > 0 ? "written" : "skipped",
+    writtenCount,
+  };
 }

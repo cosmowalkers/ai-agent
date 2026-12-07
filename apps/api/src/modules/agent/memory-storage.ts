@@ -58,14 +58,14 @@ export async function commitAgentMemory(
     type: string;
     content: string;
     importance: number;
-    signal?: AbortSignal;
+  signal?: AbortSignal;
   },
-) {
+): Promise<number> {
   const { db, userId, agentId, ticket } = params;
   const excerpt = groundMemoryAssertion(ticket.userText, params.content);
-  if (!excerpt) return;
+  if (!excerpt) return 0;
   const key = normalizeMemoryKey(excerpt);
-  if (!key) return;
+  if (!key) return 0;
   const correction = memoryCorrection(excerpt);
   const oppositeKey = correction
     ? correction.polarity === 1
@@ -176,7 +176,9 @@ export async function commitAgentMemory(
     );
   }
   params.signal?.throwIfAborted();
-  await db.$client.batch(statements);
+  const results = await db.$client.batch(statements);
+  const insertIndex = correction ? 1 : 0;
+  return results[insertIndex]?.meta.changes ?? 0;
 }
 
 function owner(params: Scope) {

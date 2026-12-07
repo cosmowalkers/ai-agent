@@ -65,6 +65,7 @@ import {
 } from "@/modules/agent/conversation-relationship";
 import {
   evaluateReplyQuality,
+  toReplyQualityDimensions,
   toAssistantReplyQualityMetadata,
 } from "@/modules/agent/reply-quality";
 import {
@@ -207,7 +208,11 @@ export async function runChatTurn(params: {
   }
   const stream = createUIMessageStream<AgentUIMessage>({
     execute: async ({ writer }) => {
-      const trace = createProcessTrace({ writer, turnId });
+      const trace = createProcessTrace({
+        writer,
+        turnId,
+        assistantClientId,
+      });
       const assistantMessageId = assistantClientId;
       writer.write({ type: "start", messageId: assistantMessageId });
       trace.start("receive", "正在接收这句话");
@@ -526,8 +531,8 @@ export async function runChatTurn(params: {
             : "沿用当前父子相处节奏。",
           confidence: "medium",
           fields: relationshipStage ? [
-            processField("stage", "关系阶段", publicProcessLabel(relationshipStage.stage)),
-            processField("relationshipDirection", "关系变化", publicProcessLabel(relationshipStage.stage), "只展示产品化关系阶段，不展示内部评分。"),
+            processField("stage", "关系阶段", relationshipStage.stage),
+            processField("relationshipDirection", "关系变化", relationshipStage.stage, "只展示产品化关系阶段，不展示内部评分。"),
             processField("trustLevel", "信任等级", relationshipStage.trustLevel),
             processField("stability", "稳定性", relationshipStage.stability),
             processField("boundaryMode", "边界模式", relationshipStage.boundaryMode),
@@ -773,7 +778,7 @@ export async function runChatTurn(params: {
                 : "已提交后台家庭记忆任务",
         {
           conclusion: memoryStatus === "queued"
-            ? "本轮已进入后台候选流程，最终状态将在后台完成。"
+            ? "本轮已提交后台候选流程；最终写入结果会在家庭记忆中异步出现。"
             : "本轮家庭记忆处理结果已完成。",
           observed: [
             "安全边界允许进入记忆候选流程",
@@ -955,7 +960,8 @@ export async function runChatTurn(params: {
           assistantText,
           replyPolicy,
         });
-          trace.complete("quality", quality.status === "pass" ? "回复检查通过" : "发现需要注意的表达", {
+        const qualityDimensions = toReplyQualityDimensions(quality);
+        trace.complete("quality", quality.status === "pass" ? "回复检查通过" : "发现需要注意的表达", {
             conclusion: quality.status === "pass"
               ? "语气、角色和边界符合本轮策略。"
               : "检查发现表达提示；本轮保留原始回复，并将结果记录为可复盘信息。",
@@ -971,6 +977,12 @@ export async function runChatTurn(params: {
               quality.violations.length,
               "只展示规则检查是否发现提示，不展示内部规则代码或原始证据。",
             ),
+            processField("warmth", "温度", qualityDimensions.warmth, "公开检查回复是否过冷、过度解释或缺少承接。"),
+            processField("roleConsistency", "父子角色一致性", qualityDimensions.roleConsistency, "公开检查是否保持父子对话范围和角色口吻。"),
+            processField("relevance", "相关性", qualityDimensions.relevance, "公开检查是否出现明显偏离或无必要展开。"),
+            processField("boundaryAdherence", "边界遵守", qualityDimensions.boundaryAdherence, "公开检查是否触及越界表达。"),
+            processField("overLecture", "说教程度", qualityDimensions.overLecture, "公开检查是否出现说教、施压或过早建议。"),
+            processField("qualityAction", "处理动作", qualityDimensions.action, "本轮提示不会自动改写回复，保留原始文本供复盘。"),
           ],
         });
         trace.complete("finish", "本轮回复已完成");

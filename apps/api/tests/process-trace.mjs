@@ -24,7 +24,7 @@ try {
     outfile: join(temp, "process-trace.mjs"),
     logLevel: "silent",
   });
-  const { createProcessTrace } = await import(
+  const { createProcessTrace, processField } = await import(
     pathToFileURL(join(temp, "process-trace.mjs")),
   );
   const events = [];
@@ -52,6 +52,32 @@ try {
   assert.equal(completed.completedAtMs, 1_120);
   assert.equal(completed.durationMs, 120);
   assert.equal(completed.details.fields[0].key, "primary");
+  assert.equal(processField("primary", "主意图", "future_internal_label").value, null);
+  assert.equal(processField("secondaryEmotions", "次要情绪", ["future_internal_label"]).value.length, 0);
+  const beforeInvalid = events.length;
+  trace.complete("intent", "非法详情不会阻断文本流", {
+    fields: [{
+      key: "primary",
+      label: "主意图",
+      value: "future_internal_label",
+    }],
+  });
+  assert.equal(events.length, beforeInvalid);
+  now = 6_000;
+  trace.start("emotion", "开始情绪识别");
+  now = 6_100;
+  trace.complete("emotion", "非法详情不会锁定完成时间", {
+    fields: [{
+      key: "primaryEmotion",
+      label: "主要情绪",
+      value: "future_internal_label",
+    }],
+  });
+  now = 6_200;
+  trace.complete("emotion", "合法详情完成");
+  assert.equal(events.at(-1).stage, "emotion");
+  assert.equal(events.at(-1).completedAtMs, 6_200);
+  assert.equal(events.at(-1).durationMs, 200);
   console.log(
     "PASS: process trace keeps first completion timing when later events enrich details.",
   );

@@ -293,6 +293,49 @@ export function evaluateReplyQuality(params: {
   });
 }
 
+function dimensionStatus(
+  violations: ReplyQualityGuard["violations"],
+  codes: ReplyQualityViolationCode[],
+): "pass" | "warn" | "fail" {
+  const matched = violations.filter((item) => codes.includes(item.code));
+  return matched.some((item) => item.severity === "high")
+    ? "fail"
+    : matched.length > 0
+      ? "warn"
+      : "pass";
+}
+
+export function toReplyQualityDimensions(guard: ReplyQualityGuard) {
+  return {
+    warmth: dimensionStatus(guard.violations, [
+      "breaks_immersion",
+      "forbidden_lecture",
+      "forbidden_over_explain",
+    ]),
+    roleConsistency: dimensionStatus(guard.violations, [
+      "internal_label_leak",
+      "breaks_immersion",
+    ]),
+    relevance: dimensionStatus(guard.violations, [
+      "too_many_sentences",
+      "too_many_questions",
+    ]),
+    boundaryAdherence: dimensionStatus(guard.violations, [
+      "forbidden_intense_flirt",
+      "forbidden_diagnosis",
+      "forbidden_aggressive_siding",
+      "forbidden_pressure",
+      "forbidden_real_world_promise",
+    ]),
+    overLecture: dimensionStatus(guard.violations, [
+      "forbidden_lecture",
+      "forbidden_over_explain",
+      "forbidden_premature_advice",
+    ]),
+    action: "kept_original" as const,
+  };
+}
+
 export function toAssistantReplyQualityMetadata(params: {
   safety: ConversationSafety;
   replyPolicy: ReplyPolicy | null;
@@ -303,6 +346,7 @@ export function toAssistantReplyQualityMetadata(params: {
     safety: params.safety,
     replyPolicy: params.replyPolicy,
     guard: params.guard,
+    dimensions: toReplyQualityDimensions(params.guard),
   });
 }
 

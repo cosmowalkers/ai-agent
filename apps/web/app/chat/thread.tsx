@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { ConversationProcessEventSchema, type ConversationProcessEvent, type SkillCatalogItem, type SkillPermissionGrant } from "@repo/contracts";
 import type { AgentCareEvent, AgentMessageFeedback, AgentMessageFeedbackReason, ConversationHistory } from "@repo/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
 import { Activity, ArrowUp, Check, ChevronUp, CircleCheck, CircleX, Copy, KeyRound, Leaf, LoaderCircle, MessageCircle, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Square, Sunrise, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { webApiUrl } from "@/lib/api-url";
@@ -24,7 +24,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/src/components/ui/too
 import { Popover, PopoverContent, PopoverTrigger } from "@/src/components/ui/popover";
 import { useReducedMotion } from "@/src/hooks/use-reduced-motion";
 import { mergeThreadMessages, uiMessages, type ThreadMessage } from "./state";
-import { applyProcessEvent, emptyProcessTrace, type ProcessTrace } from "./process-trace";
+import {
+  applyProcessEvent,
+  emptyProcessTrace,
+  finalizeProcessTrace,
+  type ProcessTrace,
+} from "./process-trace";
 import { useHistoryScrollAnchor } from "./use-history-scroll-anchor";
 
 const replyAnimation = { animation: "fadeIn", duration: 160, sep: "word", stagger: 0, easing: "ease-out" } as const;
@@ -43,35 +48,35 @@ const chatSkillCommands: ReadonlyArray<{
     name: "主动倾听",
     description: "先接住感受，暂时不急着给建议",
     kind: "prompt",
-    kindLabel: "Prompt",
+    kindLabel: "回复方法",
   },
   {
     id: "decision-clarifier",
     name: "决策澄清",
     description: "梳理选项、约束和取舍",
     kind: "prompt",
-    kindLabel: "Prompt",
+    kindLabel: "回复方法",
   },
   {
     id: "goal-breakdown",
     name: "目标拆解",
     description: "把目标变成现在能开始的步骤",
     kind: "prompt",
-    kindLabel: "Prompt",
+    kindLabel: "回复方法",
   },
   {
     id: "long-term-goal-planning",
     name: "长期目标规划",
     description: "分多轮收集信息，形成阶段计划",
     kind: "workflow",
-    kindLabel: "Workflow",
+    kindLabel: "多轮任务",
   },
   {
     id: "memory-recall",
     name: "记忆检索",
     description: "读取当前 Agent 的长期记忆 · 需先授权",
     kind: "tool",
-    kindLabel: "Tool",
+    kindLabel: "受控能力",
   },
 ];
 
@@ -272,15 +277,21 @@ const enumCatalog: Record<string, { label: string; values: Record<string, string
 };
 
 function EnumHint({ fieldKey }: { fieldKey: string }) {
+  const tooltipId = useId();
   const info = enumCatalog[fieldKey];
   if (!info) return null;
-  return <span className="process-enum-hint" tabIndex={0} aria-label={`${info.label}的完整枚举`}>
+  return <button
+    type="button"
+    className="process-enum-hint"
+    aria-label={`查看${info.label}的完整枚举`}
+    aria-describedby={tooltipId}
+  >
     <span aria-hidden="true">?</span>
-    <span className="process-enum-tooltip" role="tooltip">
+    <span id={tooltipId} className="process-enum-tooltip" role="tooltip">
       <strong>{info.label}的完整枚举</strong>
       {Object.values(info.values).map((label) => <span key={label}><em>{label}</em></span>)}
     </span>
-  </span>;
+  </button>;
 }
 
 function ProcessRail({ trace, streaming }: { trace: ProcessTrace; streaming: boolean }) {
@@ -421,7 +432,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
       <div className="process-inspector-body">
         <div className="process-inspector-layout">
           <nav className="process-step-tabs" aria-label="处理步骤">
-            <div className="process-step-tabs-kicker">PROCESS SOP</div>
+            <div className="process-step-tabs-kicker">处理路径</div>
             <strong className="process-step-tabs-title">处理路径</strong>
             {trace.order.map((stage, index) => {
               const node = trace.nodes[stage]!;
@@ -452,7 +463,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
           {active && <section id="process-detail-panel" ref={detailPanelRef} className="process-detail-panel process-inspector-detail-scroll" aria-live="polite">
             <header className="process-detail-panel-header">
               <div>
-                <span className="process-detail-eyebrow">STEP {String(trace.order.indexOf(active.stage) + 1).padStart(2, "0")} / {String(trace.order.length).padStart(2, "0")}</span>
+                <span className="process-detail-eyebrow">第 {trace.order.indexOf(active.stage) + 1} 步 / 共 {trace.order.length} 步</span>
                 <h3>{processLabels[active.stage] ?? active.title}</h3>
                 <p>{processStageDescriptions[active.stage] ?? active.summary}</p>
               </div>
@@ -507,6 +518,8 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [processTrace, setProcessTrace] = useState(emptyProcessTrace);
   const [traceByMessageId, setTraceByMessageId] = useState<Record<string, ProcessTrace>>({});
   const [traceArchives, setTraceArchives] = useState<Record<string, ProcessTrace[]>>({});
+  const traceArchiveLimit = 2;
+  const traceMessageLimit = 64;
   const processOwnerId = useRef<string | null>(null);
   const processTraceRef = useRef(emptyProcessTrace);
   const [processDialogOpen, setProcessDialogOpen] = useState(false);
@@ -546,6 +559,14 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const initialMessageIds = useRef(new Set(history?.messages.map((message) => message.id)));
   const scrollContext = useRef<StickToBottomContext | null>(null);
   const reducedMotion = useReducedMotion();
+  const finishLocalProcessTrace = (
+    status: "failed" | "canceled",
+    summary: string,
+  ) => {
+    const next = finalizeProcessTrace(processTraceRef.current, status, summary);
+    processTraceRef.current = next;
+    setProcessTrace(next);
+  };
   const transport = useMemo(() => new DefaultChatTransport<ThreadMessage>({
     api: webApiUrl("/rpc/chat").toString(),
     fetch: async (input, init) => {
@@ -570,6 +591,9 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       if (part.type === "data-process") {
         const parsed = ConversationProcessEventSchema.safeParse(part.data);
         if (!parsed.success) return;
+        if (parsed.data.assistantClientId) {
+          processOwnerId.current = parsed.data.assistantClientId;
+        }
         setProcessTrace((current) => {
           const next = applyProcessEvent(current, parsed.data);
           processTraceRef.current = next;
@@ -577,8 +601,19 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         });
       }
     },
-    onFinish: ({ isAbort, isError }) => { setInterrupted(isAbort || isError); setSyncRequested((current) => current + 1); onUpdated(); },
-    onError: () => { setInterrupted(true); setSyncRequested((current) => current + 1); onUpdated(); },
+    onFinish: ({ isAbort, isError }) => {
+      if (isAbort) finishLocalProcessTrace("canceled", "回复已停止");
+      else if (isError) finishLocalProcessTrace("failed", "回复生成失败");
+      setInterrupted(isAbort || isError);
+      setSyncRequested((current) => current + 1);
+      onUpdated();
+    },
+    onError: () => {
+      finishLocalProcessTrace("failed", "回复生成失败");
+      setInterrupted(true);
+      setSyncRequested((current) => current + 1);
+      onUpdated();
+    },
   });
   const historyAnchor = useHistoryScrollAnchor(scrollContext, messages);
   const streaming = status === "submitted" || status === "streaming";
@@ -682,7 +717,11 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         previous.nodes[processTrace.order.at(-1) ?? ""]?.sequence ===
           processTrace.nodes[processTrace.order.at(-1) ?? ""]?.sequence
       ) return current;
-      return { ...current, [owner]: processTrace };
+      const next = { ...current, [owner]: processTrace };
+      for (const key of Object.keys(next).slice(0, -traceMessageLimit)) {
+        delete next[key];
+      }
+      return next;
     });
   }, [processTrace, streaming]);
   useEffect(() => {
@@ -769,7 +808,12 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       }
       historyAnchor.cancel();
       setDraft("");
-      await sendMessage({ text: content });
+      const messageId = crypto.randomUUID();
+      await sendMessage({
+        id: messageId,
+        role: "user",
+        parts: [{ type: "text", text: content }],
+      });
     } catch (error) {
       if (mounted.current) { setCreationError(error instanceof Error ? error.message : "发送失败，请重试"); setDraft(text); }
     } finally { if (mounted.current) { setCreating(false); textarea.current?.focus(); } }
@@ -831,7 +875,10 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       setTraceArchives((current) => {
         const next = { ...current };
         for (const key of archiveKeys) {
-          next[key] = [...(next[key] ?? []), snapshot];
+          next[key] = [...(next[key] ?? []), snapshot].slice(-traceArchiveLimit);
+        }
+        for (const key of Object.keys(next).slice(0, -traceMessageLimit)) {
+          delete next[key];
         }
         return next;
       });
@@ -879,7 +926,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   ];
   const composer = <div className={`composer-area ${empty ? "composer-empty" : ""}`}>
     <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <label className="sr-only" htmlFor="chat-input">给周野的消息</label>
+      <label id="chat-input-label" className="sr-only" htmlFor="chat-input">给周野的消息</label>
       {skillMenuVisible && <div id="skill-command-menu" className="skill-command-menu" role="listbox" aria-label="选择 Skill">
         <div className="skill-command-menu-title">
           <strong>选择 Skill</strong>
@@ -905,11 +952,16 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         </button>)}
         <div className="skill-command-menu-hint">↑↓ 选择 · Enter 确认 · Esc 关闭</div>
       </div>}
-      <textarea ref={textarea} id="chat-input" value={draft} placeholder="慢慢说，我在听。输入 / 选择回复方法" maxLength={16_000} rows={2}
+      <div
+        role="combobox"
+        aria-labelledby="chat-input-label"
+        aria-haspopup="listbox"
         aria-autocomplete="list"
-        aria-controls={skillMenuVisible ? "skill-command-menu" : undefined}
         aria-expanded={skillMenuVisible}
+        aria-controls={skillMenuVisible ? "skill-command-menu" : undefined}
         aria-activedescendant={skillMenuVisible ? `skill-command-option-${skillSuggestions[skillMenuIndex]?.id}` : undefined}
+      >
+      <textarea ref={textarea} id="chat-input" value={draft} placeholder="慢慢说，我在听。输入 / 选择回复方法" maxLength={16_000} rows={2}
         onChange={(event) => { setDraft(event.target.value); setSkillMenuDismissed(false); }}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(event) => {
@@ -937,6 +989,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             event.preventDefault(); if (!busy) void submit();
           }
         }} />
+      </div>
       <div className="composer-toolbar">
         <div className="composer-context">
             <Popover open={skillPopoverOpen} onOpenChange={(open) => { setSkillPopoverOpen(open); if (!open) setSkillSearch(""); }}>

@@ -7,7 +7,10 @@ import { WebDashboardGuard } from "@/src/components/web-dashboard-guard";
 function SettingsEntry() {
   const router = useRouter();
   useEffect(() => { router.replace("/chat?settings=open"); }, [router]);
-  return <p className="chat-loading" role="status">正在打开设置</p>;
+  return <main id="main-content" className="chat-loading" aria-busy="true">
+    <h1 className="sr-only">家庭设置</h1>
+    <p role="status">正在打开设置</p>
+  </main>;
 }
 
 export default function SettingsPage() {

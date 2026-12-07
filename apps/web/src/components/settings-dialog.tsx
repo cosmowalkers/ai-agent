@@ -120,6 +120,7 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
   const refreshMemoryFirstPage = useCallback(async () => {
     try {
       const firstPage = await getMemories();
+      setMemoryError("");
       memoryPage.setData((current) => {
         const existing = current?.memories ?? [];
         const incomingIds = new Set(firstPage.memories.map((memory) => memory.id));
@@ -207,7 +208,7 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
           <button className="cow-switch" type="button" role="switch" aria-label="启用家庭记忆" aria-checked={memoryEnabled} disabled={!memoryReady || workspace.loading || memoryPending}
             onClick={async () => {
               setMemoryPending(true); setMemoryError("");
-              try { const result = await updateMemoryEnabled(!memoryEnabled); workspace.setData(result); setMemoryNotice(result.memoryEnabled ? "家庭记忆已开启。" : "家庭记忆已关闭，已有记忆仍保留，但不会用于聊天或新增。"); }
+              try { const result = await updateMemoryEnabled(!memoryEnabled); workspace.setData(result); setMemoryError(""); setMemoryNotice(result.memoryEnabled ? "家庭记忆已开启。" : "家庭记忆已关闭，已有记忆仍保留，但不会用于聊天或新增。"); }
               catch (error) { setMemoryError(error instanceof Error ? error.message : "保存失败"); }
               finally { setMemoryPending(false); }
             }}><span /></button>

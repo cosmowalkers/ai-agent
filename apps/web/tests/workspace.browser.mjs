@@ -256,7 +256,7 @@ try {
   click(".process-enum-hint");
   check('parseFloat(getComputedStyle(document.querySelector(".process-enum-tooltip span")).fontSize) >= 12', "process trace: enum tooltip uses readable text");
   check('getComputedStyle(document.querySelector(".process-step-tabs")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-detail-scroll")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-body")).overflowY === "hidden"', "process trace: step navigation and detail content scroll independently");
-  check('parseFloat(getComputedStyle(document.querySelector(".process-enum-hint")).height) <= parseFloat(getComputedStyle(document.querySelector(".process-field-readable")).lineHeight)', "process trace: enum hint stays aligned with field text");
+  check('parseFloat(getComputedStyle(document.querySelector(".process-enum-hint")).height) >= 44 && parseFloat(getComputedStyle(document.querySelector(".process-enum-hint"), "::before").width) <= 12', "process trace: enum hint keeps a 44px touch target with a compact visual marker");
   check('document.querySelector(".process-step-tabs").scrollHeight >= document.querySelector(".process-step-tabs").clientHeight || document.querySelector(".process-inspector-detail-scroll").scrollHeight >= document.querySelector(".process-inspector-detail-scroll").clientHeight', "process trace: at least one detail column owns its overflow");
   button("关闭处理详情");
   wait('!document.querySelector(".process-inspector")');

@@ -149,6 +149,7 @@
           controller.enqueue(emit({ type: "start", messageId: assistantId }));
           controller.enqueue(emit({ type: "data-process", id: `${assistantId}:process`, data: {
             version: 1, turnId: assistantId, sequence: 0, stage: "receive",
+            assistantClientId: assistantId,
             title: "接收信息", status: "completed", summary: "已收到这句话",
             details: { fields: [{ key: "safetyLevel", label: "安全等级", value: "safe", displayValue: "安全", description: "本轮请求的风险等级" }] },
           }}));

@@ -66,7 +66,7 @@ function SessionCard({ session, onCancel }: {
     <div className="skill-session-card-top">
       <div className="skill-session-icon">{active ? <Clock3 size={18} /> : <CircleCheck size={18} />}</div>
       <div className="skill-session-copy">
-        <span className="skill-session-kind">Workflow · {session.skillVersion}</span>
+        <span className="skill-session-kind">多轮任务 · {session.skillVersion}</span>
         <h2>{session.skillName}</h2>
       </div>
       <span className={`skill-session-status status-${session.status}`}>{statusLabels[session.status] ?? session.status}</span>
@@ -87,7 +87,7 @@ function SessionCard({ session, onCancel }: {
 
 function RunList({ runs }: { runs: SkillRunSummary[] }) {
   return <div className="skill-run-list">
-    {runs.length === 0 ? <p className="skills-empty-line">还没有 Workflow 运行记录。</p> : runs.map((run) => <div className="skill-run-row" key={run.id}>
+    {runs.length === 0 ? <p className="skills-empty-line">还没有多轮任务运行记录。</p> : runs.map((run) => <div className="skill-run-row" key={run.id}>
       <span className={`skill-run-dot skill-run-${run.status}`} aria-hidden="true" />
       <div><strong>{run.skillId}</strong><span>{triggerLabels[run.trigger] ?? run.trigger} · {run.selectionReason}</span></div>
       <time>{formatTime(run.createdAtMs)}</time>
@@ -210,22 +210,23 @@ export function SkillsPanel({ embedded = false, onClose, onUseSkill }: { embedde
   const active = data?.sessions.filter((session) => session.status === "active" || session.status === "waiting_user") ?? [];
   const memoryEnabled = permissionEnabled(grants, "memory:read");
   const useSkill = (skill: SkillCatalogItem) => onUseSkill?.(skill);
-  return <main className={`skills-page ${embedded ? "skills-page-embedded" : ""}`}>
+  return <main id="main-content" className={`skills-page ${embedded ? "skills-page-embedded" : ""}`}>
     <header className="skills-header">
       <div className="skills-header-main">{embedded ? <button className="icon-button" type="button" onClick={onClose} aria-label="关闭技能与任务"><X size={18} /></button> : <a className="icon-button" href="/chat" aria-label="返回聊天"><ArrowLeft size={18} /></a>}<div><p className="skills-kicker">技能与任务</p><h1>技能与任务</h1><p className="skills-lead">选择合适的聊天方法，或继续推进一个跨多轮对话的任务。</p></div></div>
       <div className="skills-header-actions"><button className="icon-button" aria-label="刷新任务" onClick={() => { setLoading(true); void load(); }}><RotateCcw size={17} /></button><ThemeToggle /></div>
     </header>
     {error && <div className="error-notice skills-error" role="alert">{error}</div>}
+    {controlledError && <div className="error-notice skills-error-inline" role="alert">{controlledError}<button className="text-link" disabled={controlledPending} onClick={() => { setControlledError(""); void loadControlled().catch((cause) => setControlledError(cause instanceof Error ? cause.message : "读取受控能力状态失败")); }}>重新读取</button></div>}
     {loading ? <div className="chat-loading"><LoaderCircle className="spinning" size={22} />正在读取任务</div> : <div className="skills-content">
       <section className="skills-hero"><div className="skills-hero-mark"><Activity size={24} /></div><div><span>先理解这两个概念</span><h2>技能负责这一轮怎么聊，任务负责跨多轮推进</h2><p>主动倾听、决策澄清和记忆检索是技能；长期目标规划启动后，才会变成可以继续、取消和完成的任务。</p></div></section>
-      <section className="skills-section"><div className="skills-section-heading"><div><span>可用技能</span><h2>这一轮聊天可以使用的方法</h2></div><span className="skills-section-count">{catalog.length} skills</span></div>
+      <section className="skills-section"><div className="skills-section-heading"><div><span>可用技能</span><h2>这一轮聊天可以使用的方法</h2></div><span className="skills-section-count">{catalog.length} 项技能</span></div>
         <div className="skill-catalog-grid">{catalog.map((skill) => <SkillCard key={`${skill.id}@${skill.version}`} skill={skill} memoryEnabled={memoryEnabled} onUse={useSkill} />)}</div>
       </section>
-      <section className="skills-section"><div className="skills-section-heading"><div><span>进行中的任务</span><h2>{active.length ? `${active.length} 项任务正在等待推进` : "暂时没有进行中的任务"}</h2></div><span className="skills-section-count">{active.length} active</span></div>
-        {active.length ? <div className="skill-session-grid">{active.map((session) => <SessionCard key={session.id} session={session} onCancel={(item) => void cancel(item)} />)}</div> : <div className="skills-empty"><Pause size={20} /><p>下一次输入“帮我规划未来三个月的英语学习目标”，就会从这里开始。</p><span>普通的明天计划仍然会使用单轮 Prompt Skill。</span></div>}
+      <section className="skills-section"><div className="skills-section-heading"><div><span>进行中的任务</span><h2>{active.length ? `${active.length} 项任务正在等待推进` : "暂时没有进行中的任务"}</h2></div><span className="skills-section-count">{active.length} 项进行中</span></div>
+        {active.length ? <div className="skill-session-grid">{active.map((session) => <SessionCard key={session.id} session={session} onCancel={(item) => void cancel(item)} />)}</div> : <div className="skills-empty"><Pause size={20} /><p>下一次输入“帮我规划未来三个月的英语学习目标”，就会从这里开始。</p><span>普通的明天计划仍然会使用单轮回复方法。</span></div>}
       </section>
-      <section className="skills-section skills-history"><div className="skills-section-heading"><div><span>运行记录</span><h2>每一步都可以追溯</h2></div><span className="skills-section-count">{data?.runs.length ?? 0} runs</span></div><RunList runs={data?.runs ?? []} /></section>
-      <section className="skills-section"><div className="skills-section-heading"><div><span>权限与受控能力</span><h2>需要读取长期记忆时单独授权</h2></div><span className="skills-section-count">L1</span></div>
+      <section className="skills-section skills-history"><div className="skills-section-heading"><div><span>运行记录</span><h2>每一步都可以追溯</h2></div><span className="skills-section-count">{data?.runs.length ?? 0} 条记录</span></div><RunList runs={data?.runs ?? []} /></section>
+      <section className="skills-section"><div className="skills-section-heading"><div><span>权限与受控能力</span><h2>需要读取长期记忆时单独授权</h2></div><span className="skills-section-count">受控能力</span></div>
         <div className="controlled-grid">
           {(Object.keys(permissionLabels) as Array<keyof typeof permissionLabels>).map((permission) => {
             const item = permissionLabels[permission];

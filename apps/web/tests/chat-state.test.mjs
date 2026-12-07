@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mergeConversations, mergeThreadMessages, uiMessages } from "../app/chat/state.ts";
-import { applyProcessEvent, emptyProcessTrace } from "../app/chat/process-trace.ts";
+import {
+  applyProcessEvent,
+  emptyProcessTrace,
+  finalizeProcessTrace,
+} from "../app/chat/process-trace.ts";
 
 const stored = (id, role, content, time, extra = {}) => ({
   id, role, content, createdAtMs: time, conversationId: "c", agentId: "a",
@@ -84,4 +88,66 @@ test("process trace is idempotent, keeps first stage order, and reports sequence
   assert.equal(duplicate.nodes.safety.sequence, 2);
   const otherTurn = applyProcessEvent(trace, { ...event("finish", 5), turnId: "turn-2" });
   assert.deepEqual(otherTurn, trace);
+});
+
+test("process trace counts every received event, not only the latest event per stage", () => {
+  const event = (stage, sequence, status, assistantClientId = "client-user:assistant") => ({
+    version: 1,
+    turnId: "turn-1",
+    assistantClientId,
+    sequence,
+    stage,
+    title: stage,
+    status,
+    summary: `${stage}-${status}`,
+  });
+  let trace = emptyProcessTrace;
+  trace = applyProcessEvent(trace, event("receive", 0, "started"));
+  trace = applyProcessEvent(trace, event("receive", 1, "completed"));
+  trace = applyProcessEvent(trace, event("context", 2, "started"));
+  trace = applyProcessEvent(trace, event("context", 3, "completed"));
+
+  assert.deepEqual(trace.order, ["receive", "context"]);
+  assert.deepEqual(trace.missingSequences, []);
+  assert.deepEqual(trace.seenSequences, [0, 1, 2, 3]);
+  assert.equal(trace.assistantClientId, "client-user:assistant");
+});
+
+test("process trace keeps the earliest sequence when same-stage events arrive out of order", () => {
+  const event = (stage, sequence) => ({
+    version: 1,
+    turnId: "turn-1",
+    sequence,
+    stage,
+    title: stage,
+    status: sequence === 1 ? "completed" : "started",
+    summary: `${stage}-${sequence}`,
+  });
+  let trace = applyProcessEvent(emptyProcessTrace, event("context", 3));
+  trace = applyProcessEvent(trace, event("receive", 4));
+  trace = applyProcessEvent(trace, event("context", 2));
+  assert.deepEqual(trace.order, ["context", "receive"]);
+  assert.equal(trace.firstSequences.context, 2);
+  assert.equal(trace.nodes.context.sequence, 3);
+});
+
+test("process trace can locally close an active node after stop or error", () => {
+  const started = {
+    version: 1,
+    turnId: "turn-1",
+    assistantClientId: "assistant-1",
+    sequence: 0,
+    stage: "generation",
+    title: "回复生成",
+    status: "started",
+    summary: "正在生成",
+  };
+  const trace = applyProcessEvent(emptyProcessTrace, started);
+  const canceled = finalizeProcessTrace(trace, "canceled", "回复已停止");
+  assert.equal(canceled.nodes.generation.status, "canceled");
+  assert.equal(canceled.nodes.generation.summary, "回复已停止");
+
+  const failed = finalizeProcessTrace(trace, "failed", "回复生成失败");
+  assert.equal(failed.nodes.generation.status, "failed");
+  assert.equal(failed.nodes.generation.summary, "回复生成失败");
 });

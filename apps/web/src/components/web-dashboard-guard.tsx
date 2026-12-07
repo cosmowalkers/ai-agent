@@ -53,8 +53,13 @@ export function WebDashboardGuard({ children }: { children: React.ReactNode }) {
     });
   }, [router]);
 
-  if (!ready) return error ? <div className="error-notice" role="alert">
-    {error}<button className="text-link" onClick={() => setAttempt((current) => current + 1)}>重试</button>
-  </div> : null;
+  if (!ready) return <main id="main-content" className="chat-loading" aria-busy={!error}>
+    <h1 className="sr-only">父子模拟器</h1>
+    {error
+      ? <div className="error-notice" role="alert">
+        {error}<button className="text-link" onClick={() => setAttempt((current) => current + 1)}>重试</button>
+      </div>
+      : <p role="status">正在打开父子模拟器</p>}
+  </main>;
   return children;
 }

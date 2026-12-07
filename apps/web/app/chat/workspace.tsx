@@ -258,6 +258,7 @@ export function ChatWorkspace() {
           <span className="chat-header-title">周野 <span>/</span><span>{selected?.title ?? history?.conversation.title ?? "新父子对话"}</span></span></div>
         <div><button ref={settingsButtonRef} className="header-settings icon-button" aria-label="家庭设置与记忆" aria-haspopup="dialog" onClick={() => openWorkspaceDialog("settings")}><Settings2 size={17} /></button><ThemeToggle /></div>
       </header>
+      {history && history.messages.length > 0 && <h1 className="sr-only">与周野聊天</h1>}
       {error && <div className="workspace-error error-notice" role="alert">{error}<button className="text-link" onClick={() => { setError(""); if (selectedId && loadingHistory === false && !history) void selectConversation(selectedId); else refreshList(); }}>重试</button></div>}
       {loadingHistory ? <div className="chat-loading" role="status"><LoaderCircle className="spinning" size={22} />正在读取对话</div> : historyFailed && selectedId ? <div className="chat-loading"><MessageCircle size={24} /><p>暂时无法打开这段对话。</p><button className="button button-secondary" onClick={() => void selectConversation(selectedId)}>重新读取对话</button><button className="text-link" onClick={newConversation}>开启新对话</button></div> :
         <ChatThread key={threadKey} history={history} careEvents={selectedCareEvents} visible={!workspaceDialog && !editDialogOpen && !(isMobile && sidebarOpen)} ensureConversation={ensureConversation} onBusyChange={setBusy} onUpdated={refreshList} onOpenSkills={() => openWorkspaceDialog("skills")} />}

@@ -31,6 +31,7 @@ export async function executeToolTurn(params: {
   sourceMessageId: string;
   userText: string;
   signal: AbortSignal;
+  memoryEnabled?: boolean;
 }): Promise<ToolExecutionResult> {
   const selected = selectTool({ text: params.userText, scope: "single_chat" });
   if (!selected) {
@@ -45,6 +46,41 @@ export async function executeToolTurn(params: {
   }
   const definition = selected.definition;
   await ensureToolCatalog(params.db);
+  if (definition.permission.code === "memory:read" && params.memoryEnabled === false) {
+    await recordSkillRun({
+      db: params.db,
+      userId: params.userId,
+      conversationId: params.conversationId,
+      skillId: definition.manifest.id,
+      skillVersion: definition.manifest.version,
+      skillKind: "tool",
+      trigger: selected.trigger,
+      selectionReason: "家庭记忆已关闭，未执行记忆检索。",
+      status: "skipped",
+      metadata: { errorCode: "MEMORY_DISABLED" },
+    });
+    await recordSkillAudit({
+      db: params.db,
+      userId: params.userId,
+      skillId: definition.manifest.id,
+      skillVersion: definition.manifest.version,
+      action: "tool.execute",
+      decision: "denied",
+      targetId: definition.toolId,
+      metadata: {
+        permission: definition.permission.code,
+        errorCode: "MEMORY_DISABLED",
+      },
+    });
+    return {
+      instruction: "当前已关闭家庭记忆读取，因此我不能读取或复述长期记忆。请先开启家庭记忆后再试。",
+      skillId: definition.manifest.id,
+      skillVersion: definition.manifest.version,
+      trigger: selected.trigger,
+      reason: "家庭记忆已关闭，未执行记忆检索。",
+      status: "denied",
+    };
+  }
   if (!await isSkillEnabledForScope({
     db: params.db,
     skillId: definition.manifest.id,

@@ -78,6 +78,7 @@ import {
 import { buildTemporalContext } from "@/modules/agent/temporal-context";
 import {
   executeConfiguredSkillTurn,
+  hasActiveSkillPermission,
   isWorkflowCancellationText,
 } from "@/modules/skill";
 
@@ -260,12 +261,19 @@ export async function runChatTurn(params: {
       throw new HTTPException(409, { message: "同一消息标识不能用于不同内容" });
     }
     trace.start("context", "正在读取最近对话和家庭记忆");
+    const canReadMemory = agent.memoryEnabled && await hasActiveSkillPermission({
+      db,
+      userId,
+      agentId: agent.id,
+      skillId: "memory-recall",
+      permission: "memory:read",
+    });
     const [history, memories, feedbacks] = await Promise.all([
       listAgentConversationMessages({
         db, userId, agentId: agent.id, conversationId: conversation.id,
         completedOnly: true, limit: 18,
       }),
-      agent.memoryEnabled
+      canReadMemory
         ? listActiveAgentMemories({ db, userId, agentId: agent.id, limit: 8 })
         : [],
       listRecentAgentMessageFeedbacks({
@@ -291,13 +299,23 @@ export async function runChatTurn(params: {
     }));
     trace.complete(
       "context",
-      memories.length > 0 ? "已完成上下文分析" : "已完成上下文分析，未命中长期记忆",
+      !agent.memoryEnabled
+        ? "已完成上下文分析，家庭记忆已关闭"
+        : !canReadMemory
+          ? "已完成上下文分析，未获得长期记忆读取授权"
+          : memories.length > 0
+            ? "已完成上下文分析"
+            : "已完成上下文分析，未命中长期记忆",
       {
         conclusion:
           "上下文由短期对话、长期记忆和会话摘要组成，供后续分析节点参考。",
         observed: [
           `短期对话 ${recentMessages.length} 条`,
-          `长期记忆 ${memories.length} 条`,
+          !agent.memoryEnabled
+            ? "长期记忆已关闭"
+            : !canReadMemory
+              ? "长期记忆未授权读取"
+              : `长期记忆 ${memories.length} 条`,
           conversation.summary ? "存在会话摘要" : "暂无会话摘要",
         ],
         fields: [
@@ -621,6 +639,7 @@ export async function runChatTurn(params: {
         userText,
         sourceMessageId,
         signal: abort.signal,
+        memoryEnabled: agent.memoryEnabled,
       });
       skillInstruction = skillExecution.instruction;
       skillExecutionStatus = skillExecution.status;

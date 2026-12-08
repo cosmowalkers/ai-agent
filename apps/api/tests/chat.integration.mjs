@@ -944,6 +944,88 @@ try {
     await sql("DELETE FROM agent_memories WHERE id LIKE 'memory-candidate-test-%'");
   }
 
+  // A revoked memory-read grant must be enforced before ordinary chat context
+  // assembly. Checking only the Tool executor is too late: the model would
+  // already have received every long-term memory in its system prompt.
+  const permissionProbeMemoryId = "memory-permission-probe";
+  const permissionProbeText = "用户只在周三晚上整理蓝色文件夹";
+  await sql(
+    "INSERT INTO agent_memories(id,user_id,agent_id,type,content,importance,status,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,5,'active',?,?)",
+    permissionProbeMemoryId,
+    "alice",
+    activeAgentId,
+    "偏好",
+    permissionProbeText,
+    now,
+    now,
+  );
+  await sql(
+    "DELETE FROM skill_permission_grants WHERE user_id='alice' AND skill_id='memory-recall'",
+  );
+  const deniedOrdinaryMemoryTurn = await request(
+    "",
+    "POST",
+    turn("memory-permission-denied-ordinary", "继续聊聊我最近的安排", second.id),
+  );
+  await chatText(deniedOrdinaryMemoryTurn);
+  await drain();
+  assert.ok(
+    !JSON.stringify(capturedPrompt).includes(permissionProbeText),
+    "revoked memory:read must keep long-term memory out of an ordinary chat prompt",
+  );
+  const deniedMemoryTurn = await request(
+    "",
+    "POST",
+    turn("memory-permission-denied", "/memory-recall 当前有什么记忆", second.id),
+  );
+  await chatText(deniedMemoryTurn);
+  await drain();
+  assert.ok(
+    !JSON.stringify(capturedPrompt).includes(permissionProbeText),
+    "revoked memory:read must keep long-term memory out of the normal chat prompt",
+  );
+  assert.match(
+    capturedPrompt[0].content,
+    /没有授权|不能读取或复述长期记忆/u,
+    "denied memory recall gives the model a no-invention instruction",
+  );
+  assert.equal(
+    (
+      await db.prepare(
+        "SELECT status FROM skill_runs WHERE conversation_id=? AND skill_id='memory-recall' ORDER BY created_at_ms DESC LIMIT 1",
+      ).bind(second.id).first()
+    ).status,
+    "skipped",
+    "explicit memory recall remains denied without a grant",
+  );
+
+  await sql(
+    `INSERT INTO skill_permission_grants
+      (id,user_id,skill_id,skill_version,permission,scope_type,scope_id,granted_by_user_id,status,granted_at_ms,created_at_ms,updated_at_ms)
+     VALUES('memory-permission-probe-grant','alice','memory-recall','1.0.0','memory:read','user','alice','alice','active',?,?,?)`,
+    now,
+    now,
+    now,
+  );
+  const allowedMemoryTurn = await request(
+    "",
+    "POST",
+    turn("memory-permission-allowed", "/memory-recall 当前有什么记忆", second.id),
+  );
+  await chatText(allowedMemoryTurn);
+  await drain();
+  assert.ok(
+    JSON.stringify(capturedPrompt).includes(permissionProbeText),
+    "active memory:read makes the authorized long-term memory available",
+  );
+  await sql(
+    "DELETE FROM skill_permission_grants WHERE id='memory-permission-probe-grant'",
+  );
+  await sql(
+    "DELETE FROM agent_memories WHERE id=?",
+    permissionProbeMemoryId,
+  );
+
   const beforeInterruptedCandidates = memoryCandidateCalls;
   mode = "broken";
   const incompleteResponse = await request("", "POST", turn("memory-incomplete", "请记住，我喜欢喝茶。", second.id));

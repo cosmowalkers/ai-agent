@@ -102,6 +102,19 @@ try {
   });
   assert.equal(completed.status, "completed");
   assert.match(completed.instruction, /小书店/u);
+  const disabledWhileGranted = await executeToolTurn({
+    ...base,
+    sourceMessageId: "tool-memory-disabled",
+    userText: "你还记得我喜欢什么吗",
+    memoryEnabled: false,
+  });
+  assert.equal(disabledWhileGranted.status, "denied");
+  assert.match(disabledWhileGranted.instruction, /关闭家庭记忆/u);
+  assert.equal(
+    (await db.prepare("SELECT COUNT(*) AS count FROM skill_tool_executions").first()).count,
+    1,
+    "global memory switch prevents a granted Tool from touching memory storage",
+  );
   await db.prepare("DELETE FROM agent_memories WHERE id='tool-memory'").run();
   const replay = await executeToolTurn({
     ...base,
@@ -116,7 +129,7 @@ try {
   );
   assert.equal(
     (await db.prepare("SELECT COUNT(*) AS count FROM skill_runs WHERE skill_kind='tool'").first()).count,
-    2,
+    3,
   );
   assert.equal(
     (await db.prepare("SELECT COUNT(*) AS count FROM skill_audit_events WHERE action='tool.execute'").first()).count >= 2,

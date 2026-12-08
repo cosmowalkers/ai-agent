@@ -63,6 +63,7 @@ export async function executeConfiguredSkillTurn(params: {
   userText: string;
   sourceMessageId: string;
   signal: AbortSignal;
+  memoryEnabled: boolean;
 }) : Promise<ConfiguredSkillTurnResult> {
   const previousResult = await findWorkflowSessionForMessage(params);
   if (previousResult?.lastSystemInstruction) {
@@ -117,6 +118,7 @@ export async function executeConfiguredSkillTurn(params: {
     sourceMessageId: params.sourceMessageId,
     userText: params.userText,
     signal: params.signal,
+    memoryEnabled: params.memoryEnabled,
   });
   if (tool.status !== "skipped") {
     return {

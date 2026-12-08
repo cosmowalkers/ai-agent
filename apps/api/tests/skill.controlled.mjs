@@ -38,6 +38,9 @@ try {
     text: "/memory-recall 我之前说过什么",
     scope: "single_chat",
   })?.trigger, "explicit");
+  for (const text of ["查看当前的长期记忆", "请查看长期记忆", "列出所有记忆", "你记住了什么"]) {
+    assert.equal(selectTool({ text, scope: "single_chat" })?.definition.manifest.id, "memory-recall", text);
+  }
   assert.equal(selectTool({
     text: "你还记得我喜欢什么吗",
     scope: "group_chat",

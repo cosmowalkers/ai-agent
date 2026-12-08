@@ -20,6 +20,7 @@ import {
   type PageCursor,
 } from "@/modules/agent/repository";
 import { markAgentCareEventsRead } from "@/modules/agent/proactive-care";
+import { readMemoryWriteSummary } from "@/modules/agent/memory-write-status";
 import {
   clearAgentMemories, deleteAgentMemory, setAgentMemoryEnabled, updateAgentMemory,
 } from "@/modules/agent/memory-storage";
@@ -158,6 +159,7 @@ route.get("/conversations/:id", async (c) => {
       status: message.status as "completed" | "failed",
       createdAtMs: message.createdAtMs,
       feedback: message.feedback,
+      memoryWrite: readMemoryWriteSummary(message.metadataJson),
     })),
     nextCursor: rows.length > 40 && oldest
       ? encodeCursor({ time: oldest.createdAtMs, id: oldest.id }) : null,

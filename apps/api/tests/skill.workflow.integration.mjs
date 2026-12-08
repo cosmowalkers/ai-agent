@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { planningServices } from "./helpers/planning-fixture.mjs";
 
 const require = createRequire(import.meta.url);
 const workerRequire = createRequire(require.resolve("wrangler"));
@@ -24,7 +25,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
 try {
   await build({
     stdin: {
-      contents: 'export { default as app } from "./src/app"; export { signAccessToken } from "./src/modules/auth/jwt"; export { createDb } from "./src/db/client"; export { executeWorkflowTurn } from "./src/modules/skill/workflow-executor";',
+      contents: 'export { default as app } from "./src/app"; export { signAccessToken } from "./src/modules/auth/jwt"; export { createDb } from "./src/db/client"; export { executeWorkflowTurn } from "./src/modules/skill/workflow-executor"; export { executeConfiguredSkillTurn } from "./src/modules/skill/executor";',
       resolveDir: root,
     },
     tsconfig: join(root, "tsconfig.json"),
@@ -34,7 +35,7 @@ try {
     outfile: join(temp, "app.mjs"),
     logLevel: "silent",
   });
-  const { app, signAccessToken, createDb, executeWorkflowTurn } = await import(pathToFileURL(join(temp, "app.mjs")));
+  const { app, signAccessToken, createDb, executeWorkflowTurn, executeConfiguredSkillTurn } = await import(pathToFileURL(join(temp, "app.mjs")));
   const db = await mf.getD1Database("DB", "workflow-test");
   async function migrate(file) {
     const text = await readFile(join(root, "migrations", file), "utf8");
@@ -134,6 +135,53 @@ try {
   });
   assert.equal(replayTurn.reused, true);
   assert.equal(replayTurn.instruction, firstTurn.instruction);
+  const explicitToolTurn = await executeConfiguredSkillTurn({
+    db: apiDb,
+    userId: "workflow-user",
+    agentId: "workflow-agent",
+    conversationId: "workflow-conversation",
+    userText: "/memory-recall 我之前提过什么偏好",
+    sourceMessageId: "workflow-explicit-tool",
+    memoryEnabled: true,
+    signal,
+  });
+  assert.equal(explicitToolTurn.kind, "tool", "an active Workflow must not consume an explicit Tool command as a planning answer");
+  assert.equal(explicitToolTurn.status, "denied", "a denied Tool must not be reported as completed");
+  assert.equal(
+    (await db.prepare("SELECT revision FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first()).revision,
+    1,
+    "using another Skill leaves the Workflow question unanswered",
+  );
+  const naturalMemoryQueryTurn = await executeConfiguredSkillTurn({
+    db: apiDb, userId: "workflow-user", agentId: "workflow-agent",
+    conversationId: "workflow-conversation", userText: "你还记得我之前提过什么偏好吗",
+    sourceMessageId: "workflow-natural-memory-query", memoryEnabled: true, signal,
+  });
+  assert.equal(naturalMemoryQueryTurn.kind, "tool", "a natural memory query is not consumed as a planning answer");
+  assert.equal((await db.prepare("SELECT revision FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first()).revision, 1);
+  const naturalMemoryTurn = await executeConfiguredSkillTurn({
+    db: apiDb, userId: "workflow-user", agentId: "workflow-agent",
+    conversationId: "workflow-conversation", userText: "查看当前的长期记忆",
+    sourceMessageId: "workflow-natural-memory", memoryEnabled: true, signal,
+  });
+  assert.equal(naturalMemoryTurn.kind, "tool", "a direct memory overview is not consumed as a planning answer");
+  assert.equal((await db.prepare("SELECT revision FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first()).revision, 1);
+  const explicitPromptTurn = await executeConfiguredSkillTurn({
+    db: apiDb,
+    userId: "workflow-user",
+    agentId: "workflow-agent",
+    conversationId: "workflow-conversation",
+    userText: "/active-listening 你还记得我之前说过的压力吗，先听我说",
+    sourceMessageId: "workflow-explicit-prompt",
+    memoryEnabled: true,
+    signal,
+  });
+  assert.equal(explicitPromptTurn.kind, "prompt", "explicit Prompt selection takes priority over automatic memory recall and an active Workflow");
+  assert.equal(explicitPromptTurn.skillId, "active-listening");
+  assert.equal(
+    (await db.prepare("SELECT revision FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first()).revision,
+    1,
+  );
   const secondTurn = await executeWorkflowTurn({
     db: apiDb,
     userId: "workflow-user",
@@ -149,19 +197,61 @@ try {
     conversationId: "workflow-conversation",
     userText: "三个月后能完成一次二十分钟的英文分享。",
     sourceMessageId: "workflow-source-3",
+    services: planningServices,
     signal,
   });
-  assert.equal(thirdTurn.status, "completed");
+  assert.equal(thirdTurn.status, "waiting_user");
   assert.equal(thirdTurn.sessionId, firstTurn.sessionId);
-  const completedSession = await db.prepare("SELECT status, revision, current_step FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first();
-  assert.deepEqual(completedSession, { status: "completed", revision: 3, current_step: "build_plan" });
+  const draftSession = await db.prepare("SELECT status, revision, current_step FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first();
+  assert.deepEqual(draftSession, { status: "waiting_user", revision: 3, current_step: "review_plan" });
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM skill_artifacts").first()).count, 0, "drafts are not saved as confirmed plans");
+  const advance = (userText, sourceMessageId) => executeWorkflowTurn({
+    db: apiDb, userId: "workflow-user", agentId: "workflow-agent", conversationId: "workflow-conversation",
+    userText, sourceMessageId, signal, services: planningServices,
+  });
+  assert.equal((await advance("嗯", "workflow-filler")).status, "skipped");
+  assert.equal((await db.prepare("SELECT revision FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first()).revision, 3);
+  const confirmed = await advance("确认保存这份计划", "workflow-confirm");
+  assert.equal(confirmed.status, "active");
+  const saved = await db.prepare("SELECT status,expires_at_ms,state_json FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first();
+  assert.equal(saved.expires_at_ms, null, "a saved long-term plan must not disappear after a short draft TTL");
+  assert.equal(JSON.parse(saved.state_json).plan.version, 1);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM skill_artifacts WHERE kind='goal_plan'").first()).count, 1);
+  const confirmReplay = await advance("确认保存这份计划", "workflow-confirm");
+  assert.equal(confirmReplay.reused, true);
+  assert.equal(confirmReplay.responseText, confirmed.responseText);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM skill_artifacts WHERE kind='goal_plan'").first()).count, 1);
+  await db.prepare("CREATE TRIGGER goal_artifact_failure BEFORE UPDATE ON skill_artifacts BEGIN SELECT RAISE(ABORT, 'simulated artifact failure'); END").run();
+  await assert.rejects(advance("第一阶段完成了", "workflow-progress-rollback"), /artifact failure/u);
+  await db.prepare("DROP TRIGGER goal_artifact_failure").run();
+  const rolledBack = await db.prepare("SELECT revision,state_json FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first();
+  assert.equal(rolledBack.revision, 4);
+  assert.equal(JSON.parse(rolledBack.state_json).plan.milestones[0].status, "pending", "an artifact failure rolls back the session and progress");
+  await advance("第一阶段完成了", "workflow-progress-1");
+  await advance("复盘：第一阶段已经完成，但晚上可用时间不够", "workflow-review");
+  const pendingReview = JSON.parse((await db.prepare("SELECT state_json FROM skill_sessions WHERE id=?").bind(firstTurn.sessionId).first()).state_json);
+  assert.equal(pendingReview.plan.version, 1);
+  assert.equal(pendingReview.draft.version, 2);
+  assert.equal(pendingReview.reviews.length, 1);
+  await advance("确认保存这份计划", "workflow-confirm-v2");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM skill_artifacts WHERE kind='goal_plan'").first()).count, 2);
+  await advance("第二阶段完成了", "workflow-progress-2");
+  await advance("第三阶段完成了", "workflow-progress-3");
+  assert.equal((await advance("完成这项目标", "workflow-finish")).status, "completed");
+  const finalPlan = JSON.parse((await db.prepare("SELECT content_json FROM skill_artifacts WHERE id=?").bind(`${firstTurn.sessionId}:goal-plan:v2`).first()).content_json);
+  assert.equal(finalPlan.status, "completed");
+  assert.equal(finalPlan.plan.milestones.every((milestone) => milestone.status === "done"), true);
+  assert.equal(finalPlan.reviews.length, 1);
+  const viewedPlan = await advance("查看计划", "workflow-view-completed");
+  assert.match(viewedPlan.responseText, /已保存的计划.*v2/u, "a completed plan can still be read through the Workflow entry");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM skill_artifacts WHERE kind='goal_plan'").first()).count, 2);
   await db.prepare(
     "INSERT INTO skill_definitions(id,name,description,kind,owner,status,current_version,created_at_ms,updated_at_ms) VALUES('long-term-goal-planning','长期目标规划','test','workflow','system','published','1.0.0',?,?) ON CONFLICT(id) DO NOTHING",
   ).bind(now, now).run();
   await db.prepare(
     "INSERT INTO skill_sessions(id,user_id,skill_id,skill_version,conversation_id,chat_scope,binding_source,scope_type,scope_id,status,current_step,state_json,pending_question,revision,expires_at_ms,created_at_ms,updated_at_ms) VALUES('workflow-session-row','workflow-user','long-term-goal-planning','1.0.0','workflow-conversation','single_chat','system','conversation','workflow-conversation','waiting_user','collect_constraints','{\"goal\":\"英语学习\",\"horizon\":\"三个月\"}','现实约束是什么？',2,?,?,?)",
   ).bind(now + 86_400_000, now, now).run();
-  const request = () => app.request("http://api.test/rpc/skills/sessions", {
+  const request = () => app.request("http://api.test/rpc/skills/sessions?activeOnly=false", {
     method: "GET",
     headers: { authorization: `Bearer ${token}` },
   }, env);
@@ -176,9 +266,14 @@ try {
   const publicSession = payload.data.sessions.find((session) => session.id === "workflow-session-row");
   assert.ok(publicSession);
   assert.equal(publicSession.status, "waiting_user");
+  assert.equal(publicSession.conversationId, "workflow-conversation");
   assert.equal(publicSession.pendingQuestion, "现实约束是什么？");
   assert.equal("stateJson" in publicSession, false);
   assert.equal("lastSystemInstruction" in publicSession, false);
+  const publicPlan = payload.data.sessions.find((session) => session.id === firstTurn.sessionId);
+  assert.equal(publicPlan.planning.plan.version, 2);
+  assert.equal(publicPlan.planning.reviews.length, 1);
+  assert.equal("lastResponseText" in publicPlan.planning, false, "public plan details contain no internal execution instructions");
   const cancelResponse = await app.request(
     "http://api.test/rpc/skills/sessions/workflow-session-row/cancel",
     {
@@ -212,7 +307,24 @@ try {
     "cancelling a completed Session must not cancel another Session in the same conversation",
   );
   assert.ok(payload.data.runs.some((run) => run.sessionId === firstTurn.sessionId));
-  console.log("PASS: Workflow Session API initializes with an authenticated, redacted empty state.");
+  assert.ok(payload.data.runs.some((run) => run.skillKind === "tool" && run.status === "skipped"));
+  assert.ok(payload.data.runs.some((run) => run.skillKind === "prompt" && run.skillId === "active-listening"));
+  const otherConversation = await app.request("http://api.test/rpc/skills/sessions?conversationId=unrelated", {
+    headers: { authorization: `Bearer ${token}` },
+  }, env);
+  assert.deepEqual((await otherConversation.json()).data, { sessions: [], runs: [] }, "task progress and runs are scoped to the selected conversation");
+  const cancellationDraft = await advance(
+    "/long-term-goal-planning 帮我规划未来三个月的英语学习目标。每天只有半小时。完成标准是能做一次二十分钟的英文分享。",
+    "workflow-cancel-new-draft",
+  );
+  await advance("确认保存这份计划", "workflow-cancel-new-confirm");
+  const cancelSavedPlan = await app.request(`http://api.test/rpc/skills/sessions/${cancellationDraft.sessionId}/cancel`, {
+    method: "POST", headers: { authorization: `Bearer ${token}` },
+  }, env);
+  assert.equal(cancelSavedPlan.status, 200);
+  const cancelledArtifact = JSON.parse((await db.prepare("SELECT content_json FROM skill_artifacts WHERE id=?").bind(`${cancellationDraft.sessionId}:goal-plan:v1`).first()).content_json);
+  assert.equal(cancelledArtifact.status, "cancelled", "cancellation keeps the saved plan but updates its execution state atomically");
+  console.log("PASS: Workflow drafts, explicit confirmation, atomic plan artifacts, rollback, review versions, progress, replay, completion and scoped public summaries.");
 } finally {
   await mf.dispose();
   await rm(temp, { recursive: true, force: true });

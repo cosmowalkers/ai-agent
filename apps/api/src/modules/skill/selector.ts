@@ -21,8 +21,8 @@ function normalizeText(text: string) {
     .toLocaleLowerCase();
 }
 
-function readExplicitSkillId(text: string) {
-  const match = explicitCommandPattern.exec(text);
+export function readExplicitSkillId(text: string) {
+  const match = explicitCommandPattern.exec(normalizeText(text));
   return match?.[1] ?? match?.[2] ?? null;
 }
 

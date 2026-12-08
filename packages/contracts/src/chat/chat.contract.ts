@@ -106,6 +106,7 @@ export const ConversationProcessFieldKeySchema = z.enum([
   "memoryExtractionAllowed",
   "memoryStatus",
   "memoryWriteMode",
+  "memoryWrittenCount",
   "sourceMessageLength",
   "status",
   "sentenceCount",
@@ -462,6 +463,14 @@ export const ConversationListSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
+export const MemoryWriteSummarySchema = z.object({
+  status: z.enum(["queued", "rejected", "skipped", "written", "failed"]),
+  writtenCount: z.number().int().nonnegative().max(2),
+  summary: z.string().min(1).max(240),
+  updatedAtMs: z.number().int().nonnegative(),
+});
+export type MemoryWriteSummary = z.infer<typeof MemoryWriteSummarySchema>;
+
 export const ConversationMessageSchema = z.object({
   id: z.string(),
   conversationId: z.string(),
@@ -472,6 +481,7 @@ export const ConversationMessageSchema = z.object({
   status: z.enum(["completed", "failed"]),
   createdAtMs: z.number(),
   feedback: AgentMessageFeedbackSchema.nullable(),
+  memoryWrite: MemoryWriteSummarySchema.nullable().optional(),
 });
 
 export const ConversationHistorySchema = z.object({

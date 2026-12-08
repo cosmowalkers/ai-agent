@@ -27,6 +27,11 @@ const wait = (condition) => browser("wait", "--fn", `Boolean(${condition})`);
 const click = (selector) => browser("click", selector);
 const tab = (name) => browser("find", "role", "tab", "click", "--name", name);
 const button = (name) => browser("find", "role", "button", "click", "--name", name, "--exact");
+const clearInput = (selector) => {
+  browser("click", selector);
+  browser("press", "Control+a");
+  browser("press", "Backspace");
+};
 const check = (condition, label) => {
   assert.equal(evaluate(`Boolean(${condition})`), true, label);
   console.log(`PASS ${label}`);
@@ -47,7 +52,7 @@ try {
   check('document.querySelectorAll("#skill-command-menu [role=option]").length === 1 && document.querySelector("#skill-command-menu").textContent.includes("决策澄清")', "skill menu: filters by skill id");
   browser("press", "Enter");
   check('document.querySelector("#chat-input").value === "/decision-clarifier "', "skill menu: keyboard selection inserts the explicit command");
-  browser("fill", "#chat-input", "");
+  clearInput("#chat-input");
   browser("snapshot", "-i");
   click(".composer-skill-trigger");
   wait('document.querySelector(".skill-popover")');
@@ -63,16 +68,20 @@ try {
   click('.skill-popover-item[data-skill-id="memory-recall"]');
   wait('document.querySelector("#chat-input").value === "/memory-recall "');
   wait('!document.querySelector(".skill-popover")');
-  browser("fill", "#chat-input", "");
+  check('document.querySelector(".composer-skill-hint").textContent.includes("真实查询") && document.querySelector(".composer-skill-hint").textContent.includes("尚未授权")', "Tool selection: explains the real query and missing authorization before sending");
+  clearInput("#chat-input");
   click(".composer-skill-trigger");
   wait('document.querySelector(".skill-popover")');
   button("打开完整管理");
   wait('document.querySelector(".skills-dialog")');
   check('document.querySelector(".skills-dialog").getBoundingClientRect().width >= 1100 && document.querySelector(".skills-dialog").textContent.includes("长期目标规划")', "skills: full management remains available from the compact popover");
-  button("关闭技能与任务");
+  click('.skills-dialog [data-skill-id="long-term-goal-planning"] .skill-catalog-action');
   wait('!document.querySelector(".skills-dialog")');
+  check('document.querySelector("#chat-input").value === "/long-term-goal-planning " && document.querySelector(".composer-skill-hint").textContent.includes("尚未启动") && document.querySelector(".composer-skill-hint").textContent.includes("直接回答即可继续")', "Workflow selection: returns to chat with clear sending and continuation instructions");
+  browser("fill", "#chat-input", "");
   evaluate(`window.__webAudit.skillSessions = [{
     id: "workflow-session-browser",
+    conversationId: "c0",
     skillId: "long-term-goal-planning",
     skillVersion: "1.0.0",
     status: "waiting_user",
@@ -89,14 +98,24 @@ try {
     skillName: "长期目标规划"
   }]; window.__webAudit.skillRuns = [{
     id: "workflow-run-browser",
+    conversationId: "c0",
     skillId: "long-term-goal-planning",
     skillVersion: "1.0.0",
+    skillKind: "workflow",
     status: "waiting_user",
     trigger: "session",
     selectionReason: "继续当前活动 Workflow Session。",
     sessionId: "workflow-session-browser",
     createdAtMs: Date.now(),
     completedAtMs: null
+  }, {
+    id: "tool-run-browser", conversationId: "c0", skillId: "memory-recall", skillVersion: "1.0.0", skillKind: "tool",
+    status: "skipped", trigger: "explicit", selectionReason: "PERMISSION_DENIED", sessionId: null,
+    createdAtMs: Date.now(), completedAtMs: Date.now()
+  }, {
+    id: "prompt-run-browser", conversationId: "c0", skillId: "active-listening", skillVersion: "1.0.0", skillKind: "prompt",
+    status: "completed", trigger: "explicit", selectionReason: "explicit", sessionId: null,
+    createdAtMs: Date.now(), completedAtMs: Date.now()
   }]; true`);
   click(".composer-skill-trigger");
   wait('document.querySelector(".skill-popover")');
@@ -104,10 +123,22 @@ try {
   wait('document.querySelector(".skills-dialog .skill-session-card")');
   check('document.querySelector(".skills-dialog").textContent.includes("等待你的回答") && !document.querySelector(".skills-dialog").textContent.includes("暂时没有进行中的任务")', "skills: opening the panel refreshes newly created Workflow Sessions");
   check('document.querySelector(".skills-dialog .skill-run-row strong").textContent === "长期目标规划" && !document.querySelector(".skills-dialog").textContent.includes("long-term-goal-planning") && !document.querySelector(".skills-dialog").textContent.includes("继续当前活动 Workflow Session。")', "skills: run history uses product language instead of internal identifiers");
-  button("关闭技能与任务");
+  check('document.querySelectorAll(".skill-run-row").length === 3 && document.querySelector(".skill-run-list").textContent.includes("受控能力") && document.querySelector(".skill-run-list").textContent.includes("未执行") && document.querySelector(".skill-run-list").textContent.includes("回复方法")', "skills: history distinguishes Prompt, Workflow and denied Tool executions");
+  browser("find", "role", "link", "click", "--name", "回到对话继续回答", "--exact");
   wait('!document.querySelector(".skills-dialog")');
+  wait('document.querySelector(".composer-task")');
+  check('document.querySelector(".composer-task").textContent.includes("现实约束是什么？") && document.querySelector(".composer-task").textContent.includes("直接回答即可继续")', "Workflow: current question and continuation instructions are visible in chat");
+  click('.desktop-sidebar [data-conversation-id="c1"] .history-select');
+  wait('document.querySelectorAll(".chat-message").length === 40');
+  check('!document.querySelector(".composer-task")', "Workflow: another conversation does not inherit the active task");
+  click('.desktop-sidebar [data-conversation-id="c0"] .history-select');
+  wait('document.querySelector(".composer-task")');
+  button("取消任务");
+  wait('!document.querySelector(".composer-task")');
+  check('window.__webAudit.skillSessions[0].status === "cancelled"', "Workflow: chat cancellation updates the stored task");
   click(".composer-permission-trigger");
   wait('document.querySelector(".permission-popover")');
+  check('document.querySelector(".permission-popover").textContent.includes("当前对话和会话摘要仍会保留")', "memory permission: explains why recent conversation facts remain available");
   check('document.querySelector(".permission-popover").textContent.includes("读取长期记忆")', "permissions: dedicated button opens a focused permission popover");
   check('document.querySelector(".permission-popover [role=switch]")', "permissions: memory authorization is directly actionable");
   wait('!document.querySelector(".permission-popover [role=switch]").disabled');
@@ -117,6 +148,20 @@ try {
   browser("find", "role", "switch", "click", "--name", "授权读取长期记忆", "--exact");
   wait('document.querySelector(".permission-popover [role=switch]").getAttribute("aria-checked") === "false"');
   check(`${requests}.filter(r => r.path === "/rpc/skills/permissions" && r.method === "PATCH" && r.payload?.permission === "memory:read").length >= 2 && ${requests}.some(r => r.path === "/rpc/skills/permissions" && r.method === "PATCH" && r.payload?.permission === "memory:read" && r.payload?.enabled === false)`, "permissions: memory authorization can be revoked from the popover");
+  browser("press", "Escape");
+  wait('!document.querySelector(".permission-popover")');
+  click(".composer-skill-trigger");
+  button("打开完整管理");
+  wait(`document.querySelector('.skills-dialog [aria-label="授权读取长期记忆"]')?.disabled === false`);
+  browser("find", "role", "switch", "click", "--name", "授权读取长期记忆", "--exact");
+  wait(`document.querySelector('.skills-dialog [aria-label="授权读取长期记忆"]')?.getAttribute("aria-checked") === "true"`);
+  button("关闭技能与任务");
+  wait('!document.querySelector(".skills-dialog") && document.querySelector(".composer-permission-trigger").classList.contains("is-authorized")');
+  check('document.querySelector(".composer-permission-trigger").textContent.includes("已授权")', "permissions: authorization granted in full management is reflected in the composer");
+  click(".composer-permission-trigger");
+  wait('document.querySelector(".permission-popover [role=switch]")?.disabled === false');
+  browser("find", "role", "switch", "click", "--name", "授权读取长期记忆", "--exact");
+  wait('document.querySelector(".permission-popover [role=switch]").getAttribute("aria-checked") === "false"');
   browser("press", "Escape");
   wait('!document.querySelector(".permission-popover")');
   check('document.querySelector(".composer-model-status").textContent.includes("deepseek-chat") && document.querySelector(".composer-model-status").textContent.includes("默认")', "composer: current platform model and effort are visible");
@@ -179,6 +224,7 @@ try {
   browser("hover", `${completed} [aria-label="复制回复"]`);
   wait('document.querySelector(\'[data-slot="tooltip-content"] .tooltip-arrow\')');
   check('(() => { const arrow = document.querySelector(\'[data-slot="tooltip-content"] .tooltip-arrow\'); const polygon = arrow?.querySelector("polygon"); return Boolean(arrow && polygon && getComputedStyle(arrow).backgroundColor === "rgba(0, 0, 0, 0)" && polygon.getAttribute("points") === "0,0 30,0 15,10"); })()', "shared tooltip: bottom action arrow has no rectangular SVG background");
+  check('(() => { const tip = document.querySelector(\'[data-slot="tooltip-content"]\'); const arrow = tip?.querySelector(".tooltip-arrow"); const style = arrow && getComputedStyle(arrow); return Boolean(tip && arrow && style && style.fill === getComputedStyle(tip).backgroundColor && style.stroke === style.fill && parseFloat(style.strokeWidth) > 0); })()', "shared tooltip: bottom action arrow uses a same-color seam");
   evaluate('document.documentElement.style.zoom = "1.25"');
   browser("hover", `${completed} [aria-label="复制回复"]`);
   wait('document.querySelector(\'[data-slot="tooltip-content"][data-side="top"] .tooltip-arrow\')');
@@ -255,6 +301,16 @@ try {
   }]`);
   wait(`${requests}.filter(r => r.path === "/rpc/chat/memories" && r.method === "GET").length > window.__memoryReadsBefore && document.querySelector(".settings-dialog").textContent.includes("用户最近开始准备新的家庭旅行")`);
   console.log("PASS memory: open settings refreshes delayed background memory writes");
+  evaluate(`setTimeout(() => { window.__webAudit.memories.push({
+    id: "late-birthday-memory", agentId: "test-agent", type: "重要事实",
+    content: "我的生日是5月12日", importance: 4, status: "active",
+    sourceMessageId: "birthday-source", sourceExcerpt: "我生日是5月12日",
+    sourceCreatedAtMs: Date.now(), createdAtMs: Date.now(), updatedAtMs: Date.now()
+  }); }, 11000); true`);
+  wait('document.querySelector(".settings-dialog").textContent.includes("我的生日是5月12日")');
+  console.log("PASS memory: birthday committed after the former nine-second refresh window appears automatically");
+  button("刷新记忆");
+  wait('document.querySelector(".settings-dialog").textContent.includes("我的生日是5月12日")');
   tab("家庭主动消息");
   wait('document.querySelector(".care-fields")?.disabled === false');
   evaluate("window.__webAudit.holdSave = true; window.__webAudit.holdGenerate = true; window.__careStart = window.__webAudit.requests.length");
@@ -322,7 +378,7 @@ try {
   click(".process-details-trigger");
   wait('document.querySelector(".process-inspector")');
   check('parseFloat(getComputedStyle(document.querySelector(".process-detail-panel-header h3")).fontSize) >= 21 && parseFloat(getComputedStyle(document.querySelector(".process-field-value")).fontSize) >= 12', "process trace: detail panel uses readable raw field text");
-  click(".process-enum-hint");
+  click(".process-fields .process-enum-hint");
   wait('document.querySelector(\'[data-slot="tooltip-content"].process-enum-tooltip\')');
   check('document.querySelector(\'[data-slot="tooltip-content"].process-enum-tooltip\') && parseFloat(getComputedStyle(document.querySelector(".process-enum-tooltip span")).fontSize) >= 12', "process trace: enum hint uses the shared collision-aware tooltip");
   check('(() => { const tip = document.querySelector(".process-enum-tooltip").getBoundingClientRect(); return tip.left >= 0 && tip.top >= 0 && tip.right <= window.innerWidth + 1 && tip.bottom <= window.innerHeight + 1; })()', "process trace: enum tooltip stays inside the viewport");
@@ -330,6 +386,7 @@ try {
   check('(() => { const arrow = document.querySelector(".process-enum-tooltip .tooltip-arrow"); const box = arrow?.getBoundingClientRect(); return Boolean(arrow && box && box.width <= 10.5 && box.height <= 5.5 && !arrow.classList.contains("rotate-45")); })()', "process trace: shared tooltip arrow remains a compact triangle");
   check('getComputedStyle(document.querySelector(".process-enum-tooltip .tooltip-arrow")).backgroundColor === "rgba(0, 0, 0, 0)"', "process trace: enum tooltip arrow has no rectangular SVG background");
   check('(() => { const tip = document.querySelector(".process-enum-tooltip"); const arrow = tip?.querySelector(".tooltip-arrow"); return Boolean(tip && arrow && getComputedStyle(tip).borderWidth === "0px" && getComputedStyle(arrow).fill === getComputedStyle(tip).backgroundColor); })()', "process trace: enum tooltip surface joins the arrow without a border seam");
+  check('(() => { const arrow = document.querySelector(".process-enum-tooltip .tooltip-arrow"); const style = arrow && getComputedStyle(arrow); return Boolean(style && style.stroke === style.fill && parseFloat(style.strokeWidth) > 0); })()', "process trace: enum tooltip arrow uses a same-color seam");
   check('document.querySelector(".process-detail-panel").scrollWidth <= document.querySelector(".process-detail-panel").clientWidth', "process trace: enum tooltip does not create horizontal detail overflow");
   check('getComputedStyle(document.querySelector(".process-step-tabs")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-detail-scroll")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-body")).overflowY === "hidden"', "process trace: step navigation and detail content scroll independently");
   check('parseFloat(getComputedStyle(document.querySelector(".process-enum-hint")).height) >= 44 && parseFloat(getComputedStyle(document.querySelector(".process-enum-hint"), "::before").width) <= 12', "process trace: enum hint keeps a 44px touch target with a compact visual marker");
@@ -347,6 +404,7 @@ try {
   button("保存配置");
   wait('document.querySelector(".settings-dialog").textContent.includes("配置已保存")');
   click('[aria-label="关闭设置"]');
+  wait('!document.querySelector(".settings-dialog")');
   browser("fill", "#chat-input", "custom model smoke test");
   browser("press", "Enter");
   wait(`${requests}.some(r => r.path === "/rpc/chat" && r.payload?.llmConfig?.apiKey === "browser-e2e-key")`);
@@ -358,6 +416,35 @@ try {
   check('getComputedStyle(document.querySelector(".care-fields textarea")).fontSize === "16px"', "mobile: settings textarea uses 16px");
   check('document.documentElement.scrollWidth <= window.innerWidth', "mobile: no horizontal page overflow");
   check('getComputedStyle(document.querySelector(".history-select small")).webkitLineClamp === "2"', "sidebar: preview remains clamped to two lines");
+  click('[aria-label="关闭设置"]');
+  wait('!document.querySelector(".settings-dialog")');
+  browser("set", "viewport", "1280", "900");
+  evaluate(`window.__webAudit.histories.c0.find(message => message.id === "a0").memoryWrite = {
+    status: "queued", writtenCount: 0, summary: "生日记忆正在后台处理", updatedAtMs: Date.now()
+  }; true`);
+  click('.desktop-sidebar [data-conversation-id="c1"] .history-select');
+  wait('document.querySelectorAll(".chat-message").length === 40');
+  click('.desktop-sidebar [data-conversation-id="c0"] .history-select');
+  wait('document.querySelector(\'.assistant-message[data-message-id="a0"] .process-details-trigger\')');
+  click(`${completed} .process-details-trigger`);
+  wait('document.querySelector(".process-inspector").textContent.includes("生日记忆正在后台处理")');
+  check('document.querySelector(".process-inspector").textContent.includes("仍在处理")', "memory details: a persisted pending result remains visibly in progress");
+  evaluate(`window.__webAudit.histories.c0.find(message => message.id === "a0").memoryWrite = {
+    status: "written", writtenCount: 1, summary: "已保存 1 条生日长期记忆", updatedAtMs: Date.now()
+  }; true`);
+  wait('document.querySelector(".process-inspector").textContent.includes("已保存 1 条生日长期记忆")');
+  check(`document.querySelector('.process-inspector [data-process-help="memoryWrittenCount"]')?.closest(".process-field")?.textContent.includes("1 条")`, "memory details: the open inspector updates to the final database result and saved count");
+  button("关闭处理详情");
+  wait('!document.querySelector(".process-inspector")');
+  click('.desktop-sidebar [data-conversation-id="c1"] .history-select');
+  wait('document.querySelectorAll(".chat-message").length === 40');
+  click('.desktop-sidebar [data-conversation-id="c0"] .history-select');
+  wait('document.querySelector(\'.assistant-message[data-message-id="a0"] .process-details-trigger\')');
+  click(`${completed} .process-details-trigger`);
+  wait('document.querySelector(".process-inspector").textContent.includes("已保存 1 条生日长期记忆")');
+  console.log("PASS memory details: final results survive leaving and reopening the conversation");
+  button("关闭处理详情");
+  wait('!document.querySelector(".process-inspector")');
   const errors = browser("errors");
   assert.deepEqual(errors.errors ?? [], [], "No uncaught browser exceptions");
   console.log("PASS no uncaught browser exceptions");

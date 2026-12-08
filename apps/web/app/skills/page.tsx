@@ -12,16 +12,8 @@ import {
   updateSkillPermission,
 } from "@/api/skill/skill.api";
 import { ThemeToggle } from "@/providers/theme-provider";
-
-const stepLabels: Record<string, string> = {
-  collect_goal: "确认目标",
-  collect_horizon: "确认周期",
-  collect_constraints: "收集现实约束",
-  collect_success_criteria: "定义完成标准",
-  build_plan: "形成阶段计划",
-  cancelled: "已取消",
-  expired: "已过期",
-};
+import { GoalPlanDetails } from "@/src/components/goal-plan-details";
+import { skillStepLabels as stepLabels, skillNames as skillLabels, skillKindLabels as kindLabels, skillRunStatusLabels as runStatusLabels, skillUsageHints } from "@/lib/skill-presentation";
 
 const statusLabels: Record<string, string> = {
   active: "进行中",
@@ -38,28 +30,6 @@ const triggerLabels: Record<string, string> = {
   session: "继续收集任务信息",
 };
 
-const skillLabels: Record<string, string> = {
-  "long-term-goal-planning": "长期目标规划",
-};
-
-const runStatusLabels: Record<string, string> = {
-  selected: "已选定",
-  running: "正在处理",
-  waiting_user: "等待你的回答",
-  completed: "这一轮已完成",
-  skipped: "本轮未执行",
-  cancelled: "已取消",
-  expired: "已过期",
-  failed: "执行失败",
-};
-
-const kindLabels = {
-  prompt: "回复方法",
-  workflow: "多轮任务",
-  tool: "受控能力",
-  background: "后台能力",
-} as const;
-
 const scopeLabels = {
   single_chat: "单聊",
   group_chat: "群聊",
@@ -72,9 +42,10 @@ function formatTime(value: number | null) {
   }).format(value) : "—";
 }
 
-function SessionCard({ session, onCancel }: {
+function SessionCard({ session, onCancel, onContinue }: {
   session: SkillSessionSummary;
   onCancel: (session: SkillSessionSummary) => void;
+  onContinue?: (session: SkillSessionSummary) => void;
 }) {
   const active = session.status === "active" || session.status === "waiting_user";
   return <article className={`skill-session-card ${active ? "is-active" : ""}`}>
@@ -90,23 +61,25 @@ function SessionCard({ session, onCancel }: {
       <span>当前步骤</span>
       <strong>{stepLabels[session.currentStep] ?? session.currentStep}</strong>
     </div>
-    {session.pendingQuestion && <div className="skill-session-question"><span>下一步会问</span><p>{session.pendingQuestion}</p></div>}
+    {session.pendingQuestion && <div className="skill-session-question"><span>等待你回答</span><p>{session.pendingQuestion}</p></div>}
+    <GoalPlanDetails session={session} />
     <dl className="skill-session-meta">
       <div><dt>创建于</dt><dd>{formatTime(session.createdAtMs)}</dd></div>
       <div><dt>最近更新</dt><dd>{formatTime(session.updatedAtMs)}</dd></div>
       <div><dt>版本锁定</dt><dd>v{session.skillVersion}</dd></div>
     </dl>
+    {(active || session.planning?.plan) && <a className="button button-secondary skill-session-continue" href={`/chat?c=${encodeURIComponent(session.conversationId)}`} onClick={onContinue ? (event) => { event.preventDefault(); onContinue(session); } : undefined}>{active ? "回到对话继续回答" : "回到对话查看计划"}</a>}
     {active && <button className="button button-secondary skill-session-cancel" onClick={() => onCancel(session)}><X size={15} />取消这项规划</button>}
   </article>;
 }
 
 function RunList({ runs }: { runs: SkillRunSummary[] }) {
   return <div className="skill-run-list">
-    {runs.length === 0 ? <p className="skills-empty-line">还没有多轮任务运行记录。</p> : runs.map((run) => <div className="skill-run-row" key={run.id}>
+    {runs.length === 0 ? <p className="skills-empty-line">还没有技能运行记录。</p> : runs.map((run) => <div className="skill-run-row" key={run.id}>
       <span className={`skill-run-dot skill-run-${run.status}`} aria-hidden="true" />
       <div>
-        <strong>{skillLabels[run.skillId] ?? "多轮任务"}</strong>
-        <span>{triggerLabels[run.trigger] ?? "继续处理"} · {runStatusLabels[run.status] ?? "已记录"}</span>
+        <strong>{skillLabels[run.skillId] ?? "聊天技能"}</strong>
+        <span>{kindLabels[run.skillKind]} · {triggerLabels[run.trigger] ?? "继续处理"} · {runStatusLabels[run.status] ?? "已记录"}</span>
       </div>
       <time>{formatTime(run.createdAtMs)}</time>
     </div>)}
@@ -132,11 +105,12 @@ function SkillCard({ skill, memoryEnabled, onUse }: {
     <p className="skill-catalog-description">{skill.description}</p>
     <div className="skill-catalog-meta">
       <span>{skill.scopes.map((scope) => scopeLabels[scope]).join(" / ")}</span>
-      {requiresMemory && <span className={memoryEnabled ? "is-authorized" : "is-locked"}>{memoryEnabled ? "需要长期记忆授权" : "需要开启长期记忆"}</span>}
+      {requiresMemory && <span className={memoryEnabled ? "is-authorized" : "is-locked"}>{memoryEnabled ? "已授权读取长期记忆" : "尚未授权读取长期记忆"}</span>}
     </div>
     {skill.triggerExamples[0] && <div className="skill-catalog-example"><span>怎么用</span><p>{skill.triggerExamples[0]}</p></div>}
+    <p className="skill-catalog-usage">{skillUsageHints[skill.kind]}</p>
     <button className="button button-secondary skill-catalog-action" type="button" disabled={!skill.available || !skill.enabled} onClick={() => onUse(skill)}>
-      {skill.kind === "workflow" ? "开始这项任务" : skill.kind === "tool" ? "插入使用命令" : "插入聊天命令"}
+      {skill.kind === "workflow" ? "去聊天填写目标" : skill.kind === "tool" ? "去聊天检索记忆" : "去聊天使用"}
     </button>
   </article>;
 }
@@ -145,7 +119,7 @@ const permissionLabels = {
   "memory:read": {
     skillId: "memory-recall",
     title: "读取长期记忆",
-    description: "允许记忆检索读取当前 Agent 的有效长期记忆，只用于当前回复。",
+    description: "允许聊天和记忆检索读取当前 Agent 已保存的长期记忆。关闭后仍可使用当前对话和会话摘要；家庭记忆总开关也需要开启。",
   },
 } as const;
 
@@ -163,12 +137,14 @@ export function SkillsPanel({
   refreshToken = 0,
   onClose,
   onUseSkill,
+  onContinueSession,
 }: {
   embedded?: boolean;
   open?: boolean;
   refreshToken?: number;
   onClose?: () => void;
   onUseSkill?: (skill: SkillCatalogItem) => void;
+  onContinueSession?: (session: SkillSessionSummary) => void;
 }) {
   const [data, setData] = useState<SkillSessionsResponse | null>(null);
   const [catalog, setCatalog] = useState<SkillCatalogItem[]>([]);
@@ -178,6 +154,7 @@ export function SkillsPanel({
   const [grants, setGrants] = useState<SkillPermissionGrant[]>([]);
   const [controlledError, setControlledError] = useState("");
   const [controlledPending, setControlledPending] = useState(false);
+  const [controlledLoading, setControlledLoading] = useState(true);
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError("");
@@ -197,8 +174,13 @@ export function SkillsPanel({
     return () => controller.abort();
   }, [load, open, refreshToken]);
   const loadControlled = useCallback(async () => {
-    const permissionData = await getSkillPermissions();
-    setGrants(permissionData.grants);
+    setControlledLoading(true);
+    try {
+      const permissionData = await getSkillPermissions();
+      setGrants(permissionData.grants);
+    } finally {
+      setControlledLoading(false);
+    }
   }, []);
   useEffect(() => {
     if (!open) return;
@@ -219,7 +201,7 @@ export function SkillsPanel({
     }
   }
   async function togglePermission(permission: keyof typeof permissionLabels) {
-    if (controlledPending) return;
+    if (controlledPending || controlledLoading) return;
     setControlledPending(true);
     setControlledError("");
     try {
@@ -241,22 +223,27 @@ export function SkillsPanel({
     }
   }
   const active = data?.sessions.filter((session) => session.status === "active" || session.status === "waiting_user") ?? [];
+  const archivedPlans = data?.sessions.filter((session) => session.planning?.plan && !["active", "waiting_user"].includes(session.status)) ?? [];
   const memoryEnabled = permissionEnabled(grants, "memory:read");
-  const useSkill = (skill: SkillCatalogItem) => onUseSkill?.(skill);
+  const useSkill = (skill: SkillCatalogItem) => {
+    if (onUseSkill) onUseSkill(skill);
+    else window.location.assign(`/chat?skill=${encodeURIComponent(skill.id)}`);
+  };
   return <main id="main-content" className={`skills-page ${embedded ? "skills-page-embedded" : ""}`}>
     <header className="skills-header">
       <div className="skills-header-main">{embedded ? <button className="icon-button" type="button" onClick={onClose} aria-label="关闭技能与任务"><X size={18} /></button> : <a className="icon-button" href="/chat" aria-label="返回聊天"><ArrowLeft size={18} /></a>}<div><p className="skills-kicker">技能与任务</p><h1>技能与任务</h1><p className="skills-lead">选择合适的聊天方法，或继续推进一个跨多轮对话的任务。</p></div></div>
-      <div className="skills-header-actions"><button className="icon-button" aria-label="刷新任务" onClick={() => { setLoading(true); void load(); }}><RotateCcw size={17} /></button><ThemeToggle /></div>
+      <div className="skills-header-actions"><button className="icon-button" aria-label="刷新任务" onClick={() => { setLoading(true); void load(); setControlledError(""); void loadControlled().catch((cause) => setControlledError(cause instanceof Error ? cause.message : "读取权限失败")); }}><RotateCcw size={17} /></button><ThemeToggle /></div>
     </header>
     {error && <div className="error-notice skills-error" role="alert">{error}</div>}
     {controlledError && <div className="error-notice skills-error-inline" role="alert">{controlledError}<button className="text-link" disabled={controlledPending} onClick={() => { setControlledError(""); void loadControlled().catch((cause) => setControlledError(cause instanceof Error ? cause.message : "读取受控能力状态失败")); }}>重新读取</button></div>}
     {loading ? <div className="chat-loading"><LoaderCircle className="spinning" size={22} />正在读取任务</div> : <div className="skills-content">
-      <section className="skills-hero"><div className="skills-hero-mark"><Activity size={24} /></div><div><span>先理解这两个概念</span><h2>技能负责这一轮怎么聊，任务负责跨多轮推进</h2><p>主动倾听、决策澄清和记忆检索是技能；长期目标规划启动后，才会变成可以继续、取消和完成的任务。</p></div></section>
+      <section className="skills-hero"><div className="skills-hero-mark"><Activity size={24} /></div><div><h2>回复方法、分步任务和记忆查询，各有不同用法</h2><p>回复方法只影响这一轮；长期目标规划会补齐信息，经你确认后保存计划，并持续记录进度和复盘；记忆检索会在授权后查询已保存的信息。选择技能后，还需要发送消息才能执行。</p></div></section>
       <section className="skills-section"><div className="skills-section-heading"><div><span>可用技能</span><h2>这一轮聊天可以使用的方法</h2></div><span className="skills-section-count">{catalog.length} 项技能</span></div>
         <div className="skill-catalog-grid">{catalog.map((skill) => <SkillCard key={`${skill.id}@${skill.version}`} skill={skill} memoryEnabled={memoryEnabled} onUse={useSkill} />)}</div>
       </section>
+      {archivedPlans.length > 0 && <section className="skills-section"><div className="skills-section-heading"><h2>已保存的历史计划</h2></div><div className="skill-session-grid">{archivedPlans.map((session) => <SessionCard key={session.id} session={session} onCancel={(item) => void cancel(item)} onContinue={onContinueSession} />)}</div></section>}
       <section className="skills-section"><div className="skills-section-heading"><div><span>进行中的任务</span><h2>{active.length ? `${active.length} 项任务正在等待推进` : "暂时没有进行中的任务"}</h2></div><span className="skills-section-count">{active.length} 项进行中</span></div>
-        {active.length ? <div className="skill-session-grid">{active.map((session) => <SessionCard key={session.id} session={session} onCancel={(item) => void cancel(item)} />)}</div> : <div className="skills-empty"><Pause size={20} /><p>下一次输入“帮我规划未来三个月的英语学习目标”，就会从这里开始。</p><span>普通的明天计划仍然会使用单轮回复方法。</span></div>}
+        {active.length ? <div className="skill-session-grid">{active.map((session) => <SessionCard key={session.id} session={session} onContinue={onContinueSession} onCancel={(item) => void cancel(item)} />)}</div> : <div className="skills-empty"><Pause size={20} /><p>发送“帮我规划未来三个月的英语学习目标”即可启动任务。</p><span>可以一次写全周期、现实约束和完成标准；确认草案后保存计划，再更新里程碑和复盘。</span></div>}
       </section>
       <section className="skills-section skills-history"><div className="skills-section-heading"><div><span>运行记录</span><h2>每一步都可以追溯</h2></div><span className="skills-section-count">{data?.runs.length ?? 0} 条记录</span></div><RunList runs={data?.runs ?? []} /></section>
       <section className="skills-section"><div className="skills-section-heading"><div><span>权限与受控能力</span><h2>需要读取长期记忆时单独授权</h2></div><span className="skills-section-count">受控能力</span></div>
@@ -267,7 +254,7 @@ export function SkillsPanel({
             return <div className="controlled-card" key={permission}>
               <div className="controlled-card-icon"><KeyRound size={18} /></div>
               <div className="controlled-card-copy"><strong>{item.title}</strong><p>{item.description}</p><code>{permission}</code></div>
-              <button className={`permission-switch ${enabled ? "is-on" : ""}`} role="switch" aria-label={`授权${item.title}`} aria-checked={enabled} disabled={controlledPending} onClick={() => void togglePermission(permission)}><span /></button>
+              <button className={`permission-switch ${enabled ? "is-on" : ""}`} role="switch" aria-label={`授权${item.title}`} aria-checked={enabled} disabled={controlledPending || controlledLoading || Boolean(controlledError)} onClick={() => void togglePermission(permission)}><span /></button>
             </div>;
           })}
         </div>

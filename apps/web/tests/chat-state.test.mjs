@@ -5,6 +5,7 @@ import {
   applyProcessEvent,
   emptyProcessTrace,
   finalizeProcessTrace,
+  withMemoryWriteSummary,
 } from "../app/chat/process-trace.ts";
 
 const stored = (id, role, content, time, extra = {}) => ({
@@ -12,6 +13,19 @@ const stored = (id, role, content, time, extra = {}) => ({
   status: "completed", clientMessageId: null, feedback: null, ...extra,
 });
 
+test("persisted memory results restore process details and update an already open trace", () => {
+  const queued = { status: "queued", writtenCount: 0, summary: "后台处理中", updatedAtMs: 1000 };
+  const restored = withMemoryWriteSummary(emptyProcessTrace, queued, "reply");
+  assert.deepEqual(restored.order, ["memory"]);
+  assert.equal(restored.nodes.memory.status, "running");
+  const completed = withMemoryWriteSummary(restored, {
+    ...queued, status: "written", writtenCount: 1, summary: "已保存生日", updatedAtMs: 2000,
+  }, "reply");
+  assert.equal(completed.nodes.memory.status, "completed");
+  assert.equal(completed.nodes.memory.summary, "已保存生日");
+  assert.equal(completed.nodes.memory.details.fields.find((field) => field.key === "memoryWrittenCount").value, 1);
+  assert.deepEqual(completed.order, ["memory"]);
+});
 test("refresh retains all 47 loaded rows, updates by ID, and does not move existing rows", () => {
   const loaded = Array.from({ length: 47 }, (_, index) => ({ id: `${index}`, title: `row ${index}` }));
   const refreshed = mergeConversations(loaded, loaded.slice(0, 40).map((item) => ({ ...item, title: "updated" })));

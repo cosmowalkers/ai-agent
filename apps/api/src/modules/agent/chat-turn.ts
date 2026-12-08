@@ -1,4 +1,5 @@
 import type { ChatRequest } from "@repo/contracts";
+import type { MemoryWriteSummary } from "@repo/contracts";
 import {
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -20,6 +21,7 @@ import {
   releaseConversationTurn,
 } from "@/modules/agent/repository";
 import { rememberUserFacts } from "@/modules/agent/memory";
+import { saveMemoryWriteSummary } from "@/modules/agent/memory-write-status";
 import { commitAssistantReply } from "@/modules/agent/message-commit";
 import { createAnalysisBudget } from "@/modules/agent/analysis-budget";
 import {
@@ -182,9 +184,9 @@ export async function runChatTurn(params: {
   let modelGateway: ReturnType<typeof createModelGateway>;
   const temporalContext = buildTemporalContext();
   let skillInstruction: string | null = null;
+  let directSkillResponse: string | null = null;
   let boundaryActive = false;
   let boundaryFallback: string | null = null;
-  let skillExecutionStatus: "completed" | "waiting_user" | "cancelled" | "skipped" = "skipped";
   try {
     modelGateway = createModelGateway({
       customConfig: payload.llmConfig,
@@ -568,7 +570,7 @@ export async function runChatTurn(params: {
             processField("shouldAskQuestion", "追问", route.shouldAskQuestion),
             processField("shouldGiveAdvice", "给建议", route.shouldGiveAdvice),
             processField("shouldUsePetName", "使用昵称", route.shouldUsePetName),
-            processField("shouldMirrorEmotion", "镜像情绪", route.shouldMirrorEmotion),
+            processField("shouldMirrorEmotion", "回应用户感受", route.shouldMirrorEmotion, "用自己的话回应用户表达的感受，例如“听起来你今天很累”；否表示本轮不特别要求这一步。"),
           ] : undefined,
         });
         trace.complete("strategy", replyPolicy ? "已确定周野的回应方式" : "采用默认回应方式", {
@@ -640,10 +642,11 @@ export async function runChatTurn(params: {
         sourceMessageId,
         signal: abort.signal,
         memoryEnabled: agent.memoryEnabled,
+        providerConfig: modelGateway.providerConfig,
       });
       skillInstruction = skillExecution.instruction;
-      skillExecutionStatus = skillExecution.status;
-      if (skillExecutionStatus === "cancelled" && isWorkflowCancellationText(userText)) {
+      directSkillResponse = skillExecution.responseText ?? null;
+      if (skillExecution.status === "cancelled" && isWorkflowCancellationText(userText)) {
         trace.complete("strategy", "已取消当前长期目标规划任务", {
           conclusion: "当前 Workflow Session 已停止，后续普通消息不会继续占用该任务。",
           observed: ["已停止当前长期目标规划任务。"],
@@ -668,15 +671,20 @@ export async function runChatTurn(params: {
     } else {
       trace.skip("memory", "本轮内容不适合写入家庭记忆");
     }
-    responsesProtocol = modelGateway.providerConfig.wireApi === "responses";
+    responsesProtocol = directSkillResponse === null && modelGateway.providerConfig.wireApi === "responses";
     // Boundary turns use a stricter system instruction but still get a
     // contextual model response. A deterministic fallback keeps the safety
     // path available when the provider is unavailable.
     try {
-      upstream = await modelGateway.streamChat({
+      upstream = directSkillResponse !== null
+        ? new Response(`data: ${JSON.stringify({
+            choices: [{ delta: { content: directSkillResponse }, finish_reason: "stop" }],
+          })}\n\n`)
+        : await modelGateway.streamChat({
         messages: buildAgentChatPrompt({
           agent,
           memories,
+          memoryReadAllowed: canReadMemory,
           safety,
           intent,
           emotion,
@@ -758,43 +766,50 @@ export async function runChatTurn(params: {
     if (completed && safety.allowMemoryExtraction && !canceled) {
       // Memory work runs after persistence without holding the reply stream or
       // turn lease open. Its lifetime is bounded independently of generation.
-      const memoryTask = rememberUserFacts({
-          db,
-          userId,
-          agentId: agent.id,
-          providerConfig: memoryProviderConfig,
-          agentName: agent.name,
-          conversationSummary: conversation.summary,
-          userText,
-          assistantText: content,
-          sourceMessageId,
-          expectedRevision: agent.memoryRevision,
-          signal: AbortSignal.any([
-            params.signal,
-            AbortSignal.timeout(25_000),
-          ]),
-        });
-      const memoryStatusTask = memoryTask
-        .then((result) => result.status)
-        .catch(() => "failed" as const);
+      const saveOutcome = (outcome: MemoryWriteSummary) => saveMemoryWriteSummary({
+        db, userId, agentId: agent.id, conversationId: conversation.id, assistantClientId, outcome,
+      });
+      const queuedOutcome: MemoryWriteSummary = {
+        status: "queued", writtenCount: 0, summary: "回复已保存，正在后台确认和保存长期记忆。", updatedAtMs: Date.now(),
+      };
+      await saveOutcome(queuedOutcome);
+      const memoryTask = (async (): Promise<MemoryWriteSummary> => {
+        let outcome: MemoryWriteSummary;
+        try {
+          const result = await rememberUserFacts({
+            db,
+            userId,
+            agentId: agent.id,
+            providerConfig: memoryProviderConfig,
+            agentName: agent.name,
+            conversationSummary: conversation.summary,
+            userText,
+            assistantText: content,
+            sourceMessageId,
+            expectedRevision: agent.memoryRevision,
+            signal: AbortSignal.timeout(25_000),
+          });
+          outcome = { ...result, updatedAtMs: Date.now() };
+        } catch {
+          outcome = { status: "failed", writtenCount: 0, summary: "长期记忆处理失败或超时，当前回复已保留。", updatedAtMs: Date.now() };
+        }
+        await saveOutcome(outcome);
+        return outcome;
+      })();
+      const memoryStatusTask = memoryTask.catch(() => ({
+        status: "failed" as const, writtenCount: 0, summary: "无法保存长期记忆处理结果，当前回复已保留。", updatedAtMs: Date.now(),
+      }));
       params.waitUntil(memoryTask.catch(() => {
         console.error("Unable to save agent memory");
       }));
-      const memoryStatus = await Promise.race([
+      const memoryOutcome = await Promise.race([
         memoryStatusTask,
-        new Promise<"queued">((resolve) => setTimeout(() => resolve("queued"), 180)),
+        new Promise<MemoryWriteSummary>((resolve) => setTimeout(() => resolve(queuedOutcome), 180)),
       ]);
+      const memoryStatus = memoryOutcome.status;
       trace.complete(
         "memory",
-        memoryStatus === "written"
-          ? "已写入新的家庭记忆"
-          : memoryStatus === "rejected"
-            ? "本轮记忆候选未通过安全准入"
-            : memoryStatus === "skipped"
-              ? "本轮没有需要保存的新事实"
-              : memoryStatus === "failed"
-                ? "家庭记忆处理失败，已保留当前回复"
-                : "已提交后台家庭记忆任务",
+        memoryOutcome.summary,
         {
           conclusion: memoryStatus === "queued"
             ? "本轮已提交后台候选流程；最终写入结果会在家庭记忆中异步出现。"
@@ -805,6 +820,12 @@ export async function runChatTurn(params: {
           ],
           planned: ["只保存稳定、明确且未来有用的用户事实"],
           fields: [
+            processField(
+              "memoryWrittenCount",
+              "新增记忆条数",
+              memoryOutcome.writtenCount,
+              "最终写入数据库的长期记忆条数；后台任务处理中时尚未确定。",
+            ),
             processField(
               "memoryExtractionAllowed",
               "允许记忆候选",

@@ -282,6 +282,10 @@ export function ChatWorkspace() {
             detail: { command: `/${skill.id} ` },
           }));
           setWorkspaceDialog(null);
+        }} onContinueSession={(session) => {
+          setWorkspaceDialog(null);
+          if (session.conversationId !== selectedId) void selectConversation(session.conversationId);
+          else requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("#chat-input")?.focus());
         }} />
       </DialogContent>
     </Dialog>

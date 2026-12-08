@@ -1,3 +1,5 @@
+import { buildTemporalContext } from "./temporal-context";
+
 // Keep canonical key folding in sync with migration 0011. It deliberately folds
 // fullwidth ASCII, ASCII case, whitespace and sentence punctuation only.
 function foldFullwidthAscii(content: string) {
@@ -48,11 +50,42 @@ function cleanStatement(text: string) {
     .trim();
 }
 
+export function normalizeBirthdayStatement(content: string, referenceTimeMs: number): string | null {
+  const text = cleanStatement(content).replace(/\s+/gu, "");
+  const date = "(今天|明天|昨天|(?:\\d{4}年)?\\d{1,2}月\\d{1,2}[日号]?)";
+  const value = new RegExp(`^我(?:的)?生日(?:是|在)?${date}$`, "u").exec(text)?.[1] ??
+    new RegExp(`^我(?:在)?${date}(?:过)?生日$`, "u").exec(text)?.[1] ??
+    new RegExp(`^${date}(?:是|为)我(?:的)?生日$`, "u").exec(text)?.[1];
+  if (!value) return null;
+  if (["今天", "明天", "昨天"].includes(value)) {
+    const temporal = buildTemporalContext(referenceTimeMs);
+    const key = value === "今天" ? temporal.today : value === "明天" ? temporal.tomorrow : temporal.yesterday;
+    const [, month, day] = key.split("-").map(Number);
+    return `我的生日是${month}月${day}日`;
+  }
+  const match = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]?$/u.exec(value);
+  if (!match) return null;
+  const [, year, month, day] = match;
+  const check = new Date(Date.UTC(year ? Number(year) : 2000, Number(month) - 1, Number(day)));
+  if (check.getUTCMonth() !== Number(month) - 1 || check.getUTCDate() !== Number(day)) return null;
+  return `我的生日是${year ? `${year}年` : ""}${Number(month)}月${Number(day)}日`;
+}
+
+export function extractExplicitBirthdayMemory(userText: string, referenceTimeMs: number): string | null {
+  for (const raw of userText.match(/[^。！？!?\n]+[。！？!?\n]*/gu) ?? []) {
+    const firstClause = cleanStatement(raw).split(/[，,]/u)[0] ?? "";
+    const birthday = normalizeBirthdayStatement(firstClause, referenceTimeMs);
+    if (birthday && groundMemoryAssertion(userText, firstClause)) return birthday;
+  }
+  return null;
+}
+
 // Validate the entire source scope before accepting a complete assertion or a
 // clearly independent leading clause. Later qualifiers cannot lose negation.
 export function groundMemoryAssertion(
   userText: string,
   content: string,
+  referenceTimeMs?: number,
 ): string | null {
   if (isUnsafeMemoryText(userText) || isUnsafeMemoryText(content)) return null;
   // Framing may be in a different sentence from the apparent assertion.
@@ -66,12 +99,17 @@ export function groundMemoryAssertion(
     return null;
   const candidate = cleanStatement(content);
   if (!candidate || candidate.length > 500) return null;
+  if (referenceTimeMs !== undefined && extractExplicitBirthdayMemory(userText, referenceTimeMs) === candidate) {
+    return candidate;
+  }
   for (const raw of userText.match(/[^。！？!?\n]+[。！？!?\n]*/gu) ?? []) {
-    if (/[?？]/u.test(raw)) continue;
     const statement = cleanStatement(raw);
     const leadingClause =
       statement.startsWith(`${candidate}，`) ||
       statement.startsWith(`${candidate},`);
+    const birthdayFollowup = leadingClause && normalizeBirthdayStatement(candidate, 0) !== null &&
+      /^(?:你是不是忘了|你还记得吗|你记得吗)$/u.test(statement.slice(candidate.length + 1));
+    if (/[?？]/u.test(raw) && !birthdayFollowup) continue;
     if (statement !== candidate && !leadingClause) continue;
     // Be conservative for attribution, quotation, hypothetical and metalinguistic
     // framing. A book/song title in a first-person assertion remains intact.
@@ -87,7 +125,7 @@ export function groundMemoryAssertion(
     )
       continue;
     if (
-      leadingClause &&
+      leadingClause && !birthdayFollowup &&
       (/但|而|不|没|只是|其实|以前|之前|曾经|过去|现在|原来|可能|也许|反悔|改|变|更正|纠正|误会|错|撤回|相反|作废|失效/u.test(
         statement.slice(candidate.length + 1),
       ) ||
@@ -98,6 +136,7 @@ export function groundMemoryAssertion(
     )
       continue;
     if (
+      !normalizeBirthdayStatement(candidate, 0) &&
       !/^(?:我(?:不|没|喜欢|讨厌|习惯|偏好|正在|是|的|希望|想|更|叫|住在|在|从事|计划|来自|出生于)|(?:以后|下次)?(?:请)?(?:不要|别|不许)|以后.{0,12}(?:请|希望|不要))/u.test(
         candidate,
       )

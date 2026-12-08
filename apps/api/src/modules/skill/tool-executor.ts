@@ -8,6 +8,7 @@ import { isSkillEnabledForScope, recordSkillRun } from "./run-repository";
 
 export type ToolExecutionResult = {
   instruction: string | null;
+  responseText?: string;
   skillId: string | null;
   skillVersion: string | null;
   trigger: "explicit" | "rule" | null;
@@ -74,6 +75,7 @@ export async function executeToolTurn(params: {
     });
     return {
       instruction: "当前已关闭家庭记忆读取，因此我不能读取或复述长期记忆。请先开启家庭记忆后再试。",
+      responseText: "家庭记忆总开关当前已关闭，本次没有读取长期记忆。请在“家庭设置 → 家庭记忆”中开启后再试。",
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,
@@ -102,6 +104,7 @@ export async function executeToolTurn(params: {
     });
     return {
       instruction: "当前没有启用记忆检索能力。请前往任务方法页面检查 Skill 是否已启用。",
+      responseText: "当前没有启用记忆检索能力，本次未执行查询。",
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,
@@ -131,6 +134,7 @@ export async function executeToolTurn(params: {
     });
     return {
       instruction: "记忆检索暂时没有完成。请缩短检索问题后重试，不要根据上下文编造记忆。",
+      responseText: "检索问题过长或格式不正确，请缩短后重新发送。",
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,
@@ -170,6 +174,7 @@ export async function executeToolTurn(params: {
     });
     return {
       instruction: `当前没有授权${definition.manifest.name}所需的权限。请前往任务方法页面开启记忆读取权限后再试。`,
+      responseText: "尚未授权读取长期记忆，本次没有执行查询。请打开输入框下方的“权限”，授权“读取长期记忆”，然后重新发送检索消息。",
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,
@@ -179,14 +184,18 @@ export async function executeToolTurn(params: {
   }
   if (existing?.status === "completed") {
     let replayInstruction: string | null = null;
+    let replayResponse: string | undefined;
     try {
-      replayInstruction = JSON.parse(existing.outputJson ?? "null")?.instruction ?? null;
+      const saved = JSON.parse(existing.outputJson ?? "null");
+      replayInstruction = saved?.instruction ?? null;
+      replayResponse = saved?.responseText;
     } catch {
       replayInstruction = null;
     }
     if (replayInstruction) {
       return {
         instruction: replayInstruction,
+        responseText: replayResponse ?? "这条消息的记忆查询已完成，请重新发送检索消息以获取当前结果。",
         skillId: definition.manifest.id,
         skillVersion: definition.manifest.version,
         trigger: selected.trigger,
@@ -198,6 +207,7 @@ export async function executeToolTurn(params: {
   if (existing?.status === "running") {
     return {
       instruction: "记忆检索正在处理中，请稍后重试。不要根据当前上下文猜测记忆内容。",
+      responseText: "这条消息的记忆检索仍在处理中，请稍后再试。",
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,
@@ -229,13 +239,17 @@ export async function executeToolTurn(params: {
       )).get();
       if (concurrent?.status === "completed") {
         let replayInstruction: string | null = null;
+        let replayResponse: string | undefined;
         try {
-          replayInstruction = JSON.parse(concurrent.outputJson ?? "null")?.instruction ?? null;
+          const saved = JSON.parse(concurrent.outputJson ?? "null");
+          replayInstruction = saved?.instruction ?? null;
+          replayResponse = saved?.responseText;
         } catch {
           replayInstruction = null;
         }
         return {
           instruction: replayInstruction ?? "记忆检索已完成，请重新发送问题以读取结果。",
+          responseText: replayResponse ?? "这条消息的记忆查询已完成，请重新发送检索消息以获取当前结果。",
           skillId: definition.manifest.id,
           skillVersion: definition.manifest.version,
           trigger: selected.trigger,
@@ -245,6 +259,7 @@ export async function executeToolTurn(params: {
       }
       return {
         instruction: "记忆检索正在处理中，请稍后重试。不要根据当前上下文猜测记忆内容。",
+        responseText: "这条消息的记忆检索仍在处理中，请稍后再试。",
         skillId: definition.manifest.id,
         skillVersion: definition.manifest.version,
         trigger: selected.trigger,
@@ -265,8 +280,9 @@ export async function executeToolTurn(params: {
     ]);
     const parsed = definition.outputSchema.parse(output);
     const instruction = definition.buildSystemInstruction(parsed);
+    const responseText = definition.buildUserResponse(parsed);
     await params.db.update(skillToolExecutions).set({
-      outputJson: JSON.stringify({ instruction }),
+      outputJson: JSON.stringify({ instruction, responseText }),
       status: "completed",
       latencyMs: Date.now() - startedAt,
       completedAtMs: Date.now(),
@@ -295,6 +311,7 @@ export async function executeToolTurn(params: {
     });
     return {
       instruction,
+      responseText,
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,
@@ -335,6 +352,7 @@ export async function executeToolTurn(params: {
     });
     return {
       instruction: "记忆检索暂时没有完成。请如实告诉用户当前无法确认相关记忆，不要根据上下文编造答案。",
+      responseText: "本次记忆检索失败或超时，暂时无法确认查询结果，请稍后重试。",
       skillId: definition.manifest.id,
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,

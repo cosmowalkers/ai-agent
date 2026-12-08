@@ -27,6 +27,7 @@ try {
       contents: [
         'export { createDb } from "./src/db/client";',
         'export { executeToolTurn } from "./src/modules/skill/tool-executor";',
+        'export { selectTool } from "./src/modules/skill/tool-registry";',
       ].join(" "),
       resolveDir: root,
     },
@@ -37,7 +38,7 @@ try {
     outfile: join(temp, "tool.mjs"),
     logLevel: "silent",
   });
-  const { createDb, executeToolTurn } = await import(
+  const { createDb, executeToolTurn, selectTool } = await import(
     pathToFileURL(join(temp, "tool.mjs")),
   );
   const db = await mf.getD1Database("DB", "skill-tool-test");
@@ -82,10 +83,11 @@ try {
   const denied = await executeToolTurn({
     ...base,
     sourceMessageId: "tool-denied",
-    userText: "你还记得我喜欢什么吗",
+    userText: "/memory-recall",
   });
   assert.equal(denied.status, "denied");
   assert.match(denied.instruction, /授权/u);
+  assert.match(denied.responseText, /尚未授权读取长期记忆/u);
   assert.equal(
     (await db.prepare("SELECT COUNT(*) AS count FROM skill_tool_executions").first()).count,
     0,
@@ -98,14 +100,16 @@ try {
   const completed = await executeToolTurn({
     ...base,
     sourceMessageId: "tool-completed",
-    userText: "你还记得我喜欢什么吗",
+    userText: "/memory-recall",
   });
   assert.equal(completed.status, "completed");
   assert.match(completed.instruction, /小书店/u);
+  assert.match(completed.responseText, /小书店/u, "a bare command after granting permission lists saved memories in a user-facing result");
+  assert.equal(selectTool({ text: "查看当前的长期记忆", scope: "single_chat" })?.definition.manifest.id, "memory-recall");
   const disabledWhileGranted = await executeToolTurn({
     ...base,
     sourceMessageId: "tool-memory-disabled",
-    userText: "你还记得我喜欢什么吗",
+    userText: "/memory-recall",
     memoryEnabled: false,
   });
   assert.equal(disabledWhileGranted.status, "denied");
@@ -119,10 +123,11 @@ try {
   const replay = await executeToolTurn({
     ...base,
     sourceMessageId: "tool-completed",
-    userText: "你还记得我喜欢什么吗",
+    userText: "/memory-recall",
   });
   assert.equal(replay.status, "completed");
   assert.match(replay.instruction, /小书店/u);
+  assert.equal(replay.responseText, completed.responseText);
   assert.equal(
     (await db.prepare("SELECT COUNT(*) AS count FROM skill_tool_executions").first()).count,
     1,

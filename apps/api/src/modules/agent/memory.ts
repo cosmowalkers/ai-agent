@@ -14,7 +14,7 @@ import {
 } from "./langchain-chat-model";
 import type { ChatProviderConfig } from "./provider-gateway";
 import { listActiveAgentMemories } from "./repository";
-import { groundMemoryAssertion, normalizeMemoryKey } from "./memory-admission";
+import { extractExplicitBirthdayMemory, groundMemoryAssertion, normalizeMemoryKey } from "./memory-admission";
 import { beginMemoryWrite, commitAgentMemory } from "./memory-storage";
 
 export type CandidateAgentMemory = {
@@ -26,6 +26,7 @@ export type CandidateAgentMemory = {
 export type MemoryWriteResult = {
   status: "rejected" | "skipped" | "written";
   writtenCount: number;
+  summary: string;
 };
 
 const AgentMemoryExtractionSchema = z.object({
@@ -167,7 +168,19 @@ export async function rememberUserFacts(params: {
   const { db, userId, agentId } = params;
   params.signal.throwIfAborted();
   const ticket = await beginMemoryWrite(params);
-  if (!ticket) return { status: "rejected", writtenCount: 0 };
+  if (!ticket) return { status: "rejected", writtenCount: 0, summary: "家庭记忆已关闭，或记忆设置及来源消息已变化，本轮未写入。" };
+  const birthday = extractExplicitBirthdayMemory(params.userText, ticket.sourceCreatedAtMs);
+  if (birthday) {
+    const writtenCount = await commitAgentMemory({
+      db, userId, agentId, ticket, signal: params.signal,
+      type: "重要事实", content: birthday, importance: 4,
+    });
+    return {
+      status: writtenCount > 0 ? "written" : "skipped",
+      writtenCount,
+      summary: writtenCount > 0 ? "已保存用户明确陈述的生日；相对日期已按消息发送时间固定。" : "生日记忆已存在，或记忆设置已变化，本轮未新增。",
+    };
+  }
   const existing = await listActiveAgentMemories({
     db,
     userId,
@@ -191,7 +204,7 @@ export async function rememberUserFacts(params: {
       category: memoryCandidate.category,
       confidence: memoryCandidate.confidence,
     });
-    return { status: "rejected", writtenCount: 0 };
+    return { status: "rejected", writtenCount: 0, summary: "本轮未确认稳定且适合长期保存的用户事实，未写入记忆。" };
   }
   const candidates = await extractAgentMemoriesWithLangChain({
     providerConfig: params.providerConfig,
@@ -203,7 +216,7 @@ export async function rememberUserFacts(params: {
     assistantText: params.assistantText,
     signal: params.signal,
   });
-  if (!candidates.length) return { status: "skipped", writtenCount: 0 };
+  if (!candidates.length) return { status: "skipped", writtenCount: 0, summary: "本轮未提取到通过原文校验的新事实，未写入记忆。" };
   params.signal.throwIfAborted();
   let writtenCount = 0;
   for (const candidate of candidates) {
@@ -220,5 +233,6 @@ export async function rememberUserFacts(params: {
   return {
     status: writtenCount > 0 ? "written" : "skipped",
     writtenCount,
+    summary: writtenCount > 0 ? `已保存 ${writtenCount} 条新的长期记忆。` : "候选事实已存在，或记忆设置已变化，本轮未新增。",
   };
 }

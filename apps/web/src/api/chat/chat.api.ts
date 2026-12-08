@@ -55,7 +55,7 @@ export const deleteConversation = (id: string) =>
   chatRequest(`/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const updateMemoryEnabled = (memoryEnabled: boolean) =>
   chatRequest<ChatWorkspace>("/preferences", { method: "PATCH", body: JSON.stringify({ memoryEnabled }) });
-export const getMemories = (cursor?: string) =>
-  chatRequest<{ memories: AgentMemory[]; nextCursor: string | null }>(`/memories${query({ cursor })}`);
+export const getMemories = (cursor?: string, signal?: AbortSignal) =>
+  chatRequest<{ memories: AgentMemory[]; nextCursor: string | null }>(`/memories${query({ cursor })}`, { signal });
 export const deleteMemory = (id?: string) =>
   chatRequest(`/memories${id ? `/${encodeURIComponent(id)}` : ""}`, { method: "DELETE" });

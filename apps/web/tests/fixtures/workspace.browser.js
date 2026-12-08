@@ -28,7 +28,7 @@
       updatedAtMs: now,
     }],
     holdSave: false, holdGenerate: false, holdFeedback: false, holdAssistantMessage: false, holdTextDelta: false, unread: false, events: [],
-    skillSessions: [], skillRuns: [],
+    skillSessions: [], skillRuns: [], skillPermissionGrants: [],
     plan: { id: "plan", agentId: "test-agent", enabled: true, frequency: "daily",
       preferredTime: "21:30", scenes: ["night"], tone: "gentle", customPrompt: null },
     histories: { c0: [
@@ -70,12 +70,25 @@
     if (path === "/rpc/chat/model-test" && request.method === "POST") {
       return json({ connected: true, providerName: payload.providerName || "自定义服务", model: payload.model });
     }
-    if (path === "/rpc/skills/sessions") return json({ sessions: fixture.skillSessions, runs: fixture.skillRuns });
+    if (path === "/rpc/skills/sessions") {
+      const conversationId = url.searchParams.get("conversationId");
+      return json({
+        sessions: fixture.skillSessions.filter((session) => (!conversationId || session.conversationId === conversationId) &&
+          (url.searchParams.get("activeOnly") === "false" || ["active", "waiting_user"].includes(session.status))),
+        runs: fixture.skillRuns.filter((run) => !conversationId || run.conversationId === conversationId),
+      });
+    }
+    if (/^\/rpc\/skills\/sessions\/[^/]+\/cancel$/.test(path) && request.method === "POST") {
+      const session = fixture.skillSessions.find((item) => item.id === path.split("/").at(-2));
+      if (!session) return json("Session not found", 404);
+      session.status = "cancelled";
+      session.pendingQuestion = null;
+      return json({ session });
+    }
     if (path === "/rpc/skills/permissions") {
       if (request.method === "PATCH") {
         const enabled = Boolean(payload?.enabled);
-        return json({
-          grant: enabled ? {
+        const grant = enabled ? {
             id: "synthetic-memory-grant",
             skillId: "memory-recall",
             skillVersion: "1.0.0",
@@ -86,10 +99,11 @@
             grantedAtMs: now,
             revokedAtMs: null,
             updatedAtMs: now,
-          } : null,
-        });
+          } : null;
+        fixture.skillPermissionGrants = grant ? [grant] : [];
+        return json({ grant });
       }
-      return json({ grants: [] });
+      return json({ grants: fixture.skillPermissionGrants });
     }
     if (path === "/rpc/chat/memories") return fixture.failMemory ? json("Synthetic memory read failed", 500) : json({ memories: fixture.memories, nextCursor: null });
     if (path === "/rpc/chat/conversations") {
@@ -137,6 +151,27 @@
     }
     if (path === "/rpc/chat" && request.method === "POST") {
       const lastUser = payload.messages.filter((item) => item.role === "user").at(-1);
+      const text = lastUser.parts.filter((part) => part.type === "text").map((part) => part.text).join("");
+      const session = fixture.skillSessions.find((item) => item.conversationId === payload.conversationId && item.planning && ["active", "waiting_user"].includes(item.status));
+      if (session) {
+        const planning = session.planning;
+        if (text === "确认保存这份计划" && planning.draft) {
+          planning.plan = { ...planning.draft, confirmedAtMs: Date.now() };
+          planning.draft = null; session.status = "active"; session.currentStep = "track_progress";
+          session.pendingQuestion = "可以更新里程碑进度，或记录本次复盘。";
+        } else if (/^更新计划进度：第[1-6]阶段 /u.test(text) && planning.plan) {
+          const index = Number(/第([1-6])阶段/u.exec(text)[1]) - 1;
+          const label = text.split(" ").at(-1);
+          planning.plan.milestones[index].status = ({ 未开始: "pending", 进行中: "in_progress", 已完成: "done", 受阻: "blocked" })[label];
+        } else if (text.startsWith("复盘：") && planning.plan) {
+          planning.reviews.push({ note: text.slice(3), createdAtMs: Date.now() });
+          planning.draft = { ...structuredClone(planning.plan), version: planning.plan.version + 1, confirmedAtMs: null };
+          session.status = "waiting_user"; session.currentStep = "review_plan"; session.pendingQuestion = "请确认保存这份计划，或说明想修改的地方。";
+        } else if (text === "完成这项目标" && planning.plan?.milestones.every((milestone) => milestone.status === "done")) {
+          session.status = "completed"; session.currentStep = "completed"; session.pendingQuestion = null; session.completedAtMs = Date.now();
+        }
+        session.revision += 1; session.updatedAtMs = Date.now();
+      }
       const stored = fixture.histories.c0;
       let reply = stored.find((item) => item.clientMessageId === `${lastUser.id}:assistant`);
       if (!stored.some((item) => item.clientMessageId === lastUser.id)) stored.push(message(`db-${lastUser.id}`, "user", lastUser.parts[0].text, Date.now(), { clientMessageId: lastUser.id }));

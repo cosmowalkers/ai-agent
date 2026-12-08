@@ -14,7 +14,7 @@ const originalNow = Date.now;
 try {
   await build({
     stdin: {
-      contents: 'export * from "./src/modules/agent/process-trace";',
+      contents: 'export * from "./src/modules/agent/process-trace"; export { ConversationProcessEnumValues } from "@repo/contracts";',
       resolveDir: root,
     },
     tsconfig: join(root, "tsconfig.json"),
@@ -24,7 +24,7 @@ try {
     outfile: join(temp, "process-trace.mjs"),
     logLevel: "silent",
   });
-  const { createProcessTrace, processField } = await import(
+  const { createProcessTrace, processField, ConversationProcessEnumValues } = await import(
     pathToFileURL(join(temp, "process-trace.mjs")),
   );
   const events = [];
@@ -54,6 +54,16 @@ try {
   assert.equal(completed.details.fields[0].key, "primary");
   assert.equal(processField("primary", "主意图", "future_internal_label").value, null);
   assert.equal(processField("secondaryEmotions", "次要情绪", ["future_internal_label"]).value.length, 0);
+  for (const [key, values] of Object.entries(ConversationProcessEnumValues)) {
+    for (const value of values) {
+      const field = processField(key, key, value);
+      assert.notEqual(
+        field.displayValue,
+        value === "other" ? undefined : "其他",
+        `valid enum ${key}.${value} must have its own readable label`,
+      );
+    }
+  }
   const beforeInvalid = events.length;
   trace.complete("intent", "非法详情不会阻断文本流", {
     fields: [{

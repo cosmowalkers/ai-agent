@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 /**
- * Skill kinds are part of the long-term contract. The first runtime only
- * accepts `prompt`, but the other values keep the future catalog extensible
- * without granting those runtimes any execution capability today.
+ * Executable front-end kinds are backed by reviewed code registries.
+ * Background remains modeled separately from the enabled chat runtimes.
  */
 export const SkillKindSchema = z.enum([
   "prompt",
@@ -95,8 +94,63 @@ export const SkillSessionStatusSchema = z.enum([
 ]);
 export type SkillSessionStatus = z.infer<typeof SkillSessionStatusSchema>;
 
+export const GoalMilestoneStatusSchema = z.enum(["pending", "in_progress", "done", "blocked"]);
+export const GoalPlanDraftSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  summary: z.string().trim().min(1).max(600),
+  milestones: z.array(z.object({
+    title: z.string().trim().min(1).max(120),
+    timeframe: z.string().trim().min(1).max(120),
+    actions: z.array(z.string().trim().min(1).max(200)).min(1).max(4),
+    successCriteria: z.string().trim().min(1).max(240),
+  })).min(1).max(6),
+  nextAction: z.string().trim().min(1).max(300),
+  checkIn: z.string().trim().min(1).max(240),
+  risks: z.array(z.string().trim().min(1).max(240)).max(4),
+});
+export type GoalPlanDraft = z.infer<typeof GoalPlanDraftSchema>;
+
+export const GoalPlanSchema = GoalPlanDraftSchema.extend({
+  version: z.number().int().positive(),
+  confirmedAtMs: z.number().int().nonnegative().nullable(),
+  brief: z.object({
+    goal: z.string().min(1).max(1200),
+    horizon: z.string().min(1).max(1200),
+    constraints: z.string().min(1).max(1200),
+    successCriteria: z.string().min(1).max(1200),
+  }).optional(),
+  milestones: z.array(GoalPlanDraftSchema.shape.milestones.element.extend({
+    id: z.string().min(1).max(80),
+    status: GoalMilestoneStatusSchema,
+  })).min(1).max(6),
+});
+export type GoalPlan = z.infer<typeof GoalPlanSchema>;
+
+export function getGoalPlanNextAction(plan: GoalPlan): string | null {
+  const next = plan.milestones.find((milestone) => milestone.status !== "done");
+  if (!next) return null;
+  if (next.status === "blocked") return `先记录“${next.title}”遇到的阻碍，再复盘调整。`;
+  return plan.milestones.every((milestone) => milestone.status === "pending") ? plan.nextAction : next.actions[0]!;
+}
+
+export const GoalPlanningSummarySchema = z.object({
+  goal: z.string().max(1200).nullable(),
+  horizon: z.string().max(1200).nullable(),
+  constraints: z.string().max(1200).nullable(),
+  successCriteria: z.string().max(1200).nullable(),
+  draft: GoalPlanSchema.nullable(),
+  plan: GoalPlanSchema.nullable(),
+  reviews: z.array(z.object({
+    note: z.string().min(1).max(1200),
+    createdAtMs: z.number().int().nonnegative(),
+  })).max(20),
+  error: z.string().max(240).nullable(),
+});
+export type GoalPlanningSummary = z.infer<typeof GoalPlanningSummarySchema>;
+
 export const SkillSessionSummarySchema = z.object({
   id: z.string().min(1).max(160),
+  conversationId: z.string().min(1).max(160),
   skillId: skillIdSchema,
   skillVersion: semanticVersionSchema,
   status: SkillSessionStatusSchema,
@@ -111,12 +165,14 @@ export const SkillSessionSummarySchema = z.object({
   completedAtMs: z.number().int().nonnegative().nullable(),
   cancelledAtMs: z.number().int().nonnegative().nullable(),
   skillName: z.string().min(1),
+  planning: GoalPlanningSummarySchema.nullable().optional(),
 });
 
 export const SkillRunSummarySchema = z.object({
   id: z.string().min(1).max(160),
   skillId: skillIdSchema,
   skillVersion: semanticVersionSchema,
+  skillKind: SkillKindSchema,
   status: z.string().min(1),
   trigger: z.string().min(1),
   selectionReason: z.string().min(1),

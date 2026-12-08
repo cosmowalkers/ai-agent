@@ -64,6 +64,9 @@ try {
     ["我在复旦读计算机", "重要事实", "identity_profile", "我不在复旦读计算机"],
     ["我从事软件开发", "重要事实", "important_fact", "我不从事软件开发"],
     ["我计划明年考研", "目标", "important_fact", "我没有计划明年考研"],
+    ["我生日是5月12日", "重要事实", "identity_profile", "我生日不是5月12日"],
+    ["明天是我的生日", "重要事实", "identity_profile", "明天不是我的生日"],
+    ["我明天过生日", "重要事实", "identity_profile", "我明天不过生日"],
   ];
   const rejectedStableFacts = [];
   for (const wireApi of ["chat_completions", "responses"]) {
@@ -277,6 +280,36 @@ try {
     const sourceMessageId = extras.sourceMessageId ?? await source(userText, extras.conversation ?? "c1");
     return m.rememberUserFacts({ ...base, ...scope, userText, sourceMessageId, ...extras });
   }
+  const birthdayTime = Date.parse("2026-12-31T15:30:00Z");
+  for (const [userText, expected] of [
+    ["我明天过生日，你是不是忘了", "我的生日是1月1日"],
+    ["我明天过生日，明天早点回来，爸带你们下馆子，你想吃啥", "我的生日是1月1日"],
+    ["我生日是5月12日", "我的生日是5月12日"],
+    ["明天是我的生日", "我的生日是1月1日"],
+  ]) {
+    await m.clearAgentMemories(scope);
+    globalThis.fetch = async () => { throw new Error("Explicit birthday facts must not depend on the model"); };
+    const sourceMessageId = await source(userText, "c1", birthdayTime);
+    const result = await remember(userText, { sourceMessageId });
+    assert.equal(result.status, "written");
+    const memory = (await active())[0];
+    assert.equal(memory.content, expected);
+    assert.equal(memory.sourceExcerpt, userText);
+    assert.equal(memory.sourceCreatedAtMs, birthdayTime);
+    assert.equal((await remember(userText, { sourceMessageId })).writtenCount, 0, "replaying a birthday does not create another row");
+  }
+  await m.clearAgentMemories(scope);
+  model({ failCandidate: true });
+  for (const userText of [
+    "我明天过生日吗？", "我生日是多会", "我明天不过生日",
+    "如果我明天过生日，会怎么样", "朋友说我明天过生日",
+    "我明天过生日，但不是真的", "不要记住，我明天过生日",
+    "我生日是2月30日", "“我明天过生日。”",
+  ]) {
+    await remember(userText);
+    assert.equal((await active()).length, 0, `unconfirmed birthday must not be saved: ${userText}`);
+  }
+  console.log("PASS: explicit birthdays persist without model dependency, anchor relative dates to source time, preserve provenance and reject uncertainty");
   async function suspended(control) {
     const entered = Promise.withResolvers();
     const release = Promise.withResolvers();

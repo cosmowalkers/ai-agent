@@ -1040,3 +1040,383 @@ grantId: grant-77                     # 命中哪条授权记录
 - **更深的能力**：Tool 更细粒度的数据权限；多模态输入；版本灰度与回滚；
 - **用户可理解的决策回放**：把三本账变成父亲也能看懂的“周野为什么这么答”。
 - **存储更靠近边缘**：评估开启 D1 读复制（读就近命中副本、写仍回主区域）与头像 CDN 的更细缓存策略。
+
+## 拓展阅读一：数据库设计
+
+项目使用 D1 保存业务数据，通过 Drizzle 访问。下面介绍对话与 Skill 相关表的作用和字段，认证相关表见第 3 章。
+
+字段采用数据库中的下划线名称，接口使用驼峰名称，例如 `agent_id` 对应 `agentId`。`TEXT` 为字符串，`INTEGER` 为整数，布尔值以 0 / 1 保存，时间戳单位为毫秒；“可空”表示允许 NULL。
+
+### 1. 用户 Agent 表：`user_agent_companions`
+
+**作用**：保存用户拥有的 Agent，包括人设、关系、记忆设置和最近活跃信息。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `user_id` | TEXT | 所属用户 ID |
+| `name` | TEXT | Agent 名称 |
+| `handle` | TEXT | 当前用户范围内的 Agent 标识 |
+| `headline` | TEXT | Agent 简介 |
+| `last_active_at_ms` | INTEGER，可空 | 最近活跃时间 |
+| `status` | TEXT | Agent 状态，默认 active（有效） |
+| `relationship` | TEXT | 与用户的关系 |
+| `topic` | TEXT | 交流主题 |
+| `chemistry` | TEXT | 关系展示信息 |
+| `chemistry_label` | TEXT | 关系展示标签 |
+| `rhythm` | TEXT | 相处节奏描述 |
+| `profile_note` | TEXT | 人设补充说明 |
+| `default_prompt` | TEXT，可空 | 默认风格参考 |
+| `guardrails_prompt` | TEXT，可空 | 自定义边界说明 |
+| `image_key` | TEXT，可空 | 头像在对象存储中的标识 |
+| `last_assistant_message` | TEXT，可空 | 最近一次 Agent 回复 |
+| `memory_enabled` | INTEGER | 长期记忆总开关，0 为关闭、1 为开启 |
+| `memory_revision` | INTEGER | 记忆版本号，用于校验后台写入是否过期 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+
+### 2. 会话表：`agent_conversations`
+
+**作用**：保存一段对话的标题、摘要、消息数量和当前回复状态。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `user_id` | TEXT | 所属用户 ID |
+| `agent_id` | TEXT | 所属 Agent ID |
+| `title` | TEXT，可空 | 会话标题 |
+| `summary` | TEXT，可空 | 此前对话摘要 |
+| `message_count` | INTEGER | 已保存的消息数量 |
+| `last_message_at_ms` | INTEGER，可空 | 最近消息时间 |
+| `active_turn_id` | TEXT，可空 | 当前占用会话的执行轮次 ID |
+| `active_turn_started_at_ms` | INTEGER，可空 | 当前执行轮次开始时间 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+
+### 3. 消息表：`agent_conversation_messages`
+
+**作用**：保存父亲的输入、周野的回复及其最终状态。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `conversation_id` | TEXT | 所属 Conversation ID |
+| `user_id` | TEXT | 所属用户 ID |
+| `agent_id` | TEXT | 所属 Agent ID |
+| `role` | TEXT | 消息角色：user（用户）或 assistant（Agent） |
+| `content` | TEXT | 消息正文 |
+| `status` | TEXT | 历史消息状态：completed（完成）或 failed（未完成、失败） |
+| `client_message_id` | TEXT，可空 | 客户端消息标识，用于重试和前端同步 |
+| `metadata_json` | TEXT，可空 | 分析、质量与后台记忆结果等 JSON 元数据 |
+| `created_at_ms` | INTEGER | 创建时间 |
+
+### 4. 长期记忆表：`agent_memories`
+
+**作用**：保存用户与 Agent 之间的长期事实及其来源，可跨 Conversation 使用。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `user_id` | TEXT | 所属用户 ID |
+| `agent_id` | TEXT | 所属 Agent ID |
+| `type` | TEXT | 记忆类型 |
+| `content` | TEXT | 记忆内容 |
+| `normalized_key` | TEXT，可空 | 规范化内容，用于精确去重 |
+| `correction_key` | TEXT，可空 | 同一可纠正事实的标识 |
+| `correction_polarity` | INTEGER，可空 | 纠正事实的肯定或否定方向 |
+| `importance` | INTEGER | 重要度，接口允许 1–5，默认 3 |
+| `status` | TEXT | 有效状态：active（有效）或 disabled（停用） |
+| `source_message_id` | TEXT，可空 | 来源消息 ID |
+| `source_excerpt` | TEXT，可空 | 来源原话摘录快照 |
+| `source_created_at_ms` | INTEGER，可空 | 来源消息的创建时间快照 |
+| `supersedes_memory_id` | TEXT，可空 | 当前记忆取代的旧记忆 ID |
+| `superseded_by_memory_id` | TEXT，可空 | 取代当前记忆的新记忆 ID |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+
+### 5. 消息反馈表：`agent_message_feedbacks`
+
+**作用**：保存用户对具体回复的评价、原因与补充说明。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `user_id` | TEXT | 所属用户 ID |
+| `agent_id` | TEXT | 所属 Agent ID |
+| `conversation_id` | TEXT | 所属 Conversation ID |
+| `message_id` | TEXT | 被评价的 Agent 消息 ID |
+| `rating` | TEXT | 评价：positive（正向）或 negative（负向） |
+| `reason` | TEXT，可空 | 结构化评价原因 |
+| `note` | TEXT，可空 | 用户补充说明 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+
+### 6. 能力定义表：`skill_definitions`
+
+**作用**：保存 Skill 的名称、类型、发布状态和当前版本。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `name` | TEXT | 能力名称 |
+| `description` | TEXT | 用途说明 |
+| `kind` | TEXT | 能力类型：prompt、workflow、tool 或 background |
+| `owner` | TEXT | 定义归属：系统、用户或组织 |
+| `status` | TEXT | 发布状态：草稿、已发布、已弃用或已停用 |
+| `current_version` | TEXT | 当前发布版本号 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+
+### 7. 能力版本表：`skill_versions`
+
+**作用**：保存某一版本的能力清单、摘要和实现入口。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `skill_id` | TEXT | Skill 定义 ID |
+| `version` | TEXT | 版本号，与 Skill ID 共同标识一个版本 |
+| `manifest_json` | TEXT | 该版本的能力清单，JSON 字符串 |
+| `content_digest` | TEXT | 内容摘要，用于识别版本内容 |
+| `runtime_entry` | TEXT | 实现入口标识；当前内置执行代码来自注册表 |
+| `released_at_ms` | INTEGER | 发布时间 |
+
+### 8. 范围配置表：`skill_bindings`
+
+**作用**：保存 Skill 在系统、用户、Agent 或会话等范围内的启用状态与配置。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `skill_id` | TEXT | Skill 定义 ID |
+| `skill_version` | TEXT | 版本选择，默认 latest-compatible（最新兼容版本） |
+| `scope_type` | TEXT | 作用范围类型 |
+| `scope_id` | TEXT，可空 | 作用范围的目标 ID |
+| `enabled` | INTEGER | 是否启用：0 为关闭、1 为开启 |
+| `priority_override` | INTEGER，可空 | 当前范围的优先级覆盖值 |
+| `config_json` | TEXT，可空 | 当前范围的自定义配置，JSON 字符串 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+
+### 9. 多轮任务表：`skill_sessions`
+
+**作用**：保存 Workflow 进度。当前实现绑定创建任务的 Conversation，支持在原对话中跨轮恢复。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `user_id` | TEXT | 所属用户 ID |
+| `skill_id` | TEXT | Skill 定义 ID |
+| `skill_version` | TEXT | 本次使用的 Skill 版本 |
+| `conversation_id` | TEXT | 所属 Conversation ID |
+| `chat_scope` | TEXT | 聊天场景，当前为 single_chat（单聊） |
+| `binding_source` | TEXT | 配置来源，默认 system（系统） |
+| `scope_type` | TEXT | 作用范围类型 |
+| `scope_id` | TEXT，可空 | 作用范围的目标 ID |
+| `status` | TEXT | 任务状态：进行中、等待回答、完成、取消、过期或失败 |
+| `current_step` | TEXT | 当前任务步骤 |
+| `state_json` | TEXT | 已收集的目标、周期、约束等信息，JSON 字符串 |
+| `pending_question` | TEXT，可空 | 正在等待用户回答的问题 |
+| `last_source_message_id` | TEXT，可空 | 最近一次处理的用户消息 ID |
+| `last_system_instruction` | TEXT，可空 | 最近一次生成的任务指令，供同一消息重试复用 |
+| `revision` | INTEGER | 任务状态版本号，用于并发更新校验 |
+| `expires_at_ms` | INTEGER，可空 | 过期时间 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+| `completed_at_ms` | INTEGER，可空 | 完成时间 |
+| `cancelled_at_ms` | INTEGER，可空 | 取消时间 |
+
+### 10. 运行记录表：`skill_runs`
+
+**作用**：保存每轮选择了哪个 Skill、选择原因和执行结果。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `skill_id` | TEXT | Skill 定义 ID |
+| `skill_version` | TEXT | 本次使用的 Skill 版本 |
+| `skill_kind` | TEXT | 本次能力类型 |
+| `session_id` | TEXT，可空 | 关联的 Workflow 会话 ID；单轮能力可以为空 |
+| `user_id` | TEXT | 所属用户 ID |
+| `conversation_id` | TEXT | 所属 Conversation ID |
+| `trigger` | TEXT | 触发方式，例如显式命令、规则或继续任务 |
+| `selection_reason` | TEXT | 选择该能力的原因 |
+| `candidate_count` | INTEGER | 候选数量 |
+| `selection_source` | TEXT | 选择来源 |
+| `status` | TEXT | 本次运行状态 |
+| `latency_ms` | INTEGER，可空 | 本次运行耗时；是否填写取决于执行器采集 |
+| `token_usage` | INTEGER，可空 | Token 用量；是否填写取决于执行器采集 |
+| `tool_call_count` | INTEGER | 工具调用次数，默认 0 |
+| `error_code` | TEXT，可空 | 失败时的错误码 |
+| `metadata_json` | TEXT，可空 | 扩展元数据，JSON 字符串 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `completed_at_ms` | INTEGER，可空 | 完成时间 |
+
+### 11. 工具执行表：`skill_tool_executions`
+
+**作用**：保存具体工具调用及结果，用于执行追踪、幂等和重试复用。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `skill_id` | TEXT | Skill 定义 ID |
+| `skill_version` | TEXT | 本次使用的 Skill 版本 |
+| `tool_id` | TEXT | 底层工具标识 |
+| `user_id` | TEXT | 所属用户 ID |
+| `agent_id` | TEXT | 所属 Agent ID |
+| `conversation_id` | TEXT | 所属 Conversation ID |
+| `source_message_id` | TEXT，可空 | 来源消息 ID |
+| `idempotency_key` | TEXT | 幂等键，用于识别同一次调用 |
+| `input_digest` | TEXT | 工具输入的指纹 |
+| `output_json` | TEXT，可空 | 工具执行结果，JSON 字符串 |
+| `status` | TEXT | 工具执行状态 |
+| `error_code` | TEXT，可空 | 失败时的错误码 |
+| `latency_ms` | INTEGER，可空 | 执行耗时，单位毫秒 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `completed_at_ms` | INTEGER，可空 | 完成时间 |
+
+### 12. 权限授权表：`skill_permission_grants`
+
+**作用**：保存用户向 Skill 授予的权限、作用范围与有效状态。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `user_id` | TEXT，可空 | 所属用户 ID |
+| `skill_id` | TEXT | Skill 定义 ID |
+| `skill_version` | TEXT | 本次使用的 Skill 版本 |
+| `permission` | TEXT | 权限码，例如 memory:read（读取长期记忆） |
+| `scope_type` | TEXT | 作用范围类型 |
+| `scope_id` | TEXT，可空 | 作用范围的目标 ID |
+| `granted_by_user_id` | TEXT，可空 | 授权者用户 ID |
+| `status` | TEXT | 授权状态：active（有效）或 revoked（已撤销） |
+| `granted_at_ms` | INTEGER，可空 | 授予时间 |
+| `revoked_at_ms` | INTEGER，可空 | 撤销时间 |
+| `expires_at_ms` | INTEGER，可空 | 过期时间 |
+| `created_at_ms` | INTEGER | 创建时间 |
+| `updated_at_ms` | INTEGER | 更新时间 |
+
+### 13. 审计事件表：`skill_audit_events`
+
+**作用**：保存授权变更和工具权限检查的操作与结果。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | TEXT，主键 | 主键，当前记录的唯一标识 |
+| `user_id` | TEXT | 所属用户 ID |
+| `skill_id` | TEXT | Skill 定义 ID |
+| `skill_version` | TEXT | 本次使用的 Skill 版本 |
+| `action` | TEXT | 发生的操作，例如授权或执行工具 |
+| `decision` | TEXT | 检查或执行结果，例如允许、拒绝或成功 |
+| `scope_type` | TEXT，可空 | 作用范围类型 |
+| `scope_id` | TEXT，可空 | 作用范围的目标 ID |
+| `target_id` | TEXT，可空 | 操作目标标识 |
+| `metadata_json` | TEXT，可空 | 扩展元数据，JSON 字符串 |
+| `created_at_ms` | INTEGER | 创建时间 |
+## 拓展阅读二：接口设计
+
+以下介绍前端使用的会话、聊天、记忆、反馈和 Skill 接口。路径为 API 路径，生产浏览器请求由同源 `/api` 代理转发。身份从登录 Cookie 取得，服务端校验资源归属。
+
+### 一、通用出入参约定
+
+- `Path` 表示路径参数，`Query` 表示查询参数，`Body` 表示 JSON 请求体；字段后的 `?` 表示可选。
+- 普通成功响应为 `{ ok: true, data, meta: { requestId, timestamp } }`；下表“出参”指 `data`。
+- 业务异常由统一错误处理器返回 `{ ok: false, error: { code, message, details? }, meta }`。
+- 分页返回 `nextCursor: string | null`，为 `null` 表示没有下一页；会话、消息和记忆每页最多 40 条。
+
+### 二、会话接口
+
+| 方法与路径 | 作用 | 入参 | 出参 |
+|---|---|---|---|
+| `GET /rpc/chat/workspace` | 读取当前 Agent 与记忆偏好 | 无 | `{ agentId: string, memoryEnabled: boolean }` |
+| `PATCH /rpc/chat/preferences` | 切换长期记忆总开关 | Body：`memoryEnabled: boolean` | `{ agentId, memoryEnabled }` |
+| `GET /rpc/chat/conversations` | 查询、搜索会话 | Query：`q?: string`（最长 200 字符）、`cursor?: string` | `{ conversations: Conversation[], nextCursor }` |
+| `POST /rpc/chat/conversations` | 创建新对话 | 无 | `Conversation`，HTTP 201 |
+| `GET /rpc/chat/conversations/:id` | 读取历史并标记关怀事件已读 | Path：`id: string`；Query：`cursor?: string` | `{ conversation: Conversation, messages: Message[], nextCursor }` |
+| `PATCH /rpc/chat/conversations/:id` | 修改会话标题 | Path：`id: string`；Body：`title: string`（1–120 字符） | 更新后的 `Conversation` |
+| `DELETE /rpc/chat/conversations/:id` | 删除会话与消息，保留长期记忆 | Path：`id: string` | `{ deleted: true }` |
+
+会话与消息对象：
+
+| 对象 | 字段 | 含义 |
+|---|---|---|
+| `Conversation` | `id: string`、`agentId: string` | 会话与 Agent ID |
+| 同上 | `title: string`、`relationship: string` | 标题与关系展示信息 |
+| 同上 | `messageCount: number`、`updatedAtMs: number` | 消息数量与更新时间 |
+| 同上 | `lastMessage: string \| null`、`hasUnreadCareEvent: boolean` | 最近消息与是否有未读关怀事件 |
+| `Message` | `id: string`、`conversationId: string`、`agentId: string` | 数据库消息 ID 与归属 |
+| 同上 | `role: "user" \| "assistant"`、`content: string` | 角色与正文 |
+| 同上 | `clientMessageId: string \| null` | 客户端关联标识 |
+| 同上 | `status: "completed" \| "failed"`、`createdAtMs: number` | 最终状态与创建时间 |
+| 同上 | `feedback: Feedback \| null` | 当前评价，结构见反馈接口 |
+| 同上 | `memoryWrite?: MemoryWrite \| null` | 后台记忆结果 |
+| `MemoryWrite` | `status`、`writtenCount: number`、`summary: string`、`updatedAtMs: number` | 处理状态、新增数量、说明与更新时间；状态为 queued / rejected / skipped / written / failed（后台处理中 / 未通过 / 跳过 / 已写入 / 失败） |
+
+### 三、聊天接口
+
+**地址**：`POST /rpc/chat`。向指定会话发送消息，返回 UI Message Stream，包含回复文字和公开处理状态。
+
+| 入参字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `conversationId` | string | 是 | 会话 ID，最长 160 字符 |
+| `messages` | array | 是 | 1–20 条消息，服务端处理最后一条用户消息，从数据库读取历史 |
+| `messages[].id` | string | 是 | 消息标识，最长 160 字符，用于重试与同步 |
+| `messages[].role` | string | 是 | user / assistant（用户 / Agent），最后一条必须为用户消息 |
+| `messages[].parts` | array | 是 | 最多 50 个内容块；文本使用 `{ type: "text", text: string }`，本轮文本最长 16000 字符 |
+| `llmConfig` | object | 否 | 自定义模型配置，未提供时使用平台模型 |
+| `llmConfig.baseURL`、`llmConfig.apiKey`、`llmConfig.model` | string | 提供配置时必填 | 模型地址、密钥和模型名，分别最长 300、400、120 字符 |
+| `llmConfig.providerName` | string | 否 | 供应商名称，最长 80 字符 |
+| `llmConfig.wireApi` | string | 否 | chat_completions / responses（两种上游协议） |
+| `llmConfig.reasoningEffort` | string | 否 | none / minimal / low / medium / high / xhigh（无 / 极少 / 低 / 中 / 高 / 极高） |
+
+流式出参是消息块序列，以下为前端解码后使用的主要字段：
+
+| 消息块 | 出参字段 | 作用 |
+|---|---|---|
+| `start` | `messageId: string` | 当前 Agent 回复的标识 |
+| `text-start`、`text-end` | `id: string` | 文本开始、结束 |
+| `text-delta` | `id: string`、`delta: string` | 追加一段文字 |
+| `data-process` | `data: ProcessEvent` | 公开处理阶段 |
+| `finish` | `finishReason` | 流正常结束 |
+| `error` | `errorText: string` | 流内处理失败 |
+
+`ProcessEvent` 包含 `version: 1`、`turnId: string`、`sequence: number`、`stage`、`title: string`、`status`、`summary: string`；可选字段为 `assistantClientId`、`details`、`startedAtMs`、`completedAtMs`、`durationMs`。`details` 可包含公开结论、观察、计划、避免事项、置信程度、降级标记和字段列表；字段结构为 `{ key, label, value, displayValue?, description? }`，阶段与状态枚举见 6.2。
+
+### 四、记忆接口
+
+| 方法与路径 | 作用 | 入参 | 出参 |
+|---|---|---|---|
+| `GET /rpc/chat/memories` | 查询有效长期记忆 | Query：`cursor?: string` | `{ memories: Memory[], nextCursor }` |
+| `PATCH /rpc/chat/memories/:id` | 修改一条记忆 | Path：`id: string`；Body：`type?: string`、`content?: string`、`importance?: number`、`status?: string`，至少一项 | `{ updated: true }` |
+| `DELETE /rpc/chat/memories/:id` | 删除一条记忆 | Path：`id: string` | `{ deleted: true }` |
+| `DELETE /rpc/chat/memories` | 清空当前 Agent 的记忆 | 无 | `{ deleted: true }` |
+
+修改约束：`type` 为 1–80 字符，`content` 为 1–2000 字符，`importance` 为 1–5；`status` 允许 active / disabled（有效 / 停用）。`Memory` 包含长期记忆表的字段（转为驼峰名称），以及 `sourceMessage: { id, role, content, createdAtMs } | null`，用于展示仍存在的来源消息。
+
+### 五、消息反馈接口
+
+| 方法与路径 | 作用 | 入参 | 出参 |
+|---|---|---|---|
+| `POST /rpc/chat/inbox/:agentId/messages/:messageId/feedback` | 提交或更新评价 | Path：`agentId`、`messageId`；Body：`rating: string`、`reason?: string \| null`、`note?: string \| null` | `{ feedback: Feedback }` |
+| `DELETE /rpc/chat/inbox/:agentId/messages/:messageId/feedback` | 撤销评价 | Path：`agentId`、`messageId` | `{ deleted: true }` |
+
+`rating` 为 positive / negative（正向 / 负向）；`reason` 为共享枚举，包含 good_tone / helpful / warm / remembered_context（语气合适 / 有帮助 / 温暖 / 记住上下文）、bad_tone / too_long / too_cold / too_pushy / wrong_memory / unsafe / other（语气不合适 / 太长 / 太冷淡 / 催促过多 / 记错 / 不安全 / 其他）。`note` 最长 500 字符。`Feedback` 返回 `rating`、`reason`、`note`、`updatedAtMs`。
+
+### 六、Skill 与权限接口
+
+| 方法与路径 | 作用 | 入参 | 出参 |
+|---|---|---|---|
+| `GET /rpc/skills/catalog` | 获取内置能力目录 | 无 | `{ skills: Skill[] }` |
+| `GET /rpc/skills/sessions` | 查询任务与运行记录 | Query：`activeOnly?: boolean`（以字符串传递，默认 true）、`conversationId?: string`、`limit?: number`（默认 20，最大 50） | `{ sessions: Session[], runs: Run[] }` |
+| `POST /rpc/skills/sessions/:sessionId/cancel` | 取消活动任务 | Path：`sessionId: string` | `{ session: Session }` |
+| `GET /rpc/skills/permissions` | 查询授权记录 | 无 | `{ grants: Grant[] }` |
+| `PATCH /rpc/skills/permissions` | 授予或撤销权限 | Body：`skillId: string`、`permission: string`、`scopeType?: string`、`scopeId?: string`、`enabled: boolean` | `{ grant: Grant \| null }` |
+
+权限入参：`scopeType` 默认为 user（用户），也可为 agent（指定 Agent），后者必须提供 Agent ID。`permission` 必须由该 Skill 声明，当前记忆检索使用 memory:read（读取长期记忆）；`enabled` 表示授予或撤销。Background 授权与调度暂未开放。
+
+| 出参对象 | 字段与说明 |
+|---|---|
+| `Skill` | `id`、`version`、`name`、`description`、`kind`、`scopes`、`triggerExamples`、`enabled`、`available`、`permissionCodes`；分别表示能力标识、版本、名称、用途、类型、场景、示例、默认启用状态、可用标记和权限码 |
+| `Session` | `id`、`conversationId`、`skillId`、`skillVersion`、`skillName`、`status`、`chatScope`、`scopeType`、`currentStep`、`pendingQuestion`、`revision`，以及 `createdAtMs`、`updatedAtMs`、`expiresAtMs`、`completedAtMs`、`cancelledAtMs`；内部状态 JSON 与指令不返回 |
+| `Run` | `id`、`skillId`、`skillVersion`、`skillKind`、`status`、`trigger`、`selectionReason`、`sessionId`、`createdAtMs`、`completedAtMs`；记录本次能力选择及执行结果 |
+| `Grant` | `id`、`skillId`、`skillVersion`、`permission`、`scopeType`、`scopeId`、`status`、`grantedAtMs`、`revokedAtMs`、`updatedAtMs`；表示授权范围与当前状态 |

@@ -1,4 +1,4 @@
-import type { ConversationProcessEvent } from "@repo/contracts";
+import type { ConversationProcessEvent, MemoryWriteSummary } from "@repo/contracts";
 
 export type ProcessTrace = {
   turnId: string | null;
@@ -19,6 +19,42 @@ export const emptyProcessTrace: ProcessTrace = {
   firstSequences: {},
   seenSequences: [],
 };
+
+export function withMemoryWriteSummary(
+  trace: ProcessTrace,
+  outcome: MemoryWriteSummary | null | undefined,
+  messageId: string,
+): ProcessTrace {
+  if (!outcome) return trace;
+  const previous = trace.nodes.memory;
+  const statusLabels = { queued: "后台处理中", written: "已写入", skipped: "未新增", rejected: "未写入", failed: "处理失败" };
+  const startedAtMs = previous?.startedAtMs ?? (outcome.status === "queued" ? outcome.updatedAtMs : undefined);
+  return applyProcessEvent({ ...trace, turnId: trace.turnId ?? messageId }, {
+    version: 1,
+    turnId: trace.turnId ?? messageId,
+    assistantClientId: trace.assistantClientId ?? messageId,
+    sequence: Math.max(-1, ...trace.seenSequences) + 1,
+    stage: "memory",
+    title: "记忆处理",
+    status: outcome.status === "queued" ? "running" : outcome.status === "failed" ? "failed" : "completed",
+    summary: outcome.summary,
+    ...(startedAtMs !== undefined ? { startedAtMs } : {}),
+    ...(outcome.status === "queued" ? {} : {
+      completedAtMs: outcome.updatedAtMs,
+      ...(startedAtMs !== undefined ? { durationMs: Math.max(0, outcome.updatedAtMs - startedAtMs) } : {}),
+    }),
+    details: {
+      ...previous?.details,
+      conclusion: outcome.summary,
+      fields: [
+        ...(previous?.details?.fields ?? []).filter((field) => !["memoryStatus", "memoryWrittenCount", "memoryWriteMode"].includes(field.key)),
+        { key: "memoryStatus", label: "记忆状态", value: outcome.status, displayValue: statusLabels[outcome.status] },
+        { key: "memoryWrittenCount", label: "新增记忆条数", value: outcome.status === "queued" ? null : outcome.writtenCount, displayValue: outcome.status === "queued" ? "待确认" : `${outcome.writtenCount} 条` },
+        { key: "memoryWriteMode", label: "写入方式", value: "background", displayValue: "回复完成后后台处理" },
+      ],
+    },
+  });
+}
 
 function rebuildTraceIndex(
   nodes: Record<string, ConversationProcessEvent>,

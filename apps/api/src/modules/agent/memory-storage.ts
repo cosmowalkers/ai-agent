@@ -5,6 +5,7 @@ import {
   groundMemoryAssertion,
   memoryCorrection,
   normalizeMemoryKey,
+  normalizeBirthdayStatement,
 } from "./memory-admission";
 
 type Scope = { db: ApiDb; userId: string; agentId: string };
@@ -62,8 +63,9 @@ export async function commitAgentMemory(
   },
 ): Promise<number> {
   const { db, userId, agentId, ticket } = params;
-  const excerpt = groundMemoryAssertion(ticket.userText, params.content);
-  if (!excerpt) return 0;
+  const grounded = groundMemoryAssertion(ticket.userText, params.content, ticket.sourceCreatedAtMs);
+  if (!grounded) return 0;
+  const excerpt = normalizeBirthdayStatement(grounded, ticket.sourceCreatedAtMs) ?? grounded;
   const key = normalizeMemoryKey(excerpt);
   if (!key) return 0;
   const correction = memoryCorrection(excerpt);

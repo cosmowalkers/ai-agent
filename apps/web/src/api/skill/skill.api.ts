@@ -22,16 +22,16 @@ async function request<T>(basePath: string, path: string, init?: RequestInit) {
   return payload.data;
 }
 
-export const getSkillSessions = (activeOnly = true, signal?: AbortSignal) =>
-  request<SkillSessionsResponse>("/rpc/skills/sessions", `?activeOnly=${activeOnly ? "true" : "false"}`, { signal });
+export const getSkillSessions = (activeOnly = true, signal?: AbortSignal, conversationId?: string) =>
+  request<SkillSessionsResponse>("/rpc/skills/sessions", `?activeOnly=${activeOnly ? "true" : "false"}${conversationId ? `&conversationId=${encodeURIComponent(conversationId)}` : ""}`, { signal });
 
 export const cancelSkillSession = (sessionId: string) =>
   request<{ session: SkillSessionSummary }>("/rpc/skills/sessions", `/${encodeURIComponent(sessionId)}/cancel`, {
     method: "POST",
   });
 
-export const getSkillPermissions = () =>
-  request<{ grants: SkillPermissionGrant[] }>("/rpc/skills", "/permissions");
+export const getSkillPermissions = (signal?: AbortSignal) =>
+  request<{ grants: SkillPermissionGrant[] }>("/rpc/skills", "/permissions", { signal });
 
 export const getSkillCatalog = () =>
   authFetch(webApiUrl("/rpc/skills/catalog"), {

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
+import { goalPlanDraft } from "./helpers/planning-fixture.mjs";
 import {
   classificationResponse,
   memoryCandidateClassificationResponse,
@@ -310,6 +311,10 @@ try {
         ?? body.response_format?.json_schema?.name
         ?? body.text?.format?.name;
       if (analysisName === "conversation_intent_analysis") intentCalls++;
+      else if (analysisName === "goal_planning_facts") return memoryExtractionResponse(body, {
+        goal: null, horizon: null, constraints: null, successCriteria: null,
+      });
+      else if (analysisName === "goal_plan_draft") return memoryExtractionResponse(body, goalPlanDraft);
       else if (analysisName === "conversation_emotion_analysis") emotionCalls++;
       else if (analysisName === "conversation_relationship_stage_analysis") relationshipCalls++;
       else if (analysisName === "agent_memory_candidate_judgement") {
@@ -912,6 +917,10 @@ try {
         completionTimeout = setTimeout(() => reject(new Error("memory candidate blocked the reply stream")), 5000);
       }),
     ]), "听到你说的了。一起慢慢聊。");
+    const queuedMemoryMessage = (await data(`/conversations/${second.id}`)).messages.find(
+      (message) => message.clientMessageId === "memory-background:assistant",
+    );
+    assert.equal(queuedMemoryMessage?.memoryWrite?.status, "queued", "a completed reply exposes its pending background memory result");
     assert.equal(await chatText(await request("", "POST", turn("memory-background", "我正在考虑未来一年的学习计划。", second.id))),
       "听到你说的了。一起慢慢聊。", "the completed turn releases its lease while memory work is pending");
   } finally {
@@ -920,6 +929,20 @@ try {
     await drain();
     memoryCandidateMode = "extract";
   }
+  const settledMemoryMessage = (await data(`/conversations/${second.id}`)).messages.find(
+    (message) => message.clientMessageId === "memory-background:assistant",
+  );
+  assert.equal(settledMemoryMessage?.memoryWrite?.status, "skipped", "the final background result replaces the queued state after the stream has closed");
+  await chatText(await request("", "POST", turn("memory-birthday", "我的生日是5月12日", second.id)));
+  await drain();
+  const birthdayMemory = (await userMemories()).find((memory) => memory.content === "我的生日是5月12日");
+  assert.ok(birthdayMemory);
+  const birthdayReply = (await data(`/conversations/${second.id}`)).messages.find(
+    (message) => message.clientMessageId === "memory-birthday:assistant",
+  );
+  assert.equal(birthdayReply?.memoryWrite?.status, "written");
+  assert.equal(birthdayReply?.memoryWrite?.writtenCount, 1);
+  await data(`/memories/${birthdayMemory.id}`, "DELETE");
 
   // Prompt context is capped at 50 rows; older facts must still be deduplicated.
   const { agent_id: activeAgentId } = await db.prepare(
@@ -973,22 +996,26 @@ try {
     !JSON.stringify(capturedPrompt).includes(permissionProbeText),
     "revoked memory:read must keep long-term memory out of an ordinary chat prompt",
   );
+  assert.match(capturedPrompt[0].content, /本轮未读取长期记忆/u);
+  assert.match(capturedPrompt[0].content, /信息来自当前对话/u, "recent conversation context must not be presented as a long-term memory lookup");
+  const beforeRecallGenerationCalls = upstreamCalls;
   const deniedMemoryTurn = await request(
     "",
     "POST",
     turn("memory-permission-denied", "/memory-recall 当前有什么记忆", second.id),
   );
-  await chatText(deniedMemoryTurn);
+  const deniedMemoryText = await chatText(deniedMemoryTurn);
   await drain();
   assert.ok(
     !JSON.stringify(capturedPrompt).includes(permissionProbeText),
     "revoked memory:read must keep long-term memory out of the normal chat prompt",
   );
   assert.match(
-    capturedPrompt[0].content,
-    /没有授权|不能读取或复述长期记忆/u,
-    "denied memory recall gives the model a no-invention instruction",
+    deniedMemoryText,
+    /尚未授权读取长期记忆/u,
+    "denied memory recall reports the server permission decision directly",
   );
+  assert.equal(upstreamCalls, beforeRecallGenerationCalls, "the model cannot invent a different authorization result");
   assert.equal(
     (
       await db.prepare(
@@ -1010,21 +1037,61 @@ try {
   const allowedMemoryTurn = await request(
     "",
     "POST",
-    turn("memory-permission-allowed", "/memory-recall 当前有什么记忆", second.id),
+    turn("memory-permission-allowed", "/memory-recall", second.id),
   );
-  await chatText(allowedMemoryTurn);
+  const allowedMemoryText = await chatText(allowedMemoryTurn);
   await drain();
   assert.ok(
-    JSON.stringify(capturedPrompt).includes(permissionProbeText),
-    "active memory:read makes the authorized long-term memory available",
+    allowedMemoryText.includes(permissionProbeText),
+    "granting permission after a denial returns actual saved memories for a bare command",
   );
+  assert.equal(upstreamCalls, beforeRecallGenerationCalls, "authorized query results are not rewritten using the earlier refusal history");
+  const naturalRecallText = await chatText(await request(
+    "", "POST", turn("memory-permission-natural", "查看当前的长期记忆", second.id),
+  ));
+  await drain();
+  assert.ok(naturalRecallText.includes(permissionProbeText), "a direct natural-language memory overview executes the Tool");
+  assert.equal(upstreamCalls, beforeRecallGenerationCalls);
   await sql(
     "DELETE FROM skill_permission_grants WHERE id='memory-permission-probe-grant'",
   );
+  const revokedRecallText = await chatText(await request(
+    "", "POST", turn("memory-permission-revoked-again", "/memory-recall", second.id),
+  ));
+  await drain();
+  assert.match(revokedRecallText, /尚未授权读取长期记忆/u);
+  assert.ok(!revokedRecallText.includes(permissionProbeText));
   await sql(
     "DELETE FROM agent_memories WHERE id=?",
     permissionProbeMemoryId,
   );
+  const planningConversation = await data("/conversations", "POST");
+  const planningText = await chatText(await request("", "POST", turn(
+    "planning-chat-intake", "/long-term-goal-planning 帮我规划未来三个月的英语学习目标。每天只有半小时。完成标准是能做一次二十分钟的英文分享。",
+    planningConversation.id,
+  )));
+  await drain();
+  assert.match(planningText, /草案.*v1/u);
+  const planningSessions = async () => {
+    const response = await app.request(`http://api.test/rpc/skills/sessions?activeOnly=false&conversationId=${planningConversation.id}`, {
+      headers: { authorization: `Bearer ${tokens.alice}` },
+    }, env);
+    return (await response.json()).data.sessions;
+  };
+  assert.equal((await planningSessions())[0].currentStep, "review_plan");
+  assert.equal((await planningSessions())[0].planning.plan, null);
+  await chatText(await request("", "POST", turn("planning-chat-confirm", "确认保存这份计划", planningConversation.id)));
+  await drain();
+  assert.equal((await planningSessions())[0].planning.plan.version, 1);
+  assert.equal((await planningSessions())[0].status, "active");
+  const foreignPlanningResponse = await app.request(`http://api.test/rpc/skills/sessions?activeOnly=false&conversationId=${planningConversation.id}`, {
+    headers: { authorization: `Bearer ${tokens.bob}` },
+  }, env);
+  assert.deepEqual((await foreignPlanningResponse.json()).data, { sessions: [], runs: [] }, "another user cannot read a saved plan or its collected information");
+  await chatText(await request("", "POST", turn("planning-chat-progress", "第一阶段完成了", planningConversation.id)));
+  await drain();
+  assert.equal((await planningSessions())[0].planning.plan.milestones[0].status, "done");
+  await data(`/conversations/${planningConversation.id}`, "DELETE");
 
   const beforeInterruptedCandidates = memoryCandidateCalls;
   mode = "broken";

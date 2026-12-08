@@ -56,7 +56,9 @@ function TooltipContent({
         <TooltipPrimitive.Arrow
           width={10}
           height={5}
-          className="tooltip-arrow z-50 fill-foreground"
+          className="tooltip-arrow z-50 fill-foreground text-foreground"
+          stroke="currentColor"
+          strokeWidth={1}
         />
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>

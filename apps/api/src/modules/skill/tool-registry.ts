@@ -1,5 +1,6 @@
 import { SkillManifestSchema } from "@repo/contracts";
 import type { ApiDb } from "@/db/client";
+import { readExplicitSkillId } from "./selector";
 import { skillDefinitions, skillVersions } from "@/db/schema";
 import { memoryRecallTool } from "./tools/memory-recall";
 import type { ToolSkillDefinition } from "./tool-types";
@@ -66,8 +67,10 @@ export function getToolDefinition(id: string, version: string) {
 
 export function selectTool(params: { text: string; scope: "single_chat" | "group_chat" }) {
   if (params.scope !== "single_chat") return null;
+  const explicitId = readExplicitSkillId(params.text);
   const selected = definitions
-    .filter((definition) => definition.manifest.enabledByDefault && definition.match(params.text))
+    .filter((definition) => definition.manifest.enabledByDefault &&
+      (explicitId ? definition.manifest.id === explicitId : definition.match(params.text)))
     .sort((left, right) =>
       right.manifest.priority - left.manifest.priority ||
       left.manifest.id.localeCompare(right.manifest.id),
@@ -75,7 +78,7 @@ export function selectTool(params: { text: string; scope: "single_chat" | "group
   if (!selected) return null;
   return {
     definition: selected,
-    trigger: /^\/(?:skill\s+)?memory-recall\b/iu.test(params.text.trim()) ? "explicit" as const : "rule" as const,
+    trigger: explicitId ? "explicit" as const : "rule" as const,
     reason: "命中记忆回忆语义或显式 Tool Skill 命令。",
   };
 }

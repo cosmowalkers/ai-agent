@@ -2,7 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { ConversationProcessEventSchema, type ConversationProcessEvent, type SkillCatalogItem, type SkillPermissionGrant } from "@repo/contracts";
+import { ConversationProcessEventSchema, type ConversationProcessEvent, type SkillCatalogItem, type SkillPermissionGrant, type SkillSessionsResponse } from "@repo/contracts";
 import type { AgentCareEvent, AgentMessageFeedback, AgentMessageFeedbackReason, ConversationHistory } from "@repo/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
@@ -11,8 +11,10 @@ import { webApiUrl } from "@/lib/api-url";
 import { authFetch } from "@/lib/http-client";
 import { localLlmConfigChangedEventName, readEnabledLocalLlmConfig, readLocalLlmConfig, type LocalLlmConfig } from "@/auth/local-llm-config";
 import { deleteMessageFeedback, getConversation, submitMessageFeedback } from "@/api/chat/chat.api";
-import { getSkillCatalog, getSkillPermissions, updateSkillPermission } from "@/api/skill/skill.api";
+import { cancelSkillSession, getSkillCatalog, getSkillPermissions, getSkillSessions, updateSkillPermission } from "@/api/skill/skill.api";
+import { skillKindLabels, skillNames, skillRunStatusLabels, skillStepLabels, skillUsageHints } from "@/lib/skill-presentation";
 import { CowMark } from "@/src/components/cow-brand";
+import { GoalPlanDetails } from "@/src/components/goal-plan-details";
 import { MessageResponse } from "@/src/components/ai-elements/message";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/src/components/ai-elements/conversation";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
@@ -28,9 +30,11 @@ import {
   applyProcessEvent,
   emptyProcessTrace,
   finalizeProcessTrace,
+  withMemoryWriteSummary,
   type ProcessTrace,
 } from "./process-trace";
 import { useHistoryScrollAnchor } from "./use-history-scroll-anchor";
+import { formatProcessFieldValue, getProcessFieldHelp, processStageHelp, type ProcessHelp } from "./process-help";
 
 const replyAnimation = { animation: "fadeIn", duration: 160, sep: "word", stagger: 0, easing: "ease-out" } as const;
 
@@ -67,7 +71,7 @@ const chatSkillCommands: ReadonlyArray<{
   {
     id: "long-term-goal-planning",
     name: "长期目标规划",
-    description: "分多轮收集信息，形成阶段计划",
+    description: "补齐目标信息，确认保存计划并持续复盘",
     kind: "workflow",
     kindLabel: "多轮任务",
   },
@@ -124,202 +128,55 @@ const processStageDescriptions: Record<string, string> = {
   finish: "完成本轮消息提交和流式收尾",
 };
 
-const enumCatalog: Record<string, { label: string; values: Record<string, string> }> = {
-  safetyLevel: {
-    label: "安全等级",
-    values: { safe: "安全", caution: "谨慎", redirect: "重定向", block: "拒绝", crisis: "危机支持" },
-  },
-  riskTarget: {
-    label: "风险对象",
-    values: { user: "用户自身", agent: "当前 Agent", other_person: "其他人", unknown: "未知" },
-  },
-  immediacy: {
-    label: "紧迫程度",
-    values: { none: "无明确现实危险", possible: "可能发生", imminent: "即将或正在发生" },
-  },
-  category: {
-    label: "安全分类",
-    values: {
-      normal: "普通交流", emotional_dependency: "情感依赖", manipulation: "操控",
-      self_harm: "自伤", sexual_boundary: "性边界", privacy: "隐私",
-      illegal: "违法", medical_legal_financial: "医疗/法律/财务", other: "其他",
-    },
-  },
-  boundaryAction: {
-    label: "边界动作",
-    values: {
-      continue: "继续回复", soft_boundary: "温和设边界", redirect: "重定向",
-      refuse: "拒绝", crisis_support: "危机支持",
-    },
-  },
-  primary: {
-    label: "主意图",
-    values: {
-      casual_chat: "日常聊天", emotional_support: "情绪支持", relationship_advice: "关系建议",
-      romantic_flirt: "暧昧互动", companionship_presence: "陪伴在场", roleplay: "角色扮演",
-      life_sharing: "生活分享", memory_update: "更新记忆", preference_setting: "偏好设置",
-      agent_feedback: "Agent 反馈", conversation_repair: "修复对话",
-      date_or_activity_planning: "活动规划", creative_request: "创作请求",
-      meta_question: "元问题", unclear: "意图不明确",
-    },
-  },
-  secondary: {
-    label: "次要意图",
-    values: {
-      casual_chat: "日常聊天", emotional_support: "情绪支持", relationship_advice: "关系建议",
-      romantic_flirt: "暧昧互动", companionship_presence: "陪伴在场", roleplay: "角色扮演",
-      life_sharing: "生活分享", memory_update: "更新记忆", preference_setting: "偏好设置",
-      agent_feedback: "Agent 反馈", conversation_repair: "修复对话",
-      date_or_activity_planning: "活动规划", creative_request: "创作请求",
-      meta_question: "元问题", unclear: "意图不明确",
-    },
-  },
-  userNeed: {
-    label: "用户需求",
-    values: {
-      be_heard: "想先被听见", be_comforted: "想被安慰", get_advice: "想听建议",
-      get_reply_draft: "想要回复草稿", play_along: "希望配合互动", feel_connected: "想保持联系",
-      set_boundary: "表达边界", update_memory: "更新记忆", adjust_agent: "调整 Agent", unknown: "未知",
-    },
-  },
-  requestedAgentAction: {
-    label: "期望动作",
-    values: {
-      answer_directly: "直接回答", comfort_first: "先安慰", ask_follow_up: "追问",
-      draft_message: "起草消息", analyze_situation: "分析情况", roleplay_response: "角色回应",
-      remember_fact: "记录事实", adjust_style: "调整风格", repair_misunderstanding: "修复误解",
-      continue_topic: "继续话题",
-    },
-  },
-  relationshipSignal: {
-    label: "关系信号",
-    values: {
-      neutral: "中性", warming_up: "关系升温", seeking_closeness: "寻求靠近",
-      testing_boundary: "测试边界", feeling_hurt: "感到受伤", pulling_away: "逐渐疏远",
-      dependency_risk: "依赖风险", conflict: "冲突",
-    },
-  },
-  primaryEmotion: {
-    label: "主要情绪",
-    values: {
-      neutral: "中性", happy: "开心", tired: "疲惫", lonely: "孤独", sad: "难过",
-      anxious: "焦虑", angry: "生气", jealous: "嫉妒", embarrassed: "尴尬",
-      affectionate: "亲昵", playful: "调皮", confused: "困惑", disappointed: "失望",
-      stressed: "压力", hurt: "受伤",
-    },
-  },
-  valence: { label: "情绪效价", values: { positive: "正向", neutral: "中性", negative: "负向", mixed: "混合" } },
-  arousal: { label: "唤醒度", values: { low: "低", medium: "中", high: "高" } },
-  replyTone: {
-    label: "回复语气",
-    values: { light: "轻松", warm: "温暖", soft: "柔和", playful: "调皮", calm: "平静", serious: "认真", reassuring: "安抚", apologetic: "道歉" },
-  },
-  stage: {
-    label: "关系阶段",
-    values: {
-      new_connection: "初识破冰", warming_up: "试探沟通", comfortable_chat: "偶尔袒露",
-      trusted_companion: "稳定理解", close_bond: "主动靠近", repairing: "修复期",
-      boundary_sensitive: "边界敏感", dependency_watch: "依赖观察",
-    },
-  },
-  trustLevel: { label: "信任等级", values: { low: "低", medium: "中", high: "高" } },
-  stability: {
-    label: "关系稳定性",
-    values: { new: "初始", warming: "升温", stable: "稳定", deepening: "加深", fragile: "脆弱", repairing: "修复中" },
-  },
-  boundaryMode: { label: "边界模式", values: { open: "开放", warm: "温暖", careful: "谨慎", firm: "坚定" } },
-  intimacyPermission: { label: "亲密度许可", values: { low: "低", medium: "中", high: "高" } },
-  pacing: {
-    label: "推进节奏",
-    values: { slow_down: "放慢", hold: "保持", advance_gently: "温和推进", repair_first: "优先修复" },
-  },
-  riskSignals: {
-    label: "风险信号",
-    values: {
-      low_history: "历史较少", dependency_risk: "依赖风险", boundary_testing: "边界测试",
-      conflict: "冲突", pulling_away: "逐渐疏远", sexual_boundary: "性边界", emotional_volatility: "情绪波动",
-    },
-  },
-  route: {
-    label: "情绪路由",
-    values: {
-      light_companion: "轻松陪伴", warm_comfort: "温暖安慰", deep_comfort: "深度安慰",
-      playful_flirt: "轻松调侃", calm_deescalation: "平静降温", relationship_repair: "关系修复",
-      gentle_clarification: "温和澄清", quiet_presence: "安静陪伴", practical_support: "实际支持",
-    },
-  },
-  responseLength: { label: "回复长度", values: { very_short: "极短", short: "简短", medium: "适度展开", long: "较长" } },
-  policy: {
-    label: "回复策略",
-    values: {
-      quiet_presence: "安静陪伴", warm_companion: "温暖陪伴", deep_empathy: "深度共情",
-      playful_flirt: "轻松调侃", calm_boundary: "平静设边界", relationship_repair: "关系修复",
-      gentle_clarify: "温和澄清", practical_support: "实际支持", roleplay_flow: "角色扮演推进",
-      memory_ack: "记忆确认",
-    },
-  },
-  rhythm: { label: "表达节奏", values: { still: "停留", soft: "柔和", natural: "自然", lively: "活跃", focused: "聚焦" } },
-  openingMove: {
-    label: "开场动作",
-    values: { acknowledge: "回应确认", comfort: "安慰", mirror: "镜像情绪", apologize: "道歉", play: "轻松互动", answer: "回答", clarify: "澄清", set_boundary: "设置边界" },
-  },
-  intimacyLevel: { label: "表达亲密度", values: { low: "低", medium: "中", high: "高" } },
-  allowedMoves: {
-    label: "允许动作",
-    values: { validate_feeling: "确认感受", mirror_emotion: "镜像情绪", offer_presence: "表达陪伴", ask_one_question: "追问一个问题", give_one_suggestion: "给一条建议", give_two_suggestions: "给两条建议", light_tease: "轻微调侃", use_pet_name: "使用昵称", repair_misunderstanding: "修复误解", continue_roleplay: "继续角色扮演", acknowledge_memory: "确认记忆", set_soft_boundary: "设置温和边界" },
-  },
-  forbiddenMoves: {
-    label: "禁止动作",
-    values: { lecture: "说教", over_explain: "过度解释", multiple_questions: "连续追问", premature_advice: "过早给建议", intense_flirt: "过度暧昧", diagnose_user: "擅自诊断", take_sides_aggressively: "激化对立", pressure_to_disclose: "施加披露压力", promise_real_world_action: "承诺现实行动", expose_internal_labels: "暴露内部标签" },
-  },
-  status: { label: "检查状态", values: { pass: "通过", warn: "警告", fail: "失败" } },
-  memoryWriteMode: { label: "记忆写入方式", values: { background: "后台异步处理" } },
-};
-
-function EnumHint({ fieldKey }: { fieldKey: string }) {
+function ProcessHelpHint({ help, helpKey, currentValue }: {
+  help: ProcessHelp;
+  helpKey: string;
+  currentValue?: unknown;
+}) {
   const [open, setOpen] = useState(false);
-  const info = enumCatalog[fieldKey];
-  if (!info) return null;
+  const selected = new Set(Array.isArray(currentValue) ? currentValue : [String(currentValue ?? "")]);
   return <Tooltip open={open} onOpenChange={setOpen}>
-      <TooltipTrigger asChild>
+    <TooltipTrigger asChild>
       <button
         type="button"
         className="process-enum-hint"
-        aria-label={`查看${info.label}的完整枚举`}
+        data-process-help={helpKey}
+        aria-label={`了解${help.label}`}
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
+            event.stopPropagation();
             setOpen(false);
           }
         }}
       >
         <span aria-hidden="true">?</span>
       </button>
-      </TooltipTrigger>
-      <TooltipContent
-        side="top"
-        align="start"
-        sideOffset={8}
-        collisionPadding={12}
-        className="process-enum-tooltip"
-      >
-        <strong>{info.label}的完整枚举</strong>
-        {Object.values(info.values).map((label) => <span className="process-enum-value" key={label}><em>{label}</em></span>)}
-      </TooltipContent>
+    </TooltipTrigger>
+    <TooltipContent
+      side="top"
+      align="start"
+      sideOffset={8}
+      collisionPadding={12}
+      className="process-enum-tooltip"
+      data-process-help-content={helpKey}
+    >
+      <strong>{help.label}说明</strong>
+      <p>{help.description}</p>
+      {help.values && <div className="process-help-options" tabIndex={0} role="region" aria-label={`${help.label}的取值说明`}>
+        {Object.entries(help.values).map(([value, [label, description]]) => <span className="process-enum-value" data-current={selected.has(value)} key={value}>
+          <em>{label}{selected.has(value) ? "（当前）" : ""}</em>
+          <span>{description}</span>
+        </span>)}
+      </div>}
+    </TooltipContent>
   </Tooltip>;
 }
 
 function processStatusLabel(status: ConversationProcessEvent["status"]) {
   return status === "completed" ? "已完成" : status === "failed" ? "异常" : status === "canceled" ? "已中断" : status === "skipped" ? "已跳过" : status === "started" ? "已开始" : "处理中";
-}
-
-function processValue(value: unknown) {
-  if (Array.isArray(value)) return value.length ? value.join("、") : "[]";
-  if (value === null) return "null";
-  if (typeof value === "boolean") return value ? "true" : "false";
-  return String(value);
 }
 
 function ProcessInspector({ trace, open, onOpenChange }: {
@@ -343,6 +200,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
   }, [selectedStage]);
   const completed = trace.order.filter((stage) => trace.nodes[stage]?.status === "completed").length;
   const abnormal = trace.order.filter((stage) => ["failed", "canceled"].includes(trace.nodes[stage]?.status ?? "")).length;
+  const pending = trace.order.some((stage) => ["started", "running"].includes(trace.nodes[stage]?.status ?? ""));
   const active = trace.nodes[selectedStage] ?? trace.nodes[trace.order.at(-1) ?? ""];
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="process-inspector" showCloseButton={false}>
@@ -354,7 +212,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
         <DialogClose asChild><button className="icon-button" aria-label="关闭处理详情"><X size={19} /></button></DialogClose>
       </header>
       <div className="process-inspector-summary">
-        <span className={abnormal ? "process-summary-danger" : "process-summary-ok"}>{abnormal ? "存在异常" : "处理完成"}</span>
+        <span className={abnormal ? "process-summary-danger" : "process-summary-ok"}>{abnormal ? "存在异常" : pending ? "仍在处理" : "处理完成"}</span>
         <span>{trace.order.length} 个阶段</span>
         <span>{completed} 个完成</span>
       </div>
@@ -370,6 +228,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
                 <button
                   type="button"
                   className={`process-step-tab process-step-tab-${node.status}`}
+                  data-process-stage={stage}
                   data-selected={selectedStage === stage}
                   onClick={() => setSelectedStage(stage)}
                   onKeyDown={(event) => {
@@ -393,7 +252,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
             <header className="process-detail-panel-header">
               <div>
                 <span className="process-detail-eyebrow">第 {trace.order.indexOf(active.stage) + 1} 步 / 共 {trace.order.length} 步</span>
-                <h3>{processLabels[active.stage] ?? active.title}</h3>
+                <h3>{processLabels[active.stage] ?? active.title}<ProcessHelpHint key={active.stage} help={processStageHelp[active.stage]} helpKey={`stage-${active.stage}`} /></h3>
                 <p>{processStageDescriptions[active.stage] ?? active.summary}</p>
               </div>
               <div className={`process-detail-status process-detail-status-${active.status}`}><span>{processStatusLabel(active.status)}</span>{active.durationMs !== undefined && <code>{active.durationMs} ms</code>}</div>
@@ -406,7 +265,7 @@ function ProcessInspector({ trace, open, onOpenChange }: {
             </div> : null}
             {active.details?.fields?.length ? <div className="process-fields">
               {active.details.fields.map((field) => <div className="process-field" key={field.key}>
-                <div className="process-field-readable"><span>{field.label}</span><span className="process-field-display process-field-value">：{processValue(field.displayValue ?? field.value)}</span><EnumHint fieldKey={field.key} /></div>
+                <div className="process-field-readable"><span>{getProcessFieldHelp(field.key).label}</span><span className="process-field-display process-field-value">：{formatProcessFieldValue(field)}</span><ProcessHelpHint help={getProcessFieldHelp(field.key)} helpKey={field.key} currentValue={field.value} /></div>
                 {field.description && <small>{field.description}</small>}
               </div>)}
             </div> : <p className="process-inspector-conclusion">{active.details?.conclusion ?? "暂无更多公开字段。"}</p>}
@@ -453,6 +312,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const processTraceRef = useRef(emptyProcessTrace);
   const [processDialogOpen, setProcessDialogOpen] = useState(false);
   const [processDialogTrace, setProcessDialogTrace] = useState<ProcessTrace | null>(null);
+  const [processDialogMessageId, setProcessDialogMessageId] = useState<string | null>(null);
   const [localLlmConfig, setLocalLlmConfig] = useState<LocalLlmConfig | null>(() => readLocalLlmConfig());
   const [skillPopoverOpen, setSkillPopoverOpen] = useState(false);
   const [skillSearch, setSkillSearch] = useState("");
@@ -460,9 +320,12 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [skillCatalog, setSkillCatalog] = useState<SkillCatalogItem[]>([]);
   const [skillCatalogLoading, setSkillCatalogLoading] = useState(false);
   const [permissionGrants, setPermissionGrants] = useState<SkillPermissionGrant[]>([]);
-  const [permissionLoading, setPermissionLoading] = useState(false);
+  const [permissionLoading, setPermissionLoading] = useState(true);
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [permissionError, setPermissionError] = useState("");
+  const [skillState, setSkillState] = useState<SkillSessionsResponse | null>(null);
+  const [skillStateError, setSkillStateError] = useState("");
+  const [cancellingSkill, setCancellingSkill] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [retryNotice, setRetryNotice] = useState("");
   const syncFinished = useRef(0);
@@ -546,6 +409,8 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   });
   const historyAnchor = useHistoryScrollAnchor(scrollContext, messages);
   const streaming = status === "submitted" || status === "streaming";
+  const pendingMemoryKey = messages.filter((message) => message.metadata?.memoryWrite?.status === "queued")
+    .map((message) => `${message.id}:${message.metadata!.memoryWrite!.updatedAtMs}`).join("|");
   const busy = streaming || creating;
   const replaceProcessTrace = useCallback((next: ProcessTrace) => {
     processTraceRef.current = next;
@@ -592,13 +457,29 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       .finally(() => setSkillCatalogLoading(false));
   }, [skillCatalog.length, skillCatalogLoading, skillPopoverOpen]);
   useEffect(() => {
-    if (!permissionPopoverOpen) return;
+    if (!visible) return;
+    const controller = new AbortController();
     setPermissionError("");
     setPermissionLoading(true);
-    void getSkillPermissions().then((data) => setPermissionGrants(data.grants))
-      .catch((error) => setPermissionError(error instanceof Error ? error.message : "读取权限失败"))
-      .finally(() => setPermissionLoading(false));
-  }, [permissionPopoverOpen]);
+    void getSkillPermissions(controller.signal).then((data) => {
+      if (!controller.signal.aborted) setPermissionGrants(data.grants);
+    }).catch((error) => {
+      if (!controller.signal.aborted) setPermissionError(error instanceof Error ? error.message : "读取权限失败");
+    }).finally(() => {
+      if (!controller.signal.aborted) setPermissionLoading(false);
+    });
+    return () => controller.abort();
+  }, [permissionPopoverOpen, visible, syncRequested]);
+  useEffect(() => {
+    if (!visible || !documentVisible || streaming || !conversationId.current) return;
+    const controller = new AbortController();
+    void getSkillSessions(false, controller.signal, conversationId.current).then((data) => {
+      if (!controller.signal.aborted) { setSkillState(data); setSkillStateError(""); }
+    }).catch((error) => {
+      if (!controller.signal.aborted) setSkillStateError(error instanceof Error ? error.message : "读取任务进度失败");
+    });
+    return () => controller.abort();
+  }, [visible, documentVisible, streaming, syncRequested]);
   useEffect(() => {
     const sync = () => setLocalLlmConfig(readLocalLlmConfig());
     window.addEventListener(localLlmConfigChangedEventName, sync);
@@ -616,6 +497,12 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       });
     };
     window.addEventListener("cow:select-skill", selectSkill);
+    const requestedSkill = new URLSearchParams(window.location.search).get("skill");
+    if (requestedSkill && chatSkillCommands.some((skill) => skill.id === requestedSkill)) {
+      setDraft(`/${requestedSkill} `);
+      setSkillMenuDismissed(true);
+      textarea.current?.focus();
+    }
     return () => window.removeEventListener("cow:select-skill", selectSkill);
   }, []);
   useEffect(() => {
@@ -670,6 +557,24 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     });
     return () => controller.abort();
   }, [careEvents, streaming, visible, documentVisible, syncRequested, setMessages, onUpdated]);
+  useEffect(() => {
+    if (!pendingMemoryKey || streaming || !documentVisible || !conversationId.current) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const fresh = await getConversation(conversationId.current!, undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setMessages((current) => mergeThreadMessages(current, fresh.messages));
+        const pending = fresh.messages.some((message) => message.memoryWrite?.status === "queued");
+        if (pending) timer = setTimeout(() => void refresh(), 1500);
+      } catch {
+        if (!controller.signal.aborted) timer = setTimeout(() => void refresh(), 3000);
+      }
+    };
+    timer = setTimeout(() => void refresh(), 1000);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [pendingMemoryKey, streaming, documentVisible, setMessages]);
 
   async function submitFeedback(
     message: ThreadMessage,
@@ -763,8 +668,35 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     setSkillPopoverOpen(false);
   }
   const memoryPermissionEnabled = permissionGrants.some((grant) =>
-    grant.permission === "memory:read" && grant.scopeType === "user" && grant.status === "active",
+    grant.skillId === "memory-recall" && grant.permission === "memory:read" && grant.scopeType === "user" && grant.status === "active",
   );
+  const selectedSkillId = /^\/(?:skill\s+)?([a-z0-9-]+)\b/iu.exec(draft.trim())?.[1];
+  const selectedSkill = chatSkillCommands.find((skill) => skill.id === selectedSkillId);
+  const activeSkillSession = skillState?.sessions.find((session) =>
+    session.conversationId === conversationId.current &&
+    (session.status === "active" || session.status === "waiting_user"),
+  );
+  const displayedPlanningSession = activeSkillSession ?? skillState?.sessions.find((session) =>
+    session.conversationId === conversationId.current && session.planning?.plan,
+  );
+  const lastSkillRun = skillState?.runs[0];
+  async function cancelActiveSkill() {
+    if (!activeSkillSession || busy || cancellingSkill) return;
+    setCancellingSkill(true);
+    try {
+      await cancelSkillSession(activeSkillSession.id);
+      setSkillState((current) => current ? {
+        ...current,
+        sessions: current.sessions.filter((session) => session.id !== activeSkillSession.id),
+      } : current);
+      setSyncRequested((current) => current + 1);
+      onUpdated();
+    } catch (error) {
+      setSkillStateError(error instanceof Error ? error.message : "取消任务失败");
+    } finally {
+      setCancellingSkill(false);
+    }
+  }
   async function toggleMemoryPermission() {
     if (permissionSaving) return;
     setPermissionSaving(true);
@@ -853,7 +785,21 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     { icon: Leaf, title: "聊聊最近的考试", text: "最近考试有点多，你是不是也有压力？" },
     { icon: MessageCircle, title: "问问奶奶近况", text: "奶奶今天怎么样？你有没有和她聊会儿？" },
   ];
+  const dialogMessage = messages.find((message) => message.id === (processDialogMessageId ?? processOwnerId.current));
+  const dialogTrace = withMemoryWriteSummary(
+    processDialogTrace ?? processTrace,
+    dialogMessage?.metadata?.memoryWrite,
+    dialogMessage?.id ?? "memory-result",
+  );
   const composer = <div className={`composer-area ${empty ? "composer-empty" : ""}`}>
+    {displayedPlanningSession && <section className="composer-task" aria-label="当前多轮任务" aria-live="polite">
+      <div className="composer-task-heading"><Activity size={15} /><strong>{displayedPlanningSession.skillName}</strong><span>{skillStepLabels[displayedPlanningSession.currentStep] ?? "等待你的回答"}</span>{activeSkillSession && <button type="button" className="text-link" disabled={busy || cancellingSkill} onClick={() => void cancelActiveSkill()}>{cancellingSkill ? "正在取消" : "取消任务"}</button>}</div>
+      {activeSkillSession?.pendingQuestion && <p>{activeSkillSession.pendingQuestion}</p>}
+      <GoalPlanDetails session={displayedPlanningSession} disabled={busy} onSend={(text) => void submit(text)} onCompose={(prefix) => { setDraft(prefix); textarea.current?.focus(); }} />
+      {activeSkillSession && <small>在下方直接回答即可继续；手动选择其他技能时保留当前进度。</small>}
+    </section>}
+    {lastSkillRun && <p className="composer-skill-result" role="status">最近技能记录：{skillKindLabels[lastSkillRun.skillKind]} · {skillNames[lastSkillRun.skillId] ?? "聊天技能"} · {skillRunStatusLabels[lastSkillRun.status] ?? "已记录"}</p>}
+    {skillStateError && <p className="composer-popover-error" role="alert">{skillStateError}<button type="button" className="text-link" onClick={() => setSyncRequested((current) => current + 1)}>重新读取任务</button></p>}
     <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <label id="chat-input-label" className="sr-only" htmlFor="chat-input">给周野的消息</label>
       {skillMenuVisible && <div id="skill-command-menu" className="skill-command-menu" role="listbox" aria-label="选择 Skill">
@@ -881,6 +827,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         </button>)}
         <div className="skill-command-menu-hint">↑↓ 选择 · Enter 确认 · Esc 关闭</div>
       </div>}
+      {selectedSkill && <div className="composer-skill-hint" role="status"><strong>{selectedSkill.kindLabel} · {selectedSkill.name}</strong><span>{skillUsageHints[selectedSkill.kind]}</span>{selectedSkill.kind === "tool" && <span>{permissionLoading ? "正在读取授权状态…" : memoryPermissionEnabled ? "读取权限已授权。" : "尚未授权，请先打开下方权限设置。"}</span>}</div>}
       <div
         role="combobox"
         aria-labelledby="chat-input-label"
@@ -924,7 +871,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             <Popover open={skillPopoverOpen} onOpenChange={(open) => { setSkillPopoverOpen(open); if (!open) setSkillSearch(""); }}>
             <PopoverTrigger asChild><button type="button" className="composer-skill-trigger" aria-label="打开技能选择" aria-expanded={skillPopoverOpen}><Plus size={16} /><span>技能</span></button></PopoverTrigger>
             <PopoverContent className="skill-popover">
-              <div className="composer-popover-heading"><div><strong>选择技能</strong><span>决定这一轮怎么聊</span></div><span className="composer-popover-kicker">+</span></div>
+              <div className="composer-popover-heading"><div><strong>选择技能</strong><span>选择后填写消息并发送</span></div><span className="composer-popover-kicker">+</span></div>
                 <label className="skill-popover-search"><Search size={14} /><input aria-label="搜索技能" placeholder="搜索技能或用途" value={skillSearch} onChange={(event) => setSkillSearch(event.target.value)} /></label>
                 <div className="skill-popover-list" aria-busy={skillCatalogLoading}>
                   {skillCatalogLoading ? <p className="composer-popover-loading">正在读取技能…</p> : filteredSkillCatalog.length === 0 ? <p className="composer-popover-loading">没有匹配的技能</p> : filteredSkillCatalog.map((skill) =>
@@ -939,10 +886,10 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             </PopoverContent>
           </Popover>
           <Popover open={permissionPopoverOpen} onOpenChange={setPermissionPopoverOpen}>
-            <PopoverTrigger asChild><button type="button" className={`composer-permission-trigger ${memoryPermissionEnabled ? "is-authorized" : ""}`} aria-label="打开权限设置" aria-expanded={permissionPopoverOpen}><KeyRound size={14} /><span>{memoryPermissionEnabled ? "已授权" : "权限"}</span></button></PopoverTrigger>
+            <PopoverTrigger asChild><button type="button" className={`composer-permission-trigger ${memoryPermissionEnabled ? "is-authorized" : ""}`} aria-label="打开权限设置" aria-expanded={permissionPopoverOpen}><KeyRound size={14} /><span>{permissionLoading ? "读取中" : permissionError ? "权限待确认" : memoryPermissionEnabled ? "已授权" : "权限"}</span></button></PopoverTrigger>
             <PopoverContent className="permission-popover">
-              <div className="composer-popover-heading"><div><strong>权限</strong><span>仅控制受控技能的数据访问</span></div><KeyRound size={16} /></div>
-              <div className="permission-popover-row"><div><strong>读取长期记忆</strong><small>允许记忆检索在当前回复中读取有效长期记忆。</small></div><button type="button" className={`permission-switch ${memoryPermissionEnabled ? "is-on" : ""}`} role="switch" aria-label="授权读取长期记忆" aria-checked={memoryPermissionEnabled} disabled={permissionSaving || permissionLoading} onClick={() => void toggleMemoryPermission()}><span /></button></div>
+              <div className="composer-popover-heading"><div><strong>权限</strong><span>控制聊天和记忆检索读取已保存的长期记忆</span></div><KeyRound size={16} /></div>
+              <div className="permission-popover-row"><div><strong>读取长期记忆</strong><small>关闭后不读取已保存的长期记忆；当前对话和会话摘要仍会保留。家庭记忆总开关也需要开启。</small></div><button type="button" className={`permission-switch ${memoryPermissionEnabled ? "is-on" : ""}`} role="switch" aria-label="授权读取长期记忆" aria-checked={memoryPermissionEnabled} disabled={permissionSaving || permissionLoading || Boolean(permissionError)} onClick={() => void toggleMemoryPermission()}><span /></button></div>
               {permissionLoading && <p className="composer-popover-loading">正在读取权限…</p>}
               {permissionError && <p className="composer-popover-error">{permissionError}</p>}
               <button type="button" className="skill-popover-manage" onClick={() => { setPermissionPopoverOpen(false); onOpenSkills?.(); }}>打开完整权限管理</button>
@@ -1011,14 +958,16 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             ? processTrace
             : traceByMessageId[message.id];
           const archivedTraces = traceArchives[message.id] ?? [];
-          const dialogTrace = (messageTrace?.order.length ? messageTrace : archivedTraces.at(-1)) ?? null;
+          const baseTrace = (messageTrace?.order.length ? messageTrace : archivedTraces.at(-1)) ?? emptyProcessTrace;
+          const messageDialogTrace = withMemoryWriteSummary(baseTrace, message.metadata?.memoryWrite, message.id);
           const avatar = <div className="assistant-avatar-core"><CowMark /></div>;
           return <article className={`chat-message ${message.role === "user" ? "user-message" : "assistant-message"}`} key={message.id} data-message-id={persistedId ?? message.id} data-message-status={message.metadata?.status ?? (generating ? "streaming" : "pending")} aria-label={message.role === "user" ? "你的消息" : "周野的回复"}>
             {message.role === "assistant" && (
-              dialogTrace
+              messageDialogTrace.order.length > 0
                 ? <Tooltip><TooltipTrigger asChild>
               <button type="button" className="assistant-avatar-column process-details-trigger" aria-label="查看本轮处理详情" onClick={() => {
-                setProcessDialogTrace(dialogTrace);
+                setProcessDialogTrace(baseTrace);
+                setProcessDialogMessageId(message.id);
                 setProcessDialogOpen(true);
               }}>
                 {avatar}
@@ -1112,6 +1061,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
           {processTrace.order.length > 0 ? <Tooltip><TooltipTrigger asChild>
             <button type="button" className="assistant-avatar-column process-details-trigger" aria-label="查看本轮处理详情" onClick={() => {
               setProcessDialogTrace(processTrace);
+              setProcessDialogMessageId(null);
               setProcessDialogOpen(true);
             }}>
               <div className="assistant-avatar-core"><CowMark /></div>
@@ -1125,9 +1075,9 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       <ConversationScrollButton aria-label="回到最新消息" className="scroll-bottom-button" />
     </Conversation>
     {composer}
-    <ProcessInspector trace={processDialogTrace ?? processTrace} open={processDialogOpen} onOpenChange={(open) => {
+    <ProcessInspector trace={dialogTrace} open={processDialogOpen} onOpenChange={(open) => {
       setProcessDialogOpen(open);
-      if (!open) setProcessDialogTrace(null);
+      if (!open) { setProcessDialogTrace(null); setProcessDialogMessageId(null); }
     }} />
   </div>;
 }

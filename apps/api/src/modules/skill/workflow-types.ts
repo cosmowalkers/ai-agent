@@ -1,18 +1,30 @@
-import type { SkillManifest, SkillScope } from "@repo/contracts";
+import type { GoalPlanDraft, GoalPlanningSummary, SkillManifest, SkillScope } from "@repo/contracts";
 
 export type WorkflowStep =
   | "collect_goal"
   | "collect_horizon"
   | "collect_constraints"
   | "collect_success_criteria"
-  | "build_plan";
+  | "build_plan"
+  | "review_plan"
+  | "track_progress"
+  | "completed";
 
-export type LongTermGoalPlanningState = {
-  goal: string | null;
-  horizon: string | null;
-  constraints: string | null;
-  successCriteria: string | null;
+export type LongTermGoalPlanningState = GoalPlanningSummary & {
   currentStep: WorkflowStep;
+  lastResponseText: string | null;
+};
+
+export type PlanningFacts = {
+  goal?: string | null;
+  horizon?: string | null;
+  constraints?: string | null;
+  successCriteria?: string | null;
+};
+
+export type PlanningServices = {
+  interpret?: (state: LongTermGoalPlanningState, text: string, signal: AbortSignal) => Promise<PlanningFacts>;
+  generate: (state: LongTermGoalPlanningState, feedback: string, signal: AbortSignal) => Promise<GoalPlanDraft>;
 };
 
 export type WorkflowTurnInput = {
@@ -20,6 +32,8 @@ export type WorkflowTurnInput = {
   userText: string;
   isNewSession: boolean;
   signal: AbortSignal;
+  services?: PlanningServices;
+  nowMs?: number;
 };
 
 export type WorkflowTurnOutput = {
@@ -27,7 +41,9 @@ export type WorkflowTurnOutput = {
   currentStep: WorkflowStep;
   pendingQuestion: string | null;
   systemInstruction: string;
-  completionStatus: "waiting_user" | "completed";
+  completionStatus: "active" | "waiting_user" | "completed";
+  responseText: string;
+  handled: boolean;
 };
 
 export type WorkflowSkillDefinition = {

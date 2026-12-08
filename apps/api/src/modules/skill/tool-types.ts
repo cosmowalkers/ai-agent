@@ -24,4 +24,5 @@ export type ToolSkillDefinition<I = unknown, O = unknown> = {
   buildInput: (context: ToolSkillContext) => I;
   execute: (context: ToolSkillContext, input: I) => Promise<O>;
   buildSystemInstruction: (output: O) => string;
+  buildUserResponse: (output: O) => string;
 };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
-import { Brain, Check, ChevronDown, Heart, KeyRound, LoaderCircle, Palette, Save, Send, Trash2, X } from "lucide-react";
+import { Brain, Check, ChevronDown, Heart, KeyRound, LoaderCircle, Palette, RotateCcw, Save, Send, Trash2, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import type { AgentCareEvent, AgentCareScene, AgentMemory, UpsertAgentCarePlanRequest } from "@repo/contracts";
 import { ThemeSelector } from "@/providers/theme-provider";
@@ -91,6 +91,8 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
   const [memoryPending, setMemoryPending] = useState(false);
   const [memoryError, setMemoryError] = useState("");
   const [memoryNotice, setMemoryNotice] = useState("");
+  const [memoryRefreshing, setMemoryRefreshing] = useState(false);
+  const memoryRefreshAbort = useRef<AbortController | null>(null);
   const [careDraft, setCareDraft] = useState<UpsertAgentCarePlanRequest | null>(null);
   const [carePending, setCarePending] = useState(false);
   const [careError, setCareError] = useState("");
@@ -118,8 +120,13 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
   const careReady = !!carePlan.data && !!agentId;
   const careEvents = events.data?.events ?? [];
   const refreshMemoryFirstPage = useCallback(async () => {
+    memoryRefreshAbort.current?.abort();
+    const controller = new AbortController();
+    memoryRefreshAbort.current = controller;
+    setMemoryRefreshing(true);
     try {
-      const firstPage = await getMemories();
+      const firstPage = await getMemories(undefined, controller.signal);
+      if (controller.signal.aborted) return;
       setMemoryError("");
       memoryPage.setData((current) => {
         const existing = current?.memories ?? [];
@@ -135,19 +142,22 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
         };
       });
     } catch (error) {
-      setMemoryError(error instanceof Error ? error.message : "读取失败");
+      if (!controller.signal.aborted) setMemoryError(error instanceof Error ? error.message : "读取失败");
+    } finally {
+      if (memoryRefreshAbort.current === controller) setMemoryRefreshing(false);
     }
   }, [memoryPage.setData]);
   useEffect(() => {
-    if (!open || !visited.includes("memory")) return;
-    // Memory extraction runs after the chat stream through waitUntil. Refresh
-    // a few times while the panel is open so a newly committed fact appears
-    // without requiring the user to close and reopen settings.
-    const timers = [1500, 4000, 9000].map((delay) =>
-      window.setTimeout(() => { void refreshMemoryFirstPage(); }, delay),
-    );
-    return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [open, visited, refreshMemoryFirstPage]);
+    if (!open || tab !== "memory" || memoryPending || deleteOpen) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const refresh = async () => {
+      if (document.visibilityState === "visible") await refreshMemoryFirstPage();
+      if (!stopped) timer = setTimeout(() => void refresh(), 2000);
+    };
+    timer = setTimeout(() => void refresh(), 1500);
+    return () => { stopped = true; clearTimeout(timer); memoryRefreshAbort.current?.abort(); };
+  }, [open, tab, memoryPending, deleteOpen, refreshMemoryFirstPage]);
   function setCareForm(update: (current: UpsertAgentCarePlanRequest) => UpsertAgentCarePlanRequest) {
     setCareDraft((current) => update(current ?? careForm));
     setCareNotice("");
@@ -214,6 +224,8 @@ function SettingsPanel({ open, onUpdated, onCareGenerated, onPendingChange }: {
             }}><span /></button>
         </div>
         <p className="settings-help">关闭后，周野不再读取或新增家庭记忆。删除一段对话不会清除独立保存的记忆，你可以在这里单独删除。</p>
+        <p className="settings-help">每轮完整回复后会在后台确认是否需要保存，处理可能需要几十秒。本页打开时会自动刷新；具体结果可在对应回复的流程详情中查看。</p>
+        <button className="text-link" type="button" disabled={memoryRefreshing || memoryPending || loading} onClick={() => void refreshMemoryFirstPage()}><RotateCcw size={14} className={memoryRefreshing ? "spinning" : undefined} />刷新记忆</button>
         {workspace.error && <div className="error-notice" role="alert">{workspace.error}<button className="text-link" disabled={workspace.loading} onClick={workspace.retry}>重新读取设置</button></div>}
         {memoryPage.error && <div className="error-notice" role="alert">{memoryPage.error}<button className="text-link" disabled={loading || memoryPending} onClick={memoryPage.retry}>重新读取记忆</button></div>}
         {memoryError && <div className="error-notice" role="alert">{memoryError}</div>}

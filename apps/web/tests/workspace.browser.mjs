@@ -179,6 +179,11 @@ try {
   browser("hover", `${completed} [aria-label="复制回复"]`);
   wait('document.querySelector(\'[data-slot="tooltip-content"] .tooltip-arrow\')');
   check('(() => { const arrow = document.querySelector(\'[data-slot="tooltip-content"] .tooltip-arrow\'); const polygon = arrow?.querySelector("polygon"); return Boolean(arrow && polygon && getComputedStyle(arrow).backgroundColor === "rgba(0, 0, 0, 0)" && polygon.getAttribute("points") === "0,0 30,0 15,10"); })()', "shared tooltip: bottom action arrow has no rectangular SVG background");
+  evaluate('document.documentElement.style.zoom = "1.25"');
+  browser("hover", `${completed} [aria-label="复制回复"]`);
+  wait('document.querySelector(\'[data-slot="tooltip-content"][data-side="top"] .tooltip-arrow\')');
+  check('(() => { const tip = document.querySelector(\'[data-slot="tooltip-content"][data-side="top"]\').getBoundingClientRect(); const arrow = document.querySelector(\'[data-slot="tooltip-content"] .tooltip-arrow\').getBoundingClientRect(); return tip.bottom - arrow.top >= 1 && arrow.bottom > tip.bottom; })()', "shared tooltip: arrow overlaps the surface at 125% zoom to prevent a subpixel seam");
+  evaluate('document.documentElement.style.removeProperty("zoom")');
   browser("press", "Escape");
   click(`${completed} [aria-label="这条回复有帮助"]`);
   wait(`${requests}.some(r => r.path.includes("/a0/feedback") && r.method === "DELETE") && !document.querySelector('[aria-label="这条回复有帮助"][aria-pressed="true"]')`);

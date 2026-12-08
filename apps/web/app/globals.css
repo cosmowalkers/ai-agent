@@ -494,7 +494,8 @@ html[data-theme="dark"] {
 .process-enum-hint > span:first-child { position: absolute; z-index: 1; }
 .process-enum-hint:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .process-enum-tooltip { display: grid; gap: 5px; width: min(290px, calc(100vw - 32px)); max-width: calc(100vw - 24px); max-height: min(300px, calc(100dvh - 32px)); box-sizing: border-box; overflow-x: hidden; overflow-y: auto; padding: 13px; border: 0; border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); color: var(--foreground); text-align: left; white-space: normal; overflow-wrap: anywhere; }
-.tooltip-arrow { display: block; background: transparent; }
+/* Overlap the surface to hide subpixel seams; Radix rotates the arrow wrapper. */
+.tooltip-arrow { display: block; background: transparent; transform: translateY(-1px); }
 .process-enum-tooltip .tooltip-arrow { background: transparent; color: var(--surface); fill: var(--surface); }
 .process-enum-tooltip strong { padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .process-enum-tooltip .process-enum-value { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 1.5; }

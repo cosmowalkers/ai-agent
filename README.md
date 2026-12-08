@@ -20,5 +20,3 @@ Verification: pnpm lint, pnpm check-types, pnpm test and pnpm build. The API bui
 Web login uses HttpOnly cookies and production same-origin /api forwarding. Chat turns have ownership checks, idempotency, streaming, cancellation, bounded provider requests and per-Agent memories. See apps/api/src/routes/README.md for the implemented routes.
 
 Deployment details: apps/web/README.md, apps/api/README.md and apps/admin/README.md. Web must include out/_worker.js and out/_routes.json on Pages; Admin requires a Next runtime. Database migration commands track D1 history and reject unbaselined raw-SQL installations before applying schema changes.
-
-The November 30, 2026 architecture review fixes and acceptance criteria are recorded in docs/review-fixes-20261130.md.

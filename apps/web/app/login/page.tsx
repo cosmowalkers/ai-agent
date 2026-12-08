@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
 import { loginByPassword } from "@/auth/auth-api";
+import { getLoginErrorMessage } from "@/auth/auth-messages";
 import { readClientSession } from "@/auth/client-session";
 import { CowBrand, CowMark } from "@/src/components/cow-brand";
 import { ThemeToggle } from "@/providers/theme-provider";
@@ -54,7 +55,7 @@ export default function LoginPage() {
               setPhase("opening");
               router.replace("/chat");
             } catch (error) {
-              setError(error instanceof Error ? error.message : "登录失败，请重试");
+              setError(getLoginErrorMessage(error));
               setPhase("idle");
             }
           }}>

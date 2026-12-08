@@ -391,7 +391,7 @@ html[data-theme="dark"] {
 .process-details-trigger { cursor: pointer; }
 /* The reply is the page's main reading surface: 16px, per the type rule. */
 .message-body { --chat-copy-line-height: 24px; min-width: 0; overflow-wrap: anywhere; line-height: var(--chat-copy-line-height); font-size: 16px; }
-.assistant-message .message-body { --chat-copy-line-height: 25px; flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-top: 0; }
+.assistant-message .message-body { --chat-copy-line-height: 25px; flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding-top: 0; }
 .assistant-message[data-message-status="streaming"] .message-body { gap: 4px; }
 .reply-content { flex: none; height: auto; min-width: 0; line-height: 25px; }
 .reply-content p, .reply-content li { line-height: var(--chat-copy-line-height); }
@@ -406,8 +406,9 @@ html[data-theme="dark"] {
 .reply-content pre { margin: 10px 0; line-height: 22px; }
 .user-message { justify-content: flex-end; padding-left: 40px; }
 .user-message .message-body { max-width: 86%; padding: 11px 18px; border-radius: 17px 17px 4px 17px; background: var(--soft); white-space: pre-wrap; line-height: var(--chat-copy-line-height); }
-.message-actions { display: flex; flex: none; min-height: 44px; }
-.message-actions .icon-button { width: 44px; height: 44px; }
+.message-actions { display: flex; align-items: center; gap: 10px; flex: none; min-height: calc(1em + 4px); margin-top: -2px; }
+.message-actions .icon-button { width: calc(1em + 4px); height: calc(1em + 4px); padding: 2px; border-radius: 6px; }
+.message-actions .icon-button svg { width: 1em; height: 1em; }
 .message-actions .icon-button:hover:not(:disabled),
 .message-actions .icon-button:active:not(:disabled) {
   transform: none;
@@ -417,54 +418,22 @@ html[data-theme="dark"] {
    takes it out of the tab order and the a11y tree while gone. */
 .scroll-bottom-button { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted-ink); box-shadow: var(--shadow); transition: opacity var(--motion-panel) var(--motion-ease), translate var(--motion-panel) var(--motion-ease), visibility 0s, color 150ms var(--motion-ease), background-color 150ms var(--motion-ease), border-color 150ms var(--motion-ease), transform 150ms var(--motion-ease); }
 .scroll-bottom-button[data-hidden="true"] { opacity: 0; translate: -50% 10px; visibility: hidden; pointer-events: none; transition: opacity var(--motion-close) var(--motion-ease), translate var(--motion-close) var(--motion-ease), visibility 0s var(--motion-close), color 150ms var(--motion-ease), background-color 150ms var(--motion-ease), border-color 150ms var(--motion-ease), transform 150ms var(--motion-ease); }
-.message-actions[data-generating="false"] .copy-reply { animation: cow-content-in 160ms var(--motion-ease); }
 .copy-reply[data-copied="true"] { color: var(--brand); }
 /* Selected reads as "on" with the brand tint the process buttons already use,
    not the neutral hover tone, so the two states stay distinguishable. */
-.feedback-button[data-selected="true"] { color: var(--brand); background: var(--brand-soft); }
-/* The glyph span is remounted by a React key change, so selecting replays the
-   settle exactly once instead of on every re-render. */
+.feedback-button[data-selected="true"] { color: var(--brand); background: transparent; }
+.feedback-button[data-selected="true"] svg { fill: currentColor; }
 .feedback-glyph { display: inline-flex; }
-.feedback-button[data-selected="true"] .feedback-glyph { animation: cow-tap-in 220ms var(--motion-enter); }
 /* While a rating is in flight only the untouched sibling dims; dimming both is
    what made the click read as a flicker. */
 .feedback-button[data-pending="true"]:disabled { opacity: 1; }
-.copy-glyph { display: inline-flex; animation: cow-glyph-in 150ms var(--motion-enter); }
+.copy-glyph { display: inline-flex; }
 .message-body [data-streamdown="code-block-header"] { min-height: 56px; padding-right: 120px; }
 .message-body [data-streamdown="code-block-actions"] button { width: 44px; height: 44px; display: grid; place-items: center; }
 .message-body pre { max-width: 100%; overflow-x: auto; }
 .message-body a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
 .thinking { display: flex; align-items: center; gap: 12px; color: var(--muted-ink); font-size: 12px; }
 .thinking .cow-mark { width: 29px; height: 29px; }
-.process-trace { width: 100%; border: 1px solid var(--line); border-radius: 15px; background: color-mix(in oklch, var(--surface) 88%, var(--soft)); padding: 14px; overflow: hidden; }
-.process-trace-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted-ink); font-size: 11px; margin-bottom: 12px; }
-.process-trace-heading > span:first-child { color: var(--foreground); font-weight: 600; font-size: 12px; }
-.process-trace-heading-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.process-trace-collapse { min-height: 28px; padding: 0 7px; border: 0; border-radius: 7px; color: var(--muted-ink); background: transparent; font-size: 10px; }
-.process-trace-collapse:hover, .process-trace-collapse:focus-visible { color: var(--brand); background: var(--brand-soft); }
-.process-rail { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding: 2px 2px 8px; }
-.process-node { position: relative; flex: 0 0 148px; min-height: 67px; display: flex; align-items: flex-start; gap: 8px; border: 1px solid var(--line); border-radius: 11px; padding: 10px; text-align: left; background: var(--surface); color: var(--foreground); transition: border-color 150ms var(--motion-ease), transform 150ms var(--motion-ease), background-color 150ms var(--motion-ease); }
-.process-node:hover, .process-node:focus-visible { border-color: color-mix(in oklch, var(--brand) 55%, var(--line)); transform: translateY(-2px); }
-.process-node[data-selected="true"] { border-color: var(--brand); background: color-mix(in oklch, var(--brand) 8%, var(--surface)); }
-.process-node-icon { flex: 0 0 18px; width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; color: var(--muted-ink); font-size: 11px; line-height: 1; }
-.process-node-completed .process-node-icon { color: var(--brand); }
-.process-node-started .process-node-icon, .process-node-running .process-node-icon { color: var(--brand); animation: process-spin 1s linear infinite; }
-.process-node-failed .process-node-icon, .process-node-canceled .process-node-icon { color: var(--danger, #b44); }
-.process-node-copy { min-width: 0; display: grid; gap: 4px; }
-.process-node-copy strong { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.process-node-copy small { color: var(--muted-ink); font-size: 11px; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.process-detail { margin-top: 8px; border-left: 2px solid var(--brand); padding: 4px 4px 2px 12px; font-size: 13px; line-height: 1.7; }
-.process-detail > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.process-detail > div strong { font-size: 13px; }
-.process-detail > p { margin: 6px 0; }
-.process-status { color: var(--muted-ink); font-size: 11px; }
-.process-status-completed { color: var(--brand); }
-.process-status-failed, .process-status-canceled { color: var(--danger, #b44); }
-.process-detail dl { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
-.process-detail dt { color: var(--muted-ink); font-size: 11px; }
-.process-detail dd { margin: 0; }
-.process-trace-gap { margin: 4px 0 0; color: var(--muted-ink); font-size: 11px; }
-@keyframes process-spin { to { transform: rotate(360deg); } }
 .process-inline-status { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--muted-ink); font-size: 12px; line-height: 18px; padding: 0; }
 .process-inline-status svg { color: var(--brand); }
 .process-inline-status-row { gap: 12px; min-height: 29px; }
@@ -524,10 +493,11 @@ html[data-theme="dark"] {
 .process-enum-hint::before { content: ""; display: block; width: 10px; height: 10px; border: 1px solid currentColor; border-radius: 50%; }
 .process-enum-hint > span:first-child { position: absolute; z-index: 1; }
 .process-enum-hint:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.process-enum-tooltip { position: absolute; z-index: 20; top: calc(100% - 4px); left: 0; display: none; width: 290px; max-height: 300px; overflow-y: auto; padding: 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); color: var(--foreground); text-align: left; }
-.process-enum-hint:hover .process-enum-tooltip, .process-enum-hint:focus .process-enum-tooltip { display: grid; gap: 5px; }
+.process-enum-tooltip { display: grid; gap: 5px; width: min(290px, calc(100vw - 32px)); max-width: calc(100vw - 24px); max-height: min(300px, calc(100dvh - 32px)); box-sizing: border-box; overflow-x: hidden; overflow-y: auto; padding: 13px; border: 0; border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); color: var(--foreground); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.tooltip-arrow { display: block; background: transparent; }
+.process-enum-tooltip .tooltip-arrow { background: transparent; color: var(--surface); fill: var(--surface); }
 .process-enum-tooltip strong { padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 13px; }
-.process-enum-tooltip span { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 1.5; }
+.process-enum-tooltip .process-enum-value { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 1.5; }
 .process-enum-tooltip code { color: var(--muted-ink); }
 .process-enum-tooltip em { color: var(--brand); font-style: normal; }
 .load-more { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; font-size: 12px; color: var(--muted-ink); margin: 8px auto; padding-inline: 12px; border-radius: 10px; }
@@ -793,21 +763,11 @@ html[data-theme="dark"] .process-step-tab-completed .process-step-number {
 @keyframes cow-popover-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(2px); } }
 /* The kit tooltip ships colour classes but no motion of its own; give it the
    app's entrance and the 13px type floor. */
-[data-slot="tooltip-content"] { font-size: 13px; padding: 7px 10px; border-radius: 10px; animation: cow-menu-in 160ms var(--motion-ease); }
-[data-slot="tooltip-content"][data-state="closed"] { animation: cow-menu-out 120ms var(--motion-ease); }
-@keyframes cow-menu-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(2px); } }
-@keyframes cow-glyph-in { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
-/* Ends at exactly scale(1): motion.md allows no overshoot and no bounce. */
-@keyframes cow-tap-in { from { transform: scale(.72); } to { transform: scale(1); } }
+[data-slot="tooltip-content"] { font-size: 13px; padding: 7px 10px; border-radius: 10px; animation: cow-tooltip-in 120ms var(--motion-ease); }
+[data-slot="tooltip-content"][data-state="closed"] { animation: cow-tooltip-out 100ms var(--motion-ease); }
+@keyframes cow-tooltip-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cow-tooltip-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-  .sidebar-search-button:active, .search-result:active:not(:disabled), .settings-nav button:active { transform: scale(.98); }
-  /* motion.md: a press sinks 1px below rest and scales .985, over 90ms. The
-     :hover:active variant outranks the hover lift below, which is otherwise
-     equal in specificity and later in the file. */
-  .icon-button:active:not(:disabled), .icon-button:hover:active:not(:disabled) { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
-  /* Every control answers a press; the families below had hover or nothing. */
-  .text-link:active, .load-more:active:not(:disabled), .new-chat-button:active:not(:disabled), .starter-prompts button:active:not(:disabled), .history-row:active, .sidebar-blog:active, .theme-option:active, .care-scene:active { transform: scale(.985); transition-duration: 90ms; }
-  .scroll-bottom-button:active:not([data-hidden="true"]) { transform: translateY(1px) scale(.985); }
 }
 @media (hover: hover) and (pointer: fine) {
   .search-result:hover:not(:disabled), .settings-nav button:hover { background: var(--soft); color: var(--foreground); }
@@ -836,11 +796,9 @@ html[data-theme="dark"] .process-step-tab-completed .process-step-number {
 }
 @media (hover: hover) and (pointer: fine) {
   .button:hover:not(:disabled), .new-chat-button:hover:not(:disabled), .starter-prompts button:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(.97); }
-  .button:active:not(:disabled), .send-button:active:not(:disabled) { transform: translateY(1px) scale(.985); }
   .icon-button:hover:not(:disabled), .sidebar-search-button:hover, .history-row:hover, .load-more:hover { background: var(--soft); color: var(--foreground); }
   /* An icon button steps like any other button; transform only, so the 44px
      action row neither grows nor pushes the reply above it. */
-  .icon-button:hover:not(:disabled) { transform: translateY(-1px); }
   .send-button:hover:not(:disabled) { transform: translateY(-1px); }
   .theme-option:hover { border-color: color-mix(in oklch, var(--brand) 55%, var(--line)); color: var(--foreground); }
   .care-scene:hover { border-color: color-mix(in oklch, var(--brand) 45%, var(--line)); color: var(--foreground); }
@@ -855,6 +813,8 @@ html[data-theme="dark"] .process-step-tab-completed .process-step-number {
   .text-link:hover { text-decoration: underline; text-underline-offset: 5px; }
   .starter-prompts button:hover { background: var(--soft); border-color: var(--muted-ink); }
 }
+.feedback-button[data-selected="true"]:hover:not(:disabled),
+.feedback-button[data-selected="true"]:focus-visible { background: transparent; color: var(--brand); }
 @media (max-width: 1023px) {
   :root { --gutter: 24px; }
   .wrap { width: calc(100% - 64px); }
@@ -942,10 +902,6 @@ html[data-theme="dark"] .process-step-tab-completed .process-step-number {
   .assistant-avatar-column .assistant-avatar-core { margin-top: 0; }
   .user-message { padding-left: 28px; }
   .user-message .message-body { max-width: 94%; padding: 10px 14px; }
-  .process-trace { border-radius: 12px; padding: 11px; }
-  .process-node { flex-basis: 136px; min-height: 64px; }
-  .process-detail dl { grid-template-columns: 1fr; gap: 1px; }
-  .process-detail dd { margin-bottom: 6px; }
   .process-inspector { width: calc(100% - 24px); height: calc(100dvh - 24px); border-radius: 14px; }
   .process-inspector-header { padding: 18px 16px 14px 20px; }
   .process-inspector-header [data-slot="dialog-title"] { font-size: 18px; }
@@ -968,7 +924,6 @@ html[data-theme="dark"] .process-step-tab-completed .process-step-number {
   .process-fields { grid-template-columns: 1fr; margin-left: 0; }
   .process-inspector-summary-line, .process-inspector-conclusion { margin-left: 0; }
   .process-detail-panel-header { top: -16px; margin-top: -16px; padding-top: 16px; }
-  .message-actions .icon-button { height: 44px; width: 44px; }
   .mobile-sidebar-dialog { position: fixed; inset: 0 auto 0 0; width: min(310px, 85vw); max-width: none; height: 100dvh; translate: none; padding: 0; border: 0; border-radius: 0 16px 16px 0; gap: 0; display: block; background: var(--background); overflow: hidden; }
   .mobile-sidebar-dialog .chat-sidebar { width: 100%; }
   .cow-dropdown [role="menuitem"] { min-height: 44px; }
@@ -990,7 +945,7 @@ html[data-theme="dark"] .process-step-tab-completed .process-step-number {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; transition-delay: 0ms !important; animation-duration: .01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; }
   /* The kit's rule: colours still change and a press still shows, but nothing
      moves or scales. Hover lifts and press sinks are moves, so they go. */
-  .button:hover:not(:disabled), .new-chat-button:hover:not(:disabled), .starter-prompts button:hover:not(:disabled), .icon-button:hover:not(:disabled), .process-node:hover, .send-button:hover:not(:disabled) { transform: none; }
+  .button:hover:not(:disabled), .new-chat-button:hover:not(:disabled), .starter-prompts button:hover:not(:disabled), .icon-button:hover:not(:disabled), .send-button:hover:not(:disabled) { transform: none; }
   .button:active:not(:disabled), .new-chat-button:active:not(:disabled), .starter-prompts button:active:not(:disabled), .send-button:active:not(:disabled) { filter: brightness(.93); }
   .icon-button:active:not(:disabled), .sidebar-search-button:active, .search-result:active:not(:disabled), .settings-nav button:active, .history-row:active, .theme-option:active, .care-scene:active, .load-more:active:not(:disabled) { background: var(--line); }
   .text-link:active, .sidebar-blog:active { color: var(--foreground); }

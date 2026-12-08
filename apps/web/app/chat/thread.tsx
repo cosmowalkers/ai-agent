@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { ConversationProcessEventSchema, type ConversationProcessEvent, type SkillCatalogItem, type SkillPermissionGrant } from "@repo/contracts";
 import type { AgentCareEvent, AgentMessageFeedback, AgentMessageFeedbackReason, ConversationHistory } from "@repo/contracts";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StickToBottomContext } from "use-stick-to-bottom";
 import { Activity, ArrowUp, Check, ChevronUp, CircleCheck, CircleX, Copy, KeyRound, Leaf, LoaderCircle, MessageCircle, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Square, Sunrise, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { webApiUrl } from "@/lib/api-url";
@@ -277,109 +277,38 @@ const enumCatalog: Record<string, { label: string; values: Record<string, string
 };
 
 function EnumHint({ fieldKey }: { fieldKey: string }) {
-  const tooltipId = useId();
+  const [open, setOpen] = useState(false);
   const info = enumCatalog[fieldKey];
   if (!info) return null;
-  return <button
-    type="button"
-    className="process-enum-hint"
-    aria-label={`查看${info.label}的完整枚举`}
-    aria-describedby={tooltipId}
-  >
-    <span aria-hidden="true">?</span>
-    <span id={tooltipId} className="process-enum-tooltip" role="tooltip">
-      <strong>{info.label}的完整枚举</strong>
-      {Object.values(info.values).map((label) => <span key={label}><em>{label}</em></span>)}
-    </span>
-  </button>;
-}
-
-function ProcessRail({ trace, streaming }: { trace: ProcessTrace; streaming: boolean }) {
-  const [selected, setSelected] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  const [expandedAll, setExpandedAll] = useState(false);
-  const nodeRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const inspectedByUser = useRef(false);
-  const previousTurn = useRef<string | null>(trace.turnId);
-  useEffect(() => {
-    if (previousTurn.current === trace.turnId) return;
-    previousTurn.current = trace.turnId;
-    inspectedByUser.current = false;
-    setSelected(null);
-    setCollapsed(false);
-    setExpandedAll(false);
-  }, [trace.turnId]);
-  useEffect(() => {
-    if (inspectedByUser.current) return;
-    const current = trace.order.at(-1);
-    if (current) {
-      nodeRefs.current[current]?.scrollIntoView({
-        block: "nearest",
-        inline: "nearest",
-        behavior: "smooth",
-      });
-    }
-  }, [trace.order, trace.nodes]);
-  const active = selected ? trace.nodes[selected] : trace.nodes[trace.order.at(-1) ?? ""];
-  if (trace.order.length === 0) return null;
-  return <section className="process-trace" aria-label="本轮对话处理过程">
-    <div className="process-trace-heading">
-      <span>{streaming ? "周野正在想一想" : "这句话是这样接住的"}</span>
-      <span className="process-trace-heading-actions">
-        <span>{trace.order.length} 个节点</span>
-        <button type="button" className="process-trace-collapse" aria-expanded={!collapsed} onClick={() => {
-          inspectedByUser.current = true;
-          setCollapsed((value) => !value);
-        }}>
-          {collapsed ? "展开流程" : "收起流程"}
-        </button>
-        {!collapsed && <button type="button" className="process-trace-collapse" aria-expanded={expandedAll} onClick={() => {
-          inspectedByUser.current = true;
-          setExpandedAll((value) => !value);
-        }}>
-          {expandedAll ? "收起详情" : "展开全部"}
-        </button>}
-      </span>
-    </div>
-    {!collapsed && <div className="process-rail" role="list" aria-label="处理阶段">
-      {trace.order.map((stage) => {
-        const node = trace.nodes[stage]!;
-        return <button
-          type="button"
-          ref={(element) => { nodeRefs.current[stage] = element; }}
-          className={`process-node process-node-${node.status}`}
-          data-selected={selected === stage}
-          aria-pressed={selected === stage}
-          aria-label={`${processLabels[stage] ?? node.title}，${processStatusLabel(node.status)}`}
-          key={stage}
-          onClick={() => {
-            inspectedByUser.current = true;
-            setSelected((value) => value === stage ? null : stage);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              setSelected(null);
-              setCollapsed(true);
-            }
-          }}
-        >
-          <span className="process-node-icon" aria-hidden="true">{node.status === "completed" ? "✓" : node.status === "started" || node.status === "running" ? "◌" : node.status === "skipped" ? "–" : "!"}</span>
-          <span className="process-node-copy"><strong>{processLabels[stage] ?? node.title}</strong><small>{node.summary}</small></span>
-        </button>;
-      })}
-    </div>}
-    {!collapsed && trace.missingSequences.length > 0 && <p className="process-trace-gap" role="status">部分过程事件仍在等待补齐，已按当前收到的顺序展示。</p>}
-    {!collapsed && (expandedAll ? trace.order.map((stage) => trace.nodes[stage]!) : active ? [active] : []).map((node) => <div className="process-detail" key={node.stage}>
-      <div><strong>{processLabels[node.stage] ?? node.title}</strong><span className={`process-status process-status-${node.status}`}>{node.status === "completed" ? "已完成" : node.status === "skipped" ? "已跳过" : node.status === "failed" ? "已降级" : node.status === "canceled" ? "已中断" : "进行中"}</span></div>
-      <p>{node.details?.conclusion ?? node.summary}</p>
-      {(node.details?.observed?.length || node.details?.planned?.length || node.details?.avoid?.length) ? <dl>
-        {node.details?.observed?.length ? <><dt>我观察到</dt><dd>{node.details.observed.join("；")}</dd></> : null}
-        {node.details?.planned?.length ? <><dt>我准备</dt><dd>{node.details.planned.join("；")}</dd></> : null}
-        {node.details?.avoid?.length ? <><dt>我会避免</dt><dd>{node.details.avoid.join("；")}</dd></> : null}
-      </dl> : null}
-    </div>)}
-  </section>;
+  return <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+      <button
+        type="button"
+        className="process-enum-hint"
+        aria-label={`查看${info.label}的完整枚举`}
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            setOpen(false);
+          }
+        }}
+      >
+        <span aria-hidden="true">?</span>
+      </button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionPadding={12}
+        className="process-enum-tooltip"
+      >
+        <strong>{info.label}的完整枚举</strong>
+        {Object.values(info.values).map((label) => <span className="process-enum-value" key={label}><em>{label}</em></span>)}
+      </TooltipContent>
+  </Tooltip>;
 }
 
 function processStatusLabel(status: ConversationProcessEvent["status"]) {
@@ -1069,23 +998,27 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         {messages.map((message, index) => {
           const text = textOf(message);
           const failed = message.metadata?.status === "failed";
-          const generating = streaming && message === messages.at(-1);
+          const generating =
+            streaming &&
+            message.role === "assistant" &&
+            message.id === processOwnerId.current;
           if (!text && !failed && !generating) return null;
           const persistedId = message.metadata?.id;
           const feedback = persistedId && Object.hasOwn(feedbackByMessageId, persistedId) ? feedbackByMessageId[persistedId] : message.metadata?.feedback;
+          const feedbackBusy = persistedId !== undefined && feedbackPendingId === persistedId;
           const retryable = failed && !messages.slice(index + 1).some((item) => item.role === "user");
-          const hasProcessTrace = message.id === processOwnerId.current && !streaming && processTrace.order.length > 0;
           const messageTrace = message.id === processOwnerId.current
             ? processTrace
             : traceByMessageId[message.id];
           const archivedTraces = traceArchives[message.id] ?? [];
+          const dialogTrace = (messageTrace?.order.length ? messageTrace : archivedTraces.at(-1)) ?? null;
           const avatar = <div className="assistant-avatar-core"><CowMark /></div>;
           return <article className={`chat-message ${message.role === "user" ? "user-message" : "assistant-message"}`} key={message.id} data-message-id={persistedId ?? message.id} data-message-status={message.metadata?.status ?? (generating ? "streaming" : "pending")} aria-label={message.role === "user" ? "你的消息" : "周野的回复"}>
             {message.role === "assistant" && (
-              !streaming && (hasProcessTrace || messageTrace?.order.length || archivedTraces.length)
+              dialogTrace
                 ? <Tooltip><TooltipTrigger asChild>
               <button type="button" className="assistant-avatar-column process-details-trigger" aria-label="查看本轮处理详情" onClick={() => {
-                setProcessDialogTrace(messageTrace ?? archivedTraces.at(-1) ?? null);
+                setProcessDialogTrace(dialogTrace);
                 setProcessDialogOpen(true);
               }}>
                 {avatar}
@@ -1095,19 +1028,16 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             )}
             <div className="message-body">{message.role === "user" ? <p>{text}</p> : ((text || !generating) && <MessageResponse className="reply-content" isAnimating={generating}
               animated={generating && !reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>)}
-              {generating && <div className="process-inline-status" role="status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>}
-              {messageTrace && <ProcessRail trace={messageTrace} streaming={generating} />}
-              {archivedTraces.map((trace) => <ProcessRail key={`archived-${trace.turnId}`} trace={trace} streaming={false} />)}
+              {generating && !text && <div className="process-inline-status" role="status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>}
               {message.role === "assistant" && !generating && <div className="message-actions" data-generating={generating}>
                 {!generating && !!text && <Tooltip><TooltipTrigger asChild><button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(text); setCopiedId(message.id); setCopyError("");
                   if (copyTimer.current) clearTimeout(copyTimer.current);
-                  copyTimer.current = setTimeout(() => setCopiedId(null), 1800);
+                  copyTimer.current = setTimeout(() => setCopiedId(null), 1000);
                 } catch { setCopyError("复制失败，请手动选择回复内容复制。"); }
-              }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size={16} /> : <Copy size={16} />}</span></button></TooltipTrigger><TooltipContent side="top">{copiedId === message.id ? "已复制" : "复制回复"}</TooltipContent></Tooltip>}
-                {!streaming && !generating &&
-                  message.metadata?.status === "completed" && (
+              }}><span key={copiedId === message.id ? "check" : "copy"} className="copy-glyph">{copiedId === message.id ? <Check size="1em" /> : <Copy size="1em" />}</span></button></TooltipTrigger><TooltipContent side="top">{copiedId === message.id ? "已复制" : "复制回复"}</TooltipContent></Tooltip>}
+                {message.metadata?.status === "completed" && (
                     <>
                       <Tooltip><TooltipTrigger asChild>
                       <button
@@ -1117,12 +1047,12 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
                         data-pending={feedbackPendingId === persistedId && pendingRating === "positive"}
                         aria-pressed={feedback?.rating === "positive"}
                         aria-label="这条回复有帮助"
-                        disabled={feedbackPendingId !== null}
+                        disabled={feedbackBusy}
                         onClick={() => { setFeedbackReasonId(null); void submitFeedback(message, "positive", undefined, true); }}
                       >
                         {/* The key flips with the rating, remounting the span so
                             cow-tap-in plays once on the way to selected. */}
-                        <span className="feedback-glyph" key={feedback?.rating === "positive" ? "on" : "off"}><ThumbsUp size={15} /></span>
+                        <span className="feedback-glyph" key={feedback?.rating === "positive" ? "on" : "off"}><ThumbsUp size="1em" fill={feedback?.rating === "positive" ? "currentColor" : "none"} /></span>
                       </button>
                       </TooltipTrigger><TooltipContent side="top">这条回复有帮助</TooltipContent></Tooltip>
                       <DropdownMenu
@@ -1147,12 +1077,12 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
                                 data-pending={feedbackPendingId === persistedId && pendingRating === "negative"}
                                 aria-pressed={feedback?.rating === "negative"}
                                 aria-label="这条回复不合适"
-                                disabled={feedbackPendingId !== null}
+                                disabled={feedbackBusy}
                                 onClick={() => {
                                   if (feedback?.rating === "negative") void submitFeedback(message, "negative", undefined, true);
                                 }}
                               >
-                                <span className="feedback-glyph" key={feedback?.rating === "negative" ? "on" : "off"}><ThumbsDown size={15} /></span>
+                                <span className="feedback-glyph" key={feedback?.rating === "negative" ? "on" : "off"}><ThumbsDown size="1em" fill={feedback?.rating === "negative" ? "currentColor" : "none"} /></span>
                               </button>
                             </DropdownMenuTrigger>
                           </TooltipTrigger>
@@ -1178,9 +1108,16 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             </div>
           </article>;
         })}
-        {streaming && messages.at(-1)?.role !== "assistant" && processTrace.order.length > 0 && <ProcessRail trace={processTrace} streaming />}
-        {streaming && messages.at(-1)?.role !== "assistant" && <div className="process-inline-status-row chat-message assistant-message" role="status">
-          <div className="assistant-avatar-column" aria-hidden="true"><div className="assistant-avatar-core"><CowMark /></div></div>
+        {streaming && !messages.some((message) => message.id === processOwnerId.current) && <div className="process-inline-status-row chat-message assistant-message" role="status">
+          {processTrace.order.length > 0 ? <Tooltip><TooltipTrigger asChild>
+            <button type="button" className="assistant-avatar-column process-details-trigger" aria-label="查看本轮处理详情" onClick={() => {
+              setProcessDialogTrace(processTrace);
+              setProcessDialogOpen(true);
+            }}>
+              <div className="assistant-avatar-core"><CowMark /></div>
+            </button>
+          </TooltipTrigger><TooltipContent side="top">查看本轮处理详情</TooltipContent></Tooltip> :
+            <div className="assistant-avatar-column" aria-hidden="true"><div className="assistant-avatar-core"><CowMark /></div></div>}
           <div className="message-body process-inline-status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>
         </div>}
         {(copyError || feedbackError) && <p className="error-notice" role="status">{copyError || feedbackError}</p>}

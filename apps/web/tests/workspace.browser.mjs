@@ -71,6 +71,41 @@ try {
   check('document.querySelector(".skills-dialog").getBoundingClientRect().width >= 1100 && document.querySelector(".skills-dialog").textContent.includes("长期目标规划")', "skills: full management remains available from the compact popover");
   button("关闭技能与任务");
   wait('!document.querySelector(".skills-dialog")');
+  evaluate(`window.__webAudit.skillSessions = [{
+    id: "workflow-session-browser",
+    skillId: "long-term-goal-planning",
+    skillVersion: "1.0.0",
+    status: "waiting_user",
+    chatScope: "single_chat",
+    scopeType: "conversation",
+    currentStep: "collect_constraints",
+    pendingQuestion: "现实约束是什么？",
+    revision: 1,
+    createdAtMs: Date.now() - 60_000,
+    updatedAtMs: Date.now(),
+    expiresAtMs: Date.now() + 86_400_000,
+    completedAtMs: null,
+    cancelledAtMs: null,
+    skillName: "长期目标规划"
+  }]; window.__webAudit.skillRuns = [{
+    id: "workflow-run-browser",
+    skillId: "long-term-goal-planning",
+    skillVersion: "1.0.0",
+    status: "waiting_user",
+    trigger: "session",
+    selectionReason: "继续当前活动 Workflow Session。",
+    sessionId: "workflow-session-browser",
+    createdAtMs: Date.now(),
+    completedAtMs: null
+  }]; true`);
+  click(".composer-skill-trigger");
+  wait('document.querySelector(".skill-popover")');
+  button("打开完整管理");
+  wait('document.querySelector(".skills-dialog .skill-session-card")');
+  check('document.querySelector(".skills-dialog").textContent.includes("等待你的回答") && !document.querySelector(".skills-dialog").textContent.includes("暂时没有进行中的任务")', "skills: opening the panel refreshes newly created Workflow Sessions");
+  check('document.querySelector(".skills-dialog .skill-run-row strong").textContent === "长期目标规划" && !document.querySelector(".skills-dialog").textContent.includes("long-term-goal-planning") && !document.querySelector(".skills-dialog").textContent.includes("继续当前活动 Workflow Session。")', "skills: run history uses product language instead of internal identifiers");
+  button("关闭技能与任务");
+  wait('!document.querySelector(".skills-dialog")');
   click(".composer-permission-trigger");
   wait('document.querySelector(".permission-popover")');
   check('document.querySelector(".permission-popover").textContent.includes("读取长期记忆")', "permissions: dedicated button opens a focused permission popover");
@@ -131,11 +166,20 @@ try {
   console.log("PASS F21: return-to-latest releases history anchor and resumes following content growth");
   click('.desktop-sidebar [data-conversation-id="c0"] .history-select');
   wait('document.querySelectorAll(".assistant-message").length === 2');
+  check('[...document.querySelectorAll(".assistant-message")].filter(e => e.dataset.messageStatus === "completed").every(e => e.querySelectorAll(".feedback-button").length === 2)', "feedback actions: every completed Assistant message exposes both ratings");
   check('[...document.querySelectorAll(".assistant-message")].find(e => e.textContent.includes("An interrupted synthetic answer")).querySelectorAll(".feedback-button").length === 0', "F19: failed reply has no feedback capability");
   check('[...document.querySelectorAll(".assistant-message")].find(e => e.textContent.includes("An interrupted synthetic answer")).textContent.includes("重新回复")', "F19: failed reply has local retry");
   click(`${completed} [aria-label="这条回复有帮助"]`);
   wait('document.querySelector(\'[aria-label="这条回复有帮助"][aria-pressed="true"]\')');
-  check(`getComputedStyle(document.querySelector('${completed} .message-actions .feedback-button')).transform === "none"`, "feedback actions: hover and press keep the operation row fixed");
+  check(`getComputedStyle(document.querySelector('${completed} .message-actions .feedback-button')).transform === "none" && document.querySelector('${completed} .message-actions').getBoundingClientRect().height <= 36`, "feedback actions: compact row keeps the operation area tight");
+  check(`(() => { const messageBody = document.querySelector('${completed} .message-body'); const row = document.querySelector('${completed} .message-actions'); const copy = row.querySelector('.copy-reply'); const body = document.querySelector('${completed} .reply-content').getBoundingClientRect(); const like = row.querySelector('[aria-label="这条回复有帮助"]'); const svg = copy.querySelector('svg'); return getComputedStyle(messageBody).gap === "14px" && getComputedStyle(row).gap === "10px" && getComputedStyle(copy).padding === "2px" && Math.abs(copy.getBoundingClientRect().left - body.left) <= 1 && like.getBoundingClientRect().left - copy.getBoundingClientRect().right >= 10 && Math.abs(svg.getBoundingClientRect().width - parseFloat(getComputedStyle(row).fontSize)) <= 0.5; })()`, "feedback actions: reply-to-actions gap is 14px, icons use 2px padding and 10px spacing");
+  browser("hover", `${completed} [aria-label="这条回复有帮助"]`);
+  check(`getComputedStyle(document.querySelector('${completed} [aria-label="这条回复有帮助"]')).backgroundColor === "rgba(0, 0, 0, 0)"`, "feedback actions: selected rating keeps a transparent hover background");
+  check(`document.querySelector('${completed} .feedback-button[data-selected="true"] svg').getAttribute("fill") === "currentColor"`, "feedback actions: selected rating uses a filled highlighted icon");
+  browser("hover", `${completed} [aria-label="复制回复"]`);
+  wait('document.querySelector(\'[data-slot="tooltip-content"] .tooltip-arrow\')');
+  check('(() => { const arrow = document.querySelector(\'[data-slot="tooltip-content"] .tooltip-arrow\'); const polygon = arrow?.querySelector("polygon"); return Boolean(arrow && polygon && getComputedStyle(arrow).backgroundColor === "rgba(0, 0, 0, 0)" && polygon.getAttribute("points") === "0,0 30,0 15,10"); })()', "shared tooltip: bottom action arrow has no rectangular SVG background");
+  browser("press", "Escape");
   click(`${completed} [aria-label="这条回复有帮助"]`);
   wait(`${requests}.some(r => r.path.includes("/a0/feedback") && r.method === "DELETE") && !document.querySelector('[aria-label="这条回复有帮助"][aria-pressed="true"]')`);
   check('window.__webAudit.histories.c0.find(m => m.id === "a0").feedback === null', "feedback: selected rating undoes persisted feedback and aria-pressed");
@@ -230,12 +274,26 @@ try {
 
   // Hold a retry stream while generating care to exercise deferred event merge.
   // Real API rejects concurrent normal generation; fixture deliberately stresses UI ordering.
-  evaluate("window.__webAudit.holdStream = true");
+  evaluate("window.__webAudit.holdAssistantMessage = true; window.__webAudit.holdTextDelta = true; window.__webAudit.holdStream = true");
   click(`${failed} .text-link`);
+  wait('document.querySelector(".process-inline-status-row")');
+  check('document.querySelector(".process-inline-status-row") && !document.querySelector(".process-trace")', "process trace: before an Assistant message exists, only the standalone status row is shown");
+  check('document.querySelectorAll(\'.assistant-message[data-message-status="streaming"]\').length === 0', "process trace: the standalone status row is used before the streaming Assistant message");
+  check('![...document.querySelectorAll(".desktop-sidebar .new-chat-button, .desktop-sidebar .history-select, .desktop-sidebar .history-more")].some(button => button.disabled)', "sidebar: new conversation and history remain available during generation");
+  check('document.querySelector(".process-inline-status-row .process-details-trigger")', "process trace: the standalone status avatar opens the process detail entry");
+  click(".process-inline-status-row .process-details-trigger");
+  wait('document.querySelector(".process-inspector")');
+  button("关闭处理详情");
+  wait('!document.querySelector(".process-inspector")');
+  evaluate("window.__webAudit.holdAssistantMessage = false");
+  wait('document.querySelector(\'.assistant-message[data-message-status="streaming"] .process-inline-status\')');
+  check('document.querySelector(\'.assistant-message[data-message-status="streaming"] .process-inline-status\') && !document.querySelector(\'.assistant-message[data-message-status="streaming"] .reply-content\')', "process trace: avatar-side analysis copy remains before reply text starts");
+  evaluate("window.__webAudit.holdTextDelta = false");
   wait('document.querySelector(\'[aria-label="停止回复"]\') && document.querySelector(".chat-messages").textContent.includes("Synthetic streaming")');
   check('[...document.querySelectorAll(".assistant-message")].find(e => e.textContent.includes("Synthetic streaming")).querySelectorAll(".feedback-button").length === 0', "F19: streaming retry has no premature feedback");
-  check('document.querySelectorAll(".process-details-trigger").length === 0 && document.querySelectorAll(".process-details-button").length === 0', "process trace: streaming keeps the avatar passive and the legacy button is removed");
-  check('document.querySelectorAll(".process-inline-status-row .assistant-avatar-column").length === 0 && document.querySelectorAll(\'.assistant-message[data-message-status="streaming"] .assistant-avatar-core\').length >= 1', "process trace: streaming status shares the Assistant avatar column");
+  check('!document.querySelector(".process-inline-status-row") && document.querySelectorAll(".process-trace").length === 0 && document.querySelectorAll(".assistant-message .process-node").length === 0', "process trace: once the Assistant message exists, process nodes are not rendered inline");
+  check('!document.querySelector(\'.assistant-message[data-message-status="streaming"] .process-inline-status\') && document.querySelector(\'.assistant-message[data-message-status="streaming"] .reply-content\')', "process trace: avatar-side analysis copy hides when reply text starts");
+  check('document.querySelector(\'.assistant-message[data-message-status="streaming"] .process-details-trigger\')', "process trace: the streaming Assistant avatar is the only process entry");
   browser("fill", "#chat-input", "next draft during stream");
   click(".header-settings");
   tab("家庭主动消息");
@@ -249,12 +307,25 @@ try {
   wait('!document.querySelector(\'[aria-label="停止回复"]\') && [...document.querySelectorAll(".assistant-message")].some(e => e.textContent.includes("Synthetic streaming completed") && e.querySelectorAll(".feedback-button").length === 2)');
   wait('document.querySelector(".chat-messages").textContent.includes("Synthetic care message")');
   check('document.querySelector("#chat-input").value === "next draft during stream" && [...document.querySelectorAll(".assistant-message")].filter(e => e.textContent.includes("Synthetic streaming completed")).length === 1', "finish: persisted feedback capability appears immediately; reply and draft survive reconciliation");
+  evaluate("window.__webAudit.holdFeedback = true");
+  click(`${completed} [aria-label="这条回复有帮助"]`);
+  wait(`${requests}.some(r => r.path.includes("/a0/feedback") && r.method === "POST")`);
+  check(`(() => { const other = [...document.querySelectorAll('.assistant-message[data-message-status="completed"]')].find(e => e !== document.querySelector('${completed}')); const buttons = [...(other?.querySelectorAll('.feedback-button') ?? [])]; return buttons.length === 2 && buttons.every(button => !button.disabled && getComputedStyle(button).opacity === "1"); })()`, "feedback actions: submitting one message does not flash or disable other messages");
+  evaluate("window.__webAudit.holdFeedback = false");
+  wait(`${requests}.some(r => r.path.includes("/a0/feedback") && r.method === "POST") && document.querySelector('${completed} [aria-label="这条回复有帮助"][aria-pressed="true"]')`);
   check('document.querySelectorAll(".process-details-trigger").length === 1', "process trace: completed reply turns the Agent avatar into the detail entry");
   click(".process-details-trigger");
   wait('document.querySelector(".process-inspector")');
   check('parseFloat(getComputedStyle(document.querySelector(".process-detail-panel-header h3")).fontSize) >= 21 && parseFloat(getComputedStyle(document.querySelector(".process-field-value")).fontSize) >= 12', "process trace: detail panel uses readable raw field text");
   click(".process-enum-hint");
-  check('parseFloat(getComputedStyle(document.querySelector(".process-enum-tooltip span")).fontSize) >= 12', "process trace: enum tooltip uses readable text");
+  wait('document.querySelector(\'[data-slot="tooltip-content"].process-enum-tooltip\')');
+  check('document.querySelector(\'[data-slot="tooltip-content"].process-enum-tooltip\') && parseFloat(getComputedStyle(document.querySelector(".process-enum-tooltip span")).fontSize) >= 12', "process trace: enum hint uses the shared collision-aware tooltip");
+  check('(() => { const tip = document.querySelector(".process-enum-tooltip").getBoundingClientRect(); return tip.left >= 0 && tip.top >= 0 && tip.right <= window.innerWidth + 1 && tip.bottom <= window.innerHeight + 1; })()', "process trace: enum tooltip stays inside the viewport");
+  check('(() => { const tip = document.querySelector(".process-enum-tooltip"); return tip.scrollHeight <= tip.clientHeight + 1; })()', "process trace: enum tooltip has no transient vertical overflow");
+  check('(() => { const arrow = document.querySelector(".process-enum-tooltip .tooltip-arrow"); const box = arrow?.getBoundingClientRect(); return Boolean(arrow && box && box.width <= 10.5 && box.height <= 5.5 && !arrow.classList.contains("rotate-45")); })()', "process trace: shared tooltip arrow remains a compact triangle");
+  check('getComputedStyle(document.querySelector(".process-enum-tooltip .tooltip-arrow")).backgroundColor === "rgba(0, 0, 0, 0)"', "process trace: enum tooltip arrow has no rectangular SVG background");
+  check('(() => { const tip = document.querySelector(".process-enum-tooltip"); const arrow = tip?.querySelector(".tooltip-arrow"); return Boolean(tip && arrow && getComputedStyle(tip).borderWidth === "0px" && getComputedStyle(arrow).fill === getComputedStyle(tip).backgroundColor); })()', "process trace: enum tooltip surface joins the arrow without a border seam");
+  check('document.querySelector(".process-detail-panel").scrollWidth <= document.querySelector(".process-detail-panel").clientWidth', "process trace: enum tooltip does not create horizontal detail overflow");
   check('getComputedStyle(document.querySelector(".process-step-tabs")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-detail-scroll")).overflowY === "auto" && getComputedStyle(document.querySelector(".process-inspector-body")).overflowY === "hidden"', "process trace: step navigation and detail content scroll independently");
   check('parseFloat(getComputedStyle(document.querySelector(".process-enum-hint")).height) >= 44 && parseFloat(getComputedStyle(document.querySelector(".process-enum-hint"), "::before").width) <= 12', "process trace: enum hint keeps a 44px touch target with a compact visual marker");
   check('document.querySelector(".process-step-tabs").scrollHeight >= document.querySelector(".process-step-tabs").clientHeight || document.querySelector(".process-inspector-detail-scroll").scrollHeight >= document.querySelector(".process-inspector-detail-scroll").clientHeight', "process trace: at least one detail column owns its overflow");

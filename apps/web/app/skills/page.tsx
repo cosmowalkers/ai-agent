@@ -33,9 +33,24 @@ const statusLabels: Record<string, string> = {
 };
 
 const triggerLabels: Record<string, string> = {
-  explicit: "手动启用",
-  rule: "自动识别",
-  session: "继续任务",
+  explicit: "手动启动任务",
+  rule: "根据你的请求启动",
+  session: "继续收集任务信息",
+};
+
+const skillLabels: Record<string, string> = {
+  "long-term-goal-planning": "长期目标规划",
+};
+
+const runStatusLabels: Record<string, string> = {
+  selected: "已选定",
+  running: "正在处理",
+  waiting_user: "等待你的回答",
+  completed: "这一轮已完成",
+  skipped: "本轮未执行",
+  cancelled: "已取消",
+  expired: "已过期",
+  failed: "执行失败",
 };
 
 const kindLabels = {
@@ -89,7 +104,10 @@ function RunList({ runs }: { runs: SkillRunSummary[] }) {
   return <div className="skill-run-list">
     {runs.length === 0 ? <p className="skills-empty-line">还没有多轮任务运行记录。</p> : runs.map((run) => <div className="skill-run-row" key={run.id}>
       <span className={`skill-run-dot skill-run-${run.status}`} aria-hidden="true" />
-      <div><strong>{run.skillId}</strong><span>{triggerLabels[run.trigger] ?? run.trigger} · {run.selectionReason}</span></div>
+      <div>
+        <strong>{skillLabels[run.skillId] ?? "多轮任务"}</strong>
+        <span>{triggerLabels[run.trigger] ?? "继续处理"} · {runStatusLabels[run.status] ?? "已记录"}</span>
+      </div>
       <time>{formatTime(run.createdAtMs)}</time>
     </div>)}
   </div>;
@@ -139,7 +157,19 @@ function permissionEnabled(grants: SkillPermissionGrant[], permission: keyof typ
   );
 }
 
-export function SkillsPanel({ embedded = false, onClose, onUseSkill }: { embedded?: boolean; onClose?: () => void; onUseSkill?: (skill: SkillCatalogItem) => void }) {
+export function SkillsPanel({
+  embedded = false,
+  open = true,
+  refreshToken = 0,
+  onClose,
+  onUseSkill,
+}: {
+  embedded?: boolean;
+  open?: boolean;
+  refreshToken?: number;
+  onClose?: () => void;
+  onUseSkill?: (skill: SkillCatalogItem) => void;
+}) {
   const [data, setData] = useState<SkillSessionsResponse | null>(null);
   const [catalog, setCatalog] = useState<SkillCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -149,6 +179,7 @@ export function SkillsPanel({ embedded = false, onClose, onUseSkill }: { embedde
   const [controlledError, setControlledError] = useState("");
   const [controlledPending, setControlledPending] = useState(false);
   const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
     setError("");
     try {
       setData(await getSkillSessions(false, signal));
@@ -160,19 +191,21 @@ export function SkillsPanel({ embedded = false, onClose, onUseSkill }: { embedde
     }
   }, []);
   useEffect(() => {
+    if (!open) return;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, open, refreshToken]);
   const loadControlled = useCallback(async () => {
     const permissionData = await getSkillPermissions();
     setGrants(permissionData.grants);
   }, []);
   useEffect(() => {
+    if (!open) return;
     void loadControlled().catch((cause) => {
       setControlledError(cause instanceof Error ? cause.message : "读取受控 Skill 状态失败");
     });
-  }, [loadControlled]);
+  }, [loadControlled, open, refreshToken]);
   async function cancel(session: SkillSessionSummary) {
     if (pendingId) return;
     setPendingId(session.id);

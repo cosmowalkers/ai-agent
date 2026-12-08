@@ -27,7 +27,8 @@
       createdAtMs: now,
       updatedAtMs: now,
     }],
-    holdSave: false, holdGenerate: false, unread: false, events: [],
+    holdSave: false, holdGenerate: false, holdFeedback: false, holdAssistantMessage: false, holdTextDelta: false, unread: false, events: [],
+    skillSessions: [], skillRuns: [],
     plan: { id: "plan", agentId: "test-agent", enabled: true, frequency: "daily",
       preferredTime: "21:30", scenes: ["night"], tone: "gentle", customPrompt: null },
     histories: { c0: [
@@ -69,7 +70,7 @@
     if (path === "/rpc/chat/model-test" && request.method === "POST") {
       return json({ connected: true, providerName: payload.providerName || "自定义服务", model: payload.model });
     }
-    if (path === "/rpc/skills/sessions") return json({ sessions: [], runs: [] });
+    if (path === "/rpc/skills/sessions") return json({ sessions: fixture.skillSessions, runs: fixture.skillRuns });
     if (path === "/rpc/skills/permissions") {
       if (request.method === "PATCH") {
         const enabled = Boolean(payload?.enabled);
@@ -118,6 +119,7 @@
     if (/\/feedback$/.test(path)) {
       const id = path.split("/").at(-2);
       const stored = Object.values(fixture.histories).flat().find((item) => item.id === id);
+      await wait("holdFeedback");
       if (request.method === "DELETE") { stored.feedback = null; return json({ deleted: true }); }
       stored.feedback = { rating: payload.rating, reason: payload.reason || null, note: null, updatedAtMs: Date.now() };
       return json({ feedback: stored.feedback });
@@ -146,14 +148,16 @@
         async start(controller) {
           reply.content = "Synthetic streaming";
           reply.status = "streaming";
-          controller.enqueue(emit({ type: "start", messageId: assistantId }));
           controller.enqueue(emit({ type: "data-process", id: `${assistantId}:process`, data: {
             version: 1, turnId: assistantId, sequence: 0, stage: "receive",
             assistantClientId: assistantId,
             title: "接收信息", status: "completed", summary: "已收到这句话",
             details: { fields: [{ key: "safetyLevel", label: "安全等级", value: "safe", displayValue: "安全", description: "本轮请求的风险等级" }] },
           }}));
+          await wait("holdAssistantMessage");
+           controller.enqueue(emit({ type: "start", messageId: assistantId }));
           controller.enqueue(emit({ type: "text-start", id: assistantId }));
+          await wait("holdTextDelta");
           controller.enqueue(emit({ type: "text-delta", id: assistantId, delta: "Synthetic streaming " }));
           await wait("holdStream");
           reply.content = "Synthetic streaming completed"; reply.status = "completed";

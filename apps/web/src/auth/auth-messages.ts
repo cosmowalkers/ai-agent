@@ -11,9 +11,22 @@ const authErrorMessages: Record<string, string> = {
   "AUTH.REFRESH_REUSED": "登录状态已失效，请重新登录。",
 };
 
+const loginErrorMessages = new Set([
+  ...Object.values(authErrorMessages),
+  "登录失败，请稍后重试。",
+]);
+
 export function getAuthErrorMessage(
   code: string | undefined,
   fallback = "登录失败，请稍后重试。",
 ) {
   return (code && authErrorMessages[code]) || fallback;
+}
+
+export function getLoginErrorMessage(
+  error: unknown,
+  fallback = "登录失败，请稍后重试。",
+) {
+  const message = error instanceof Error ? error.message.trim() : "";
+  return loginErrorMessages.has(message) ? message : fallback;
 }

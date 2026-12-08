@@ -58,8 +58,8 @@ VALUES
   (
     '019e0c99-85c9-7c13-a83c-2e08d746c47f',
     '019e0c99-85c9-7c13-a83c-2e0681877bba',
-    'mengpangyu@foxmail.com',
-    'mengpangyu@foxmail.com',
+    'cow@gmail.com',
+    'cow@gmail.com',
     1,
     1,
     1746816000000,
@@ -68,7 +68,7 @@ VALUES
     1746816000000
   );
 
--- Development password hash shared by both local accounts.
+-- Development password hashes for the local accounts.
 INSERT OR IGNORE INTO password_credentials (
   id,
   user_id,
@@ -87,7 +87,7 @@ VALUES
     '019e0c99-85c9-7c13-a83c-2e0411494743',
     '019e0c99-85c9-7c13-a83c-2e0210f6fb9f',
     '019e0c99-85c9-7c13-a83c-2e035a7927c5',
-    '$2b$12$rjX/9Wj/9ZEiN/Rnk//9g.VIR979oD838P8xvPdEVM2PZhNCt7M/K',
+    '$2b$12$xrILWxvM6J2bTTQFp0lMUOo3JrTlPXSTVqGMuMquH3B44aRHoK0gC',
     'bcrypt',
     1746816000000,
     0,
@@ -143,8 +143,8 @@ SET email = 'cosmo@foxmail.com',
 WHERE id = '019e0c99-85c9-7c13-a83c-2e035a7927c5';
 
 UPDATE user_emails
-SET email = 'mengpangyu@foxmail.com',
-    normalized_email = 'mengpangyu@foxmail.com'
+SET email = 'cow@gmail.com',
+    normalized_email = 'cow@gmail.com'
 WHERE id = '019e0c99-85c9-7c13-a83c-2e08d746c47f';
 
 UPDATE password_credentials
@@ -154,10 +154,16 @@ SET password_hash = '$2b$12$rjX/9Wj/9ZEiN/Rnk//9g.VIR979oD838P8xvPdEVM2PZhNCt7M/
     failed_attempts = 0,
     locked_until_ms = NULL,
     must_reset_password = 0
-WHERE id IN (
-  '019e0c99-85c9-7c13-a83c-2e0411494743',
-  '019e0c99-85c9-7c13-a83c-2e094da9a3db'
-);
+WHERE id = '019e0c99-85c9-7c13-a83c-2e0411494743';
+
+UPDATE password_credentials
+SET password_hash = '$2b$12$xrILWxvM6J2bTTQFp0lMUOo3JrTlPXSTVqGMuMquH3B44aRHoK0gC',
+    password_updated_at_ms = 1746816000000,
+    updated_at_ms = 1746816000000,
+    failed_attempts = 0,
+    locked_until_ms = NULL,
+    must_reset_password = 0
+WHERE id = '019e0c99-85c9-7c13-a83c-2e094da9a3db';
 
 INSERT OR IGNORE INTO user_role_bindings (
   id,

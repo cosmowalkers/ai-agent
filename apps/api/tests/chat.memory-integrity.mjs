@@ -153,6 +153,21 @@ try {
           : memoryExtractionResponse(JSON.parse(options.body), { memories: [{ type: "偏好", content, importance: 3 }] }, wireApi === "responses");
         assert.equal((await m.extractAgentMemoriesWithLangChain({ ...params, userText: `${content}。` }))[0]?.content, content);
       }
+      for (const [userText, content] of [
+        ["我喜欢晚上跑步，你呢？", "我喜欢晚上跑步"],
+        ["我准备攒钱去川西，你觉得几月去合适？", "我准备攒钱去川西"],
+        ["我是程序员，你呢？", "我是程序员"],
+      ]) {
+        globalThis.fetch = async (_url, options) =>
+          memoryExtractionResponse(JSON.parse(options.body), {
+            memories: [{ type: "重要事实", content, importance: 3 }],
+          }, wireApi === "responses");
+        assert.equal(
+          (await m.extractAgentMemoriesWithLangChain({ ...params, userText }))[0]?.content,
+          content,
+          `independent leading assertions survive a separate trailing question: ${userText}`,
+        );
+      }
     }
     let calls = 0;
     globalThis.fetch = async () => { calls++; return new Response("unavailable", { status: 400 }); };
@@ -283,6 +298,7 @@ try {
   const birthdayTime = Date.parse("2026-12-31T15:30:00Z");
   for (const [userText, expected] of [
     ["我明天过生日，你是不是忘了", "我的生日是1月1日"],
+    ["我明天过生日，你想吃啥？", "我的生日是1月1日"],
     ["我明天过生日，明天早点回来，爸带你们下馆子，你想吃啥", "我的生日是1月1日"],
     ["我生日是5月12日", "我的生日是5月12日"],
     ["明天是我的生日", "我的生日是1月1日"],
@@ -291,7 +307,7 @@ try {
     globalThis.fetch = async () => { throw new Error("Explicit birthday facts must not depend on the model"); };
     const sourceMessageId = await source(userText, "c1", birthdayTime);
     const result = await remember(userText, { sourceMessageId });
-    assert.equal(result.status, "written");
+    assert.equal(result.status, "written", `birthday memory was not written: ${userText}`);
     const memory = (await active())[0];
     assert.equal(memory.content, expected);
     assert.equal(memory.sourceExcerpt, userText);

@@ -73,7 +73,8 @@ export function normalizeBirthdayStatement(content: string, referenceTimeMs: num
 
 export function extractExplicitBirthdayMemory(userText: string, referenceTimeMs: number): string | null {
   for (const raw of userText.match(/[^。！？!?\n]+[。！？!?\n]*/gu) ?? []) {
-    const firstClause = cleanStatement(raw).split(/[，,]/u)[0] ?? "";
+    const statement = cleanStatement(raw);
+    const firstClause = statement.split(/[，,]/u)[0] ?? "";
     const birthday = normalizeBirthdayStatement(firstClause, referenceTimeMs);
     if (birthday && groundMemoryAssertion(userText, firstClause)) return birthday;
   }
@@ -107,9 +108,23 @@ export function groundMemoryAssertion(
     const leadingClause =
       statement.startsWith(`${candidate}，`) ||
       statement.startsWith(`${candidate},`);
+    const trailingText = leadingClause
+      ? statement.slice(candidate.length + 1).trim()
+      : "";
+    const independentQuestionTail =
+      leadingClause &&
+      /[?？]/u.test(raw) &&
+      !/但|而|不|没|只是|其实|以前|之前|曾经|过去|现在|原来|可能|也许|不过|反悔|改|变|更正|纠正|误会|错|撤回|相反|作废|失效/u.test(
+        trailingText,
+      );
     const birthdayFollowup = leadingClause && normalizeBirthdayStatement(candidate, 0) !== null &&
       /^(?:你是不是忘了|你还记得吗|你记得吗)$/u.test(statement.slice(candidate.length + 1));
-    if (/[?？]/u.test(raw) && !birthdayFollowup) continue;
+    if (
+      /[?？]/u.test(raw) &&
+      !birthdayFollowup &&
+      !independentQuestionTail
+    )
+      continue;
     if (statement !== candidate && !leadingClause) continue;
     // Be conservative for attribution, quotation, hypothetical and metalinguistic
     // framing. A book/song title in a first-person assertion remains intact.
@@ -125,7 +140,9 @@ export function groundMemoryAssertion(
     )
       continue;
     if (
-      leadingClause && !birthdayFollowup &&
+      leadingClause &&
+      !birthdayFollowup &&
+      !independentQuestionTail &&
       (/但|而|不|没|只是|其实|以前|之前|曾经|过去|现在|原来|可能|也许|反悔|改|变|更正|纠正|误会|错|撤回|相反|作废|失效/u.test(
         statement.slice(candidate.length + 1),
       ) ||
@@ -137,7 +154,7 @@ export function groundMemoryAssertion(
       continue;
     if (
       !normalizeBirthdayStatement(candidate, 0) &&
-      !/^(?:我(?:不|没|喜欢|讨厌|习惯|偏好|正在|是|的|希望|想|更|叫|住在|在|从事|计划|来自|出生于)|(?:以后|下次)?(?:请)?(?:不要|别|不许)|以后.{0,12}(?:请|希望|不要))/u.test(
+      !/^(?:我(?:不|没|喜欢|讨厌|习惯|偏好|正在|是|的|希望|想|准备|更|叫|住在|在|从事|计划|来自|出生于)|(?:以后|下次)?(?:请)?(?:不要|别|不许)|以后.{0,12}(?:请|希望|不要))/u.test(
         candidate,
       )
     )

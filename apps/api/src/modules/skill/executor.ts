@@ -42,6 +42,7 @@ export type ConfiguredSkillTurnResult = {
   sessionId: string | null;
   status: "active" | "completed" | "waiting_user" | "cancelled" | "skipped" | "denied" | "failed";
   reused: boolean;
+  executed?: boolean;
 };
 
 function fromWorkflow(result: WorkflowExecutionResult): ConfiguredSkillTurnResult {
@@ -147,7 +148,8 @@ export async function executeConfiguredSkillTurn(params: {
       reason: tool.reason,
       sessionId: null,
       status: tool.status,
-      reused: false,
+      reused: tool.reused ?? false,
+      executed: tool.executed ?? false,
     };
   }
 

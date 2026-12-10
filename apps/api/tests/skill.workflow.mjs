@@ -13,8 +13,14 @@ const root = resolve(import.meta.dirname, "..");
 const temp = await mkdtemp(join(tmpdir(), "skill-workflow-"));
 const originalFetch = globalThis.fetch;
 try {
-  await build({ stdin: { contents: 'export * from "./src/modules/skill/workflows/long-term-goal-planning"; export * from "./src/modules/skill/workflows/planning-model";', resolveDir: root }, tsconfig: join(root, "tsconfig.json"), bundle: true, platform: "node", format: "esm", outfile: join(temp, "workflow.mjs"), logLevel: "silent" });
-  const { longTermGoalPlanning: skill, createPlanningServices } = await import(pathToFileURL(join(temp, "workflow.mjs")));
+  await build({ stdin: { contents: 'export * from "./src/modules/skill/workflows/long-term-goal-planning"; export * from "./src/modules/skill/workflows/planning-model"; export { isPlanConfirmation } from "./src/modules/skill/workflows/planning-facts";', resolveDir: root }, tsconfig: join(root, "tsconfig.json"), bundle: true, platform: "node", format: "esm", outfile: join(temp, "workflow.mjs"), logLevel: "silent" });
+  const { longTermGoalPlanning: skill, createPlanningServices, isPlanConfirmation } = await import(pathToFileURL(join(temp, "workflow.mjs")));
+  for (const text of ["确认保存这份计划", "确认计划。", "保存这个计划", "/long-term-goal-planning 确认保存这份计划"]) {
+    assert.equal(isPlanConfirmation(text), true, text);
+  }
+  for (const text of ["确认保存这份计划？", "不要确认保存这份计划", "确认保存这份计划，我现在很难受", "/active-listening 确认保存这份计划", "确认保存这份计划\n我真的不想活了"]) {
+    assert.equal(isPlanConfirmation(text), false, text);
+  }
   const signal = new AbortController().signal;
   const turn = (state, userText, extras = {}) => skill.runTurn({ state, userText, isNewSession: false, signal, services: planningServices, ...extras });
   const combinedText = "帮我规划未来三个月的英语学习目标。每天只有半小时。完成标准是能做一次二十分钟的英文分享。";
@@ -25,6 +31,10 @@ try {
   assert.equal(combined.completionStatus, "waiting_user");
   assert.equal(combined.state.plan, null, "a generated draft is not a confirmed plan");
   assert.equal(combined.state.draft.milestones.length, 3);
+  const travel = await turn(skill.createInitialState(), "/long-term-goal-planning 我想在未来六个月攒够一万五千元，去川西旅游。目前从零开始，每月最多能存两千五百元。一万五千元是包含应急费用的全部旅行预算。完成标准是攒够预算并确定出发时间。", { isNewSession: true });
+  assert.match(travel.state.constraints, /从零开始/u, "the initial balance must reach draft generation along with the monthly cap");
+  assert.match(travel.state.constraints, /每月最多能存两千五百元/u);
+  assert.match(travel.state.constraints, /包含应急费用/u);
   const first = await turn(skill.createInitialState(), "帮我规划未来三个月的英语学习目标", { isNewSession: true });
   assert.equal(first.state.horizon, "三个月");
   assert.equal(first.currentStep, "collect_constraints");

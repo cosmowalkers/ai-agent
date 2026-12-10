@@ -5,7 +5,7 @@ import {
   getStructuredOutputMethods,
 } from "./langchain-chat-model";
 import type { ChatProviderConfig } from "./provider-gateway";
-import { isUnsafeMemoryText } from "./memory-admission";
+import { isUnsafeMemoryText, normalizeMemorySubject } from "./memory-admission";
 
 const MemoryCandidateCategorySchema = z.enum([
   "preference",
@@ -120,10 +120,10 @@ export function shouldSkipMemoryCandidateFast(params: {
       reason: "本轮是普通寒暄、确认或结束语，不适合作为长期记忆。",
     });
   }
-  const normalizedUserText = normalizeMemoryContent(userText);
+  const normalizedUserText = normalizeMemoryContent(normalizeMemorySubject(userText));
   if (
     params.existingMemories.some(
-      (memory) => normalizeMemoryContent(memory.content) === normalizedUserText,
+      (memory) => normalizeMemoryContent(normalizeMemorySubject(memory.content)) === normalizedUserText,
     )
   ) {
     return candidateResult({
@@ -142,6 +142,9 @@ const agentMemoryCandidatePrompt = ChatPromptTemplate.fromMessages([
       "你是 AI 电子伴侣聊天产品的长期记忆候选判断器。",
       "你的任务不是抽取记忆，也不是回复用户，而是判断本轮对话是否值得进入长期记忆抽取流程。",
       "只有稳定、未来多轮对话仍然有用的信息才应该进入抽取：用户偏好、边界禁忌、关系目标、对 Agent 的互动风格要求、重要事实、稳定身份资料。",
+      "当前用户是爸爸，Agent 是儿子周野；用户原话中的“我”指爸爸，不能归到周野名下。",
+      "爸爸直接陈述的家庭成员稳定事实也可以进入抽取，例如家人的工作安排、日常作息和偏好；这不同于引述别人说的话。",
+      "同一轮同时包含稳定事实和临时嘱托时，只对稳定事实判断记忆价值，不要因为附带一次性请求而丢弃整轮。",
       "普通寒暄、一次性情绪、临时状态、纯粹感谢、Agent 自己编造的信息、重复记忆、危险或不应保存的信息通常不要进入抽取。",
       "如果用户明确要求记住、以后、不要、别再、我喜欢、我不喜欢、我的习惯或我的边界，通常应判断为候选。",
       "如果只是用户当下难过、生气、累，除非表达了稳定偏好、重要事件或长期边界，否则不要进入长期记忆。",

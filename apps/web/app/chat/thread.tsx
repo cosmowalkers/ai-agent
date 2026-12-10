@@ -109,7 +109,7 @@ function textOf(message: UIMessage) {
 const processLabels: Record<string, string> = {
   receive: "接收信息", context: "分析上下文", safety: "分析安全边界",
   intent: "意图识别", emotion: "情绪识别", relationship: "关系阶段分析",
-  routing: "情绪路由", strategy: "回复策略生成", memory: "记忆处理",
+  routing: "情绪路由", strategy: "回复策略生成", skill: "Skill 选择与执行", memory: "记忆处理",
   generation: "回复生成", quality: "回复质量检查", finish: "完成响应",
 };
 
@@ -122,6 +122,7 @@ const processStageDescriptions: Record<string, string> = {
   relationship: "估计关系阶段、信任和沟通节奏",
   routing: "根据理解结果选择情绪回应路线",
   strategy: "生成本轮回复的表达约束",
+  skill: "查看本轮是否选中能力、实际执行情况与结果采用方式",
   memory: "判断并提交可进入长期记忆的候选",
   generation: "根据上下文和策略生成回复",
   quality: "检查回复是否符合角色、语气和边界",
@@ -680,6 +681,9 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     session.conversationId === conversationId.current && session.planning?.plan,
   );
   const lastSkillRun = skillState?.runs[0];
+  const latestUserMessage = messages.filter((message) => message.role === "user").at(-1);
+  const confirmingPlan = streaming && latestUserMessage !== undefined
+    && textOf(latestUserMessage).trim() === "确认保存这份计划";
   async function cancelActiveSkill() {
     if (!activeSkillSession || busy || cancellingSkill) return;
     setCancellingSkill(true);
@@ -791,13 +795,13 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     dialogMessage?.metadata?.memoryWrite,
     dialogMessage?.id ?? "memory-result",
   );
+  const planningTask = displayedPlanningSession && <section className="composer-task" aria-label="当前多轮任务" aria-live="polite">
+    <div className="composer-task-heading"><Activity size={15} /><strong>{displayedPlanningSession.skillName}</strong><span>{skillStepLabels[displayedPlanningSession.currentStep] ?? "等待你的回答"}</span>{activeSkillSession && <button type="button" className="text-link" disabled={busy || cancellingSkill} onClick={() => void cancelActiveSkill()}>{cancellingSkill ? "正在取消" : "取消任务"}</button>}</div>
+    {activeSkillSession?.pendingQuestion && <p>{activeSkillSession.pendingQuestion}</p>}
+    <GoalPlanDetails session={displayedPlanningSession} disabled={busy} confirming={confirmingPlan} onSend={(text) => void submit(text)} onCompose={(prefix) => { setDraft(prefix); textarea.current?.focus(); }} />
+    {activeSkillSession && <small>在下方直接回答即可继续；手动选择其他技能时保留当前进度。</small>}
+  </section>;
   const composer = <div className={`composer-area ${empty ? "composer-empty" : ""}`}>
-    {displayedPlanningSession && <section className="composer-task" aria-label="当前多轮任务" aria-live="polite">
-      <div className="composer-task-heading"><Activity size={15} /><strong>{displayedPlanningSession.skillName}</strong><span>{skillStepLabels[displayedPlanningSession.currentStep] ?? "等待你的回答"}</span>{activeSkillSession && <button type="button" className="text-link" disabled={busy || cancellingSkill} onClick={() => void cancelActiveSkill()}>{cancellingSkill ? "正在取消" : "取消任务"}</button>}</div>
-      {activeSkillSession?.pendingQuestion && <p>{activeSkillSession.pendingQuestion}</p>}
-      <GoalPlanDetails session={displayedPlanningSession} disabled={busy} onSend={(text) => void submit(text)} onCompose={(prefix) => { setDraft(prefix); textarea.current?.focus(); }} />
-      {activeSkillSession && <small>在下方直接回答即可继续；手动选择其他技能时保留当前进度。</small>}
-    </section>}
     {lastSkillRun && <p className="composer-skill-result" role="status">最近技能记录：{skillKindLabels[lastSkillRun.skillKind]} · {skillNames[lastSkillRun.skillId] ?? "聊天技能"} · {skillRunStatusLabels[lastSkillRun.status] ?? "已记录"}</p>}
     {skillStateError && <p className="composer-popover-error" role="alert">{skillStateError}<button type="button" className="text-link" onClick={() => setSyncRequested((current) => current + 1)}>重新读取任务</button></p>}
     <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
@@ -914,6 +918,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     <div className="empty-greeting"><CowMark /><span>周野在这儿，爸。</span></div>
     <h1>今天，想从哪句开始？</h1>
     <p className="empty-description">你可以先说一句近况，他会接住这个话题。</p>
+    {planningTask}
     {composer}
     <div className="starter-prompts">{prompts.map(({ icon: Icon, title, text }) => <button type="button" key={title} disabled={busy} onClick={() => { setDraft(text); textarea.current?.focus(); }}><Icon size={17} /><span>{title}</span></button>)}</div>
   </div></div>;
@@ -1071,6 +1076,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
           <div className="message-body process-inline-status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>
         </div>}
         {(copyError || feedbackError) && <p className="error-notice" role="status">{copyError || feedbackError}</p>}
+        {planningTask}
       </ConversationContent>
       <ConversationScrollButton aria-label="回到最新消息" className="scroll-bottom-button" />
     </Conversation>

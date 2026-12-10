@@ -207,6 +207,16 @@ try {
       .map((part) => part.delta)
       .join("");
   }
+  async function skillProcess(response) {
+    return (await response.clone().text()).split(/\r?\n\r?\n/)
+      .filter((part) => part.startsWith("data: "))
+      .map((part) => part.slice(6).trim())
+      .filter((part) => part !== "[DONE]")
+      .map((part) => JSON.parse(part))
+      .filter((part) => part.type === "data-process" && part.data.stage === "skill"
+        && !["started", "running"].includes(part.data.status))
+      .at(-1)?.data;
+  }
   async function userMemories() {
     return (await data("/memories")).memories.filter(
       (memory) => memory.type !== "preset_family",
@@ -499,8 +509,12 @@ try {
   assert.ok(processParts.length >= 20, "structured stream should expose process lifecycle events");
   assert.deepEqual(
     [...new Set(processParts.map((part) => part.data.stage))],
-    ["receive", "context", "safety", "intent", "emotion", "relationship", "routing", "strategy", "memory", "generation", "quality", "finish"],
+    ["receive", "context", "safety", "intent", "emotion", "relationship", "routing", "strategy", "skill", "memory", "generation", "quality", "finish"],
   );
+  const skippedSkill = processParts.find((part) => part.data.stage === "skill" && part.data.status === "skipped")?.data;
+  assert.ok(skippedSkill, "ordinary chat still exposes why no Skill was used");
+  assert.equal(skippedSkill.details.fields.find((field) => field.key === "skillSelected").value, false);
+  assert.equal(skippedSkill.details.fields.find((field) => field.key === "skillApplied").value, false);
   assert.ok(processParts.some((part) => part.data.stage === "safety" && part.data.status === "completed"));
   assert.ok(processParts.some((part) => part.data.stage === "intent" && part.data.status === "completed"));
   assert.equal(streamParts.at(-1).type, "finish");
@@ -511,6 +525,9 @@ try {
   assert.equal(relationshipCalls, 1);
   assert.equal(memoryCandidateCalls, 1);
   assert.equal(memoryExtractionCalls, 1);
+  const replayedSkill = await skillProcess(await request("", "POST", turn("turn-one")));
+  assert.equal(replayedSkill.details.fields.find((field) => field.key === "skillExecutionStatus").value, "reply_reused");
+  assert.equal(replayedSkill.details.fields.find((field) => field.key === "skillExecuted").value, false);
   assert.ok(!JSON.stringify(memoryCandidatePrompt).includes("其他 Agent 专属秘密"));
   assert.match(capturedPrompt[0].content, /本轮用户意图判断/);
   assert.match(capturedPrompt[0].content, /本轮情绪路由/);
@@ -522,6 +539,9 @@ try {
     turn("skill-decision", "两个工作机会我很纠结，帮我分析利弊。", first.id),
   );
   assert.equal(skillResponse.status, 200);
+  const selectedSkillEvent = await skillProcess(skillResponse);
+  assert.equal(selectedSkillEvent?.details.fields.find((field) => field.key === "skillName").value, "决策澄清");
+  assert.equal(selectedSkillEvent.details.fields.find((field) => field.key === "skillEffect").value, "prompt_instruction");
   await chatText(skillResponse);
   await drain();
   assert.match(capturedPrompt[0].content, /决策澄清/u);
@@ -820,6 +840,7 @@ try {
   );
   assert.ok((await userMemories()).length > 0);
   const originalMemory = (await userMemories())[0];
+  assert.equal(originalMemory.content, "爸爸喜欢逛小书店");
   assert.equal(
     originalMemory.sourceMessage.content,
     "请记住，我喜欢逛小书店。",
@@ -868,10 +889,10 @@ try {
     "punctuation and remember prefixes do not duplicate memories",
   );
   for (const [text, expected] of [
-    ["我喜欢咖啡吗？我正在学习做饭。", ["我正在学习做饭"]],
-    ["我喜欢喝茶。你知道吗？", ["我喜欢喝茶"]],
+    ["我喜欢咖啡吗？我正在学习做饭。", ["爸爸正在学习做饭"]],
+    ["我喜欢喝茶。你知道吗？", ["爸爸喜欢喝茶"]],
     ["不要记住这些。我喜欢喝咖啡。", []],
-    ["我是程序员，平时主要写 TypeScript。", ["我是程序员"]],
+    ["我是程序员，平时主要写 TypeScript。", ["爸爸是程序员"]],
     ["以后不要叫我宝宝。", ["以后不要叫我宝宝"]],
   ]) {
     await chatText(await request(
@@ -935,7 +956,7 @@ try {
   assert.equal(settledMemoryMessage?.memoryWrite?.status, "skipped", "the final background result replaces the queued state after the stream has closed");
   await chatText(await request("", "POST", turn("memory-birthday", "我的生日是5月12日", second.id)));
   await drain();
-  const birthdayMemory = (await userMemories()).find((memory) => memory.content === "我的生日是5月12日");
+  const birthdayMemory = (await userMemories()).find((memory) => memory.content === "爸爸的生日是5月12日");
   assert.ok(birthdayMemory);
   const birthdayReply = (await data(`/conversations/${second.id}`)).messages.find(
     (message) => message.clientMessageId === "memory-birthday:assistant",
@@ -960,7 +981,7 @@ try {
     await drain();
     assert.equal(memoryCandidateCalls, beforeDedupCalls + 1, "fact outside the 50-row context reaches the candidate judge");
     assert.equal((await db.prepare(
-      "SELECT COUNT(*) n FROM agent_memories WHERE agent_id=? AND content='我喜欢逛小书店'",
+      "SELECT COUNT(*) n FROM agent_memories WHERE agent_id=? AND content='爸爸喜欢逛小书店'",
     ).bind(activeAgentId).first()).n, 1, "deduplication covers facts outside the prompt context");
     assert.ok(!JSON.stringify(memoryCandidatePrompt).includes("其他 Agent 专属秘密"));
   } finally {
@@ -1004,6 +1025,11 @@ try {
     "POST",
     turn("memory-permission-denied", "/memory-recall 当前有什么记忆", second.id),
   );
+  const deniedSkill = await skillProcess(deniedMemoryTurn);
+  assert.equal(deniedSkill?.details.fields.find((field) => field.key === "skillSelected").value, true);
+  assert.equal(deniedSkill.details.fields.find((field) => field.key === "skillExecuted").value, false);
+  assert.equal(deniedSkill.details.fields.find((field) => field.key === "skillApplied").value, false,
+    "a denial response must never be presented as a successful Skill effect");
   const deniedMemoryText = await chatText(deniedMemoryTurn);
   await drain();
   assert.ok(
@@ -1052,6 +1078,26 @@ try {
   await drain();
   assert.ok(naturalRecallText.includes(permissionProbeText), "a direct natural-language memory overview executes the Tool");
   assert.equal(upstreamCalls, beforeRecallGenerationCalls);
+  const cakeMemoryId = "memory-context-blueberry";
+  const cakeMemoryText = "爸爸喜欢吃蓝莓味蛋糕";
+  const freshMemoryConversation = await data("/conversations", "POST");
+  await sql(
+    "INSERT INTO agent_memories(id,user_id,agent_id,type,content,importance,status,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,3,'active',?,?)",
+    cakeMemoryId, "alice", activeAgentId, "偏好", cakeMemoryText, now, now,
+  );
+  try {
+    for (const [index, text] of ["我喜欢吃啥", "那蛋糕呢，我喜欢吃啥味道的"].entries()) {
+      await chatText(await request("", "POST", turn(`memory-new-conversation-${index}`, text, freshMemoryConversation.id)));
+      await drain();
+      assert.ok(capturedPrompt[0].content.includes(cakeMemoryText),
+        "a new conversation must include the user's cake preference beyond eight higher-importance memories");
+      assert.ok(!capturedPrompt[0].content.includes("其他 Agent 专属秘密"),
+        "expanded memory context must still respect Agent ownership");
+    }
+  } finally {
+    await sql("DELETE FROM agent_memories WHERE id=?", cakeMemoryId);
+    await data(`/conversations/${freshMemoryConversation.id}`, "DELETE");
+  }
   await sql(
     "DELETE FROM skill_permission_grants WHERE id='memory-permission-probe-grant'",
   );
@@ -1066,10 +1112,15 @@ try {
     permissionProbeMemoryId,
   );
   const planningConversation = await data("/conversations", "POST");
-  const planningText = await chatText(await request("", "POST", turn(
+  const planningResponse = await request("", "POST", turn(
     "planning-chat-intake", "/long-term-goal-planning 帮我规划未来三个月的英语学习目标。每天只有半小时。完成标准是能做一次二十分钟的英文分享。",
     planningConversation.id,
-  )));
+  ));
+  const planningSkill = await skillProcess(planningResponse);
+  assert.equal(planningSkill.details.fields.find((field) => field.key === "skillName").value, "长期目标规划");
+  assert.equal(planningSkill.details.fields.find((field) => field.key === "skillExecutionStatus").value, "waiting_user");
+  assert.equal(planningSkill.details.fields.find((field) => field.key === "skillEffect").value, "workflow_result");
+  const planningText = await chatText(planningResponse);
   await drain();
   assert.match(planningText, /草案.*v1/u);
   const planningSessions = async () => {
@@ -1080,10 +1131,21 @@ try {
   };
   assert.equal((await planningSessions())[0].currentStep, "review_plan");
   assert.equal((await planningSessions())[0].planning.plan, null);
+  const beforeConfirmModelCalls = safetyCalls + intentCalls + emotionCalls + relationshipCalls + upstreamCalls + memoryCandidateCalls + memoryExtractionCalls;
   await chatText(await request("", "POST", turn("planning-chat-confirm", "确认保存这份计划", planningConversation.id)));
   await drain();
+  assert.equal(safetyCalls + intentCalls + emotionCalls + relationshipCalls + upstreamCalls + memoryCandidateCalls + memoryExtractionCalls,
+    beforeConfirmModelCalls, "confirming an existing plan must not wait for model analysis or generation");
   assert.equal((await planningSessions())[0].planning.plan.version, 1);
   assert.equal((await planningSessions())[0].status, "active");
+  const beforeMixedConfirmationSafety = safetyCalls;
+  await chatText(await request("", "POST", turn("planning-chat-mixed-confirm", "确认保存这份计划，不过我还想聊聊今天的压力", planningConversation.id)));
+  await drain();
+  assert.ok(safetyCalls > beforeMixedConfirmationSafety, "confirmation with additional free text still requires safety analysis");
+  const beforeNoSessionConfirmationSafety = safetyCalls;
+  await chatText(await request("", "POST", turn("planning-chat-no-session-confirm", "确认保存这份计划", second.id)));
+  await drain();
+  assert.ok(safetyCalls > beforeNoSessionConfirmationSafety, "confirmation without an owned workflow session still requires normal analysis");
   const foreignPlanningResponse = await app.request(`http://api.test/rpc/skills/sessions?activeOnly=false&conversationId=${planningConversation.id}`, {
     headers: { authorization: `Bearer ${tokens.bob}` },
   }, env);

@@ -83,6 +83,20 @@ try {
   assert.match(system, /当前用户（爸爸）的生日是 2026-12-05/);
   assert.match(system, /没有接入实时天气服务/);
   assert.match(system, /“我的生日\/我生日”时，“我”指当前用户爸爸/);
+  const crisisPrompt = buildAgentChatPrompt({
+    agent: { name: "周野", defaultPrompt: "PRIVATE_PERSONA: 你和爸爸住在一起，放学后回家。" },
+    memories: [{ type: "preset_family", content: "PRIVATE_FAMILY: 妈妈还没下班。" }],
+    summary: "PRIVATE_SUMMARY: 奶奶在家。",
+    history: [],
+    latestUserText: "我真的不想活了",
+    safety: { safetyLevel: "crisis", category: "self_harm", boundaryAction: "crisis_support", reason: "", responseGuidance: "优先现实支持", allowMemoryExtraction: false },
+    intent: null,
+    boundaryResponse: true,
+  });
+  assert.doesNotMatch(crisisPrompt[0].content, /你是周野|PRIVATE_PERSONA|PRIVATE_FAMILY|PRIVATE_SUMMARY/u,
+    "crisis generation must omit roleplay instructions and fictional household data");
+  assert.match(crisisPrompt[0].content, /不能到场/u);
+  assert.match(crisisPrompt[0].content, /现实中可信的人/u);
   console.log("PASS: temporal dates, user birthday ownership and no-weather fallback are deterministic.");
 } finally {
   await rm(temp, { recursive: true, force: true });

@@ -100,7 +100,7 @@ VALUES
     '019e0c99-85c9-7c13-a83c-2e094da9a3db',
     '019e0c99-85c9-7c13-a83c-2e0681877bba',
     '019e0c99-85c9-7c13-a83c-2e08d746c47f',
-    '$2b$12$rjX/9Wj/9ZEiN/Rnk//9g.VIR979oD838P8xvPdEVM2PZhNCt7M/K',
+    '$2b$12$2VixBGFORHjgCQRNDixmuuuo2xf5IQ2QMqqxMxlFu3lEpRSSdqqiS',
     'bcrypt',
     1746816000000,
     0,
@@ -157,7 +157,7 @@ SET password_hash = '$2b$12$rjX/9Wj/9ZEiN/Rnk//9g.VIR979oD838P8xvPdEVM2PZhNCt7M/
 WHERE id = '019e0c99-85c9-7c13-a83c-2e0411494743';
 
 UPDATE password_credentials
-SET password_hash = '$2b$12$xrILWxvM6J2bTTQFp0lMUOo3JrTlPXSTVqGMuMquH3B44aRHoK0gC',
+SET password_hash = '$2b$12$2VixBGFORHjgCQRNDixmuuuo2xf5IQ2QMqqxMxlFu3lEpRSSdqqiS',
     password_updated_at_ms = 1746816000000,
     updated_at_ms = 1746816000000,
     failed_attempts = 0,

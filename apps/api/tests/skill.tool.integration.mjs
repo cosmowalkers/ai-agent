@@ -103,6 +103,7 @@ try {
     userText: "/memory-recall",
   });
   assert.equal(completed.status, "completed");
+  assert.equal(completed.executed, true, "a fresh completed Tool reports its real handler execution");
   assert.match(completed.instruction, /小书店/u);
   assert.match(completed.responseText, /小书店/u, "a bare command after granting permission lists saved memories in a user-facing result");
   assert.equal(selectTool({ text: "查看当前的长期记忆", scope: "single_chat" })?.definition.manifest.id, "memory-recall");
@@ -126,6 +127,8 @@ try {
     userText: "/memory-recall",
   });
   assert.equal(replay.status, "completed");
+  assert.equal(replay.reused, true, "a persisted Tool result is explicitly marked as reused");
+  assert.notEqual(replay.executed, true, "a reused Tool result cannot claim another handler execution");
   assert.match(replay.instruction, /小书店/u);
   assert.equal(replay.responseText, completed.responseText);
   assert.equal(

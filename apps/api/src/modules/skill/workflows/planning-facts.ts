@@ -2,7 +2,7 @@ import type { LongTermGoalPlanningState, PlanningFacts } from "../workflow-types
 
 export const horizonPattern = /(?:\d+|[一二两三四五六七八九十半]+)(?:个)?(?:月|周|天|年)|本学期|这个学期|今年|长期/u;
 const filler = /^(?:嗯+|哦+|好(?:的|吧)?|行|可以|收到|知道了|随便|还没想好|不知道|先聊别的|今天(?:有点)?累了)[。！!？?\s]*$/u;
-const constraintsPattern = /每天|每晚|每周|工作日|周末|预算|精力|时间|最多|只有|只能|不想|不影响|不能|限制|资源|小时|分钟|没有限制/u;
+const constraintsPattern = /每天|每晚|每周|工作日|周末|预算|存款|积蓄|从零开始|精力|时间|最多|只有|只能|不想|不影响|不能|限制|资源|小时|分钟|没有限制/u;
 const criteriaPattern = /完成标准|验收|算完成|算成功|达到|能够|能独立|能完成|能做|做到|最后.*(?:能|完成)/u;
 
 export function cleanPlanningText(text: string, limit = 1200) {
@@ -11,6 +11,11 @@ export function cleanPlanningText(text: string, limit = 1200) {
 
 export function stripPlanningCommand(text: string) {
   return text.replace(/^\/(?:skill\s+)?long-term-goal-planning\b\s*/iu, "").trim();
+}
+
+export function isPlanConfirmation(text: string) {
+  const compact = stripPlanningCommand(text).replace(/[\s。！!]/gu, "");
+  return /^(?:确认(?:保存|采用|执行)?(?:这份|这个)?计划|确认保存|保存(?:这份|这个)?计划|按这个计划开始)$/u.test(compact);
 }
 
 export function extractPlanningFacts(state: LongTermGoalPlanningState, text: string, isNewSession: boolean): PlanningFacts {

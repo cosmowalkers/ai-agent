@@ -23,6 +23,7 @@ export const processStageHelp: Record<ConversationProcessStage, ProcessHelp> = {
   relationship: { label: "关系阶段分析", description: "结合历史互动估计当前熟悉程度和沟通边界，决定回应可以多亲近、是否需要放慢。" },
   routing: { label: "情绪路由", description: "综合安全、意图、情绪和关系，选择本轮回应方向，例如安慰、澄清或提供具体帮助。" },
   strategy: { label: "回复策略生成", description: "把回应方向落实为表达规则：如何开头、表达节奏、句数，以及追问和建议的数量上限。" },
+  skill: { label: "Skill 选择与执行", description: "区分能力是否选中、实际执行和结果是否被采用。回复指令已接入不代表模型一定遵循，任务已处理也不代表整个目标已经完成。" },
   memory: { label: "记忆处理", description: "判断本轮是否有值得长期保留的事实，再检查来源与安全性。后台处理与已经保存的回复分别记录状态。" },
   generation: { label: "回复生成", description: "模型根据上下文、任务结果和表达规则组织回复，文字会逐步显示在聊天中。" },
   quality: { label: "回复质量检查", description: "用规则检查句数、追问、建议和越界表达。结果是规则提示，不代表对整段回复的完整评价。" },
@@ -83,6 +84,38 @@ const checkValues = {
 } satisfies ValueHelp;
 
 const enumHelp = {
+  skillKind: {
+    not_applicable: ["无", "本轮没有选中可展示类型的能力，或没有重新进行选择。"],
+    prompt: ["回复方法", "将特定回应方法加入本轮回复指令，影响这一轮表达。"],
+    workflow: ["多轮任务", "读取、处理或更新需要跨多轮保存的任务状态。"],
+    tool: ["受控能力", "经过启用、输入和权限检查后执行真实查询。"],
+  },
+  skillTrigger: {
+    not_applicable: ["无", "没有命中触发方式，或本轮直接复用了已完成回复。"],
+    explicit: ["用户指令", "用户通过斜杠命令明确选择了一个能力。"],
+    rule: ["自动匹配", "当前消息命中了能力注册的自动选择规则。"],
+    session: ["继续任务", "使用已有多轮任务继续处理本轮消息，或执行任务控制操作。"],
+  },
+  skillExecutionStatus: {
+    not_selected: ["未命中能力", "当前消息没有匹配到可用的 Skill，继续普通对话。"],
+    active: ["任务处理中", "本轮任务处理已返回结果，整个长期任务仍在进行。"],
+    waiting_user: ["等待你的回答", "任务需要补充信息或确认草案，尚未完成全部目标。"],
+    completed: ["本轮处理完成", "本轮能力处理已完成；查询无匹配结果也可能正常完成。"],
+    skipped: ["未执行", "识别了目标能力，但当前启用配置或任务条件不允许执行。"],
+    denied: ["条件未通过", "权限、记忆总开关或能力启用条件阻止了本轮执行。"],
+    cancelled: ["任务已取消", "用户要求取消的任务已停止，不表示聊天请求被中断。"],
+    failed: ["执行未完成", "输入检查或能力执行未完成，可能已返回说明性的降级回复。"],
+    safety_skipped: ["安全边界跳过", "安全检查已确定回应边界，没有进入普通能力选择。"],
+    reply_reused: ["复用已完成回复", "直接恢复之前保存的完整回复，本轮没有重新执行 Skill。"],
+  },
+  skillEffect: {
+    not_applied: ["未接入本轮回复", "没有可采用的成功能力结果，或能力因条件限制而未执行。"],
+    prompt_instruction: ["回复指令已接入", "能力的回应方法已被本轮编排采用，不保证模型每句话都符合方法要求。"],
+    workflow_result: ["任务处理结果已采用", "任务结果已交给本轮回复；计划是否保存、进度如何，以任务卡片为准。"],
+    tool_result: ["查询结果已采用", "真实查询的结果已交给回复，即使没有查到匹配记忆也属于有效查询。"],
+    reused_result: ["已复用已有结果", "复用已有查询结果、任务结果或完整回复，避免重复执行。"],
+    task_cancelled: ["已取消当前任务", "任务取消操作已完成，已有计划与执行记录仍可保留。"],
+  },
   safetyLevel: {
     safe: ["安全", "当前未识别到需要收紧回应的明显风险。"],
     caution: ["谨慎", "可以回应，但需更克制并避免扩大风险。"],
@@ -375,6 +408,16 @@ const fields = {
   adviceLimit: ["最多建议", "本轮回复允许的建议数量上限；0 表示先不提做法。"],
   allowedMoves: ["允许动作", "本轮可以使用的表达方式，不要求把列表中的每一项都说一遍。"],
   forbiddenMoves: ["禁止动作", "本轮需要避免的表达，例如说教、连续追问或逼迫披露。"],
+  skillSelected: ["是否选中", "本轮是否识别出目标能力；复用完整回复时不重新选择，因此可能没有新的判断结果。"],
+  skillName: ["能力名称", "本轮选中的能力名称，例如主动倾听、长期目标规划或记忆检索。"],
+  skillKind: ["能力类型", "区分只影响表达的回复方法、保存跨轮状态的任务，以及执行真实查询的受控能力。"],
+  skillTrigger: ["触发方式", "说明能力由用户指令、当前消息自动匹配，还是已有任务继续处理触发。"],
+  skillExecutionStatus: ["执行结果", "本轮能力的实际处理状态；选中、执行成功、等待用户和整个目标完成是不同含义。"],
+  skillExecuted: ["实际执行", "本轮是否实际执行了能力处理；命中权限阻止、并发等待或复用结果都不算重新执行。"],
+  skillApplied: ["本轮是否生效", "表示成功的能力结果是否被本轮回复编排采用，不是模型遵从度或用户目标完成度的评分。"],
+  skillEffect: ["生效方式", "说明能力具体通过回复指令、任务结果、查询结果或取消操作影响本轮处理。"],
+  skillReused: ["复用已有结果", "本轮是否复用了已有任务或查询结果；是时不应理解为又执行了一次相同能力。"],
+  skillReason: ["选择或处理原因", "展示当前可确认的选择理由、条件限制或复用原因，不展示模型的隐藏推理过程。"],
   memoryExtractionAllowed: ["允许记忆候选", "本轮是否允许进入记忆整理流程；最终是否写入以记忆状态为准。"],
   memoryStatus: ["记忆状态", "本次记忆处理的结果；后台处理中表示还未确认写入，回复完成不代表记忆也已完成。"],
   memoryWriteMode: ["记忆写入方式", "说明记忆何时处理；后台异步处理的结果可能晚于聊天回复。"],
@@ -408,7 +451,7 @@ export function formatProcessFieldValue(field: ConversationProcessField): string
         ?? value).join("、")
       : "无";
   }
-  if (field.value === null) return "暂无结果";
+  if (field.value === null) return typeof field.displayValue === "string" ? field.displayValue : "暂无结果";
   if (typeof field.value === "boolean") return field.value ? "是" : "否";
   return values?.[String(field.value)]?.[0]
     ?? (typeof field.displayValue === "string" ? field.displayValue : String(field.value));

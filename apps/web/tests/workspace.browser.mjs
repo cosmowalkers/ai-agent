@@ -377,6 +377,10 @@ try {
   check('document.querySelectorAll(".process-details-trigger").length === 1', "process trace: completed reply turns the Agent avatar into the detail entry");
   click(".process-details-trigger");
   wait('document.querySelector(".process-inspector")');
+  click('[data-process-stage="skill"]');
+  check('document.querySelector(".process-detail-panel").textContent.includes("主动倾听") && document.querySelector(".process-detail-panel").textContent.includes("回复方法")', "Skill details: display the selected ability and readable kind");
+  check('document.querySelector(\'[data-process-help="skillExecuted"]\') && document.querySelector(\'[data-process-help="skillApplied"]\') && document.querySelector(\'[data-process-help="skillEffect"]\')', "Skill details: distinguish execution, adoption and actual effect");
+  click('[data-process-stage="receive"]');
   check('parseFloat(getComputedStyle(document.querySelector(".process-detail-panel-header h3")).fontSize) >= 21 && parseFloat(getComputedStyle(document.querySelector(".process-field-value")).fontSize) >= 12', "process trace: detail panel uses readable raw field text");
   click(".process-fields .process-enum-hint");
   wait('document.querySelector(\'[data-slot="tooltip-content"].process-enum-tooltip\')');

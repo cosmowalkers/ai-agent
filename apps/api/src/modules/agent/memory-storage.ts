@@ -6,6 +6,7 @@ import {
   memoryCorrection,
   normalizeMemoryKey,
   normalizeBirthdayStatement,
+  normalizeMemorySubject,
 } from "./memory-admission";
 
 type Scope = { db: ApiDb; userId: string; agentId: string };
@@ -65,15 +66,11 @@ export async function commitAgentMemory(
   const { db, userId, agentId, ticket } = params;
   const grounded = groundMemoryAssertion(ticket.userText, params.content, ticket.sourceCreatedAtMs);
   if (!grounded) return 0;
-  const excerpt = normalizeBirthdayStatement(grounded, ticket.sourceCreatedAtMs) ?? grounded;
+  const excerpt = normalizeMemorySubject(normalizeBirthdayStatement(grounded, ticket.sourceCreatedAtMs) ?? grounded);
   const key = normalizeMemoryKey(excerpt);
   if (!key) return 0;
   const correction = memoryCorrection(excerpt);
-  const oppositeKey = correction
-    ? correction.polarity === 1
-      ? `我不喜欢${correction.key.slice("我喜欢".length)}`
-      : correction.key
-    : null;
+  const oppositeKey = correction?.oppositeKey ?? null;
   const id = crypto.randomUUID();
   const nowMs = Date.now();
   const gate = `EXISTS (
@@ -248,7 +245,8 @@ export async function updateAgentMemory(
     };
   },
 ) {
-  const content = params.changes.content;
+  const content = params.changes.content === undefined
+    ? undefined : normalizeMemorySubject(params.changes.content);
   const correction =
     content === undefined ? undefined : memoryCorrection(content);
   const [, rows] = await params.db.batch([
@@ -260,6 +258,7 @@ export async function updateAgentMemory(
         ...(content === undefined
           ? {}
           : {
+              content,
               normalizedKey: normalizeMemoryKey(content),
               correctionKey: correction?.key ?? null,
               correctionPolarity: correction?.polarity ?? null,

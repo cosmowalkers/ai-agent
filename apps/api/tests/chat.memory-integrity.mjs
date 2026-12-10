@@ -40,6 +40,28 @@ try {
     outfile: join(temp, "memory.mjs"), logLevel: "silent",
   });
   const m = await import(pathToFileURL(join(temp, "memory.mjs")));
+  const familyMessage = "妈妈平常是两班三倒，每天 12 点到家，你要给妈妈留个晚饭。";
+  const familyFact = "妈妈平常是两班三倒，每天 12 点到家";
+  assert.equal(m.groundMemoryAssertion(familyMessage, familyFact), familyFact.replaceAll("，", ","),
+    "a directly reported family routine remains grounded before a separate one-off request");
+  assert.equal(m.groundMemoryAssertion(familyMessage, familyMessage), null,
+    "the one-off dinner request must not enter a long-term fact");
+  assert.equal(m.normalizeMemorySubject("我喜欢在晚上跑步"), "爸爸喜欢在晚上跑步");
+  assert.equal(m.normalizeMemorySubject("我的生日是5月12日"), "爸爸的生日是5月12日");
+  assert.equal(m.normalizeMemorySubject("我喜欢《忘记你我做不到》这首歌"), "爸爸喜欢《忘记你我做不到》这首歌");
+  assert.equal(m.normalizeMemorySubject("我们喜欢跑步"), "我们喜欢跑步", "a collective subject must not become Dad");
+  assert.equal(m.normalizeMemorySubject("我妈妈喜欢散步"), "我妈妈喜欢散步", "a possessive family reference must not become Dad");
+  assert.equal(m.normalizeMemoryKey("爸爸喜欢喝茶"), m.normalizeMemoryKey("我喜欢喝茶"),
+    "third-person content keeps legacy first-person deduplication keys");
+  for (const userText of [
+    `如果${familyFact}，你会怎么办？`,
+    `妈妈说“${familyFact}”。`,
+    `${familyFact}，但其实是同事的情况。`,
+    "你要给妈妈留个晚饭。",
+  ]) {
+    assert.equal(m.groundMemoryAssertion(userText, familyFact), null,
+      `family facts retain source grounding and reject quotation or hypothetical framing: ${userText}`);
+  }
   assert.equal(m.shouldSkipMemoryCandidateFast({
     userText: "别叫宝宝", assistantText: "好的", existingMemories: [],
   }), null, "F17: short boundaries must reach semantic judgement");
@@ -157,6 +179,8 @@ try {
         ["我喜欢晚上跑步，你呢？", "我喜欢晚上跑步"],
         ["我准备攒钱去川西，你觉得几月去合适？", "我准备攒钱去川西"],
         ["我是程序员，你呢？", "我是程序员"],
+        [familyMessage, familyFact],
+        ["奶奶每天早上去公园散步。", "奶奶每天早上去公园散步"],
       ]) {
         globalThis.fetch = async (_url, options) =>
           memoryExtractionResponse(JSON.parse(options.body), {
@@ -245,6 +269,11 @@ try {
   }
   const db = m.getDb(d1);
   const scope = { db, userId: "alice", agentId: "agent" };
+  assert.equal((await m.listActiveAgentMemories({ ...scope, limit: 20 }))
+    .find((row) => row.id === "legacy-b").content, "爸爸喜欢abc",
+  "legacy first-person content is attributed when read");
+  assert.equal((await d1.prepare("SELECT content FROM agent_memories WHERE id='legacy-b'").first()).content,
+    "我喜欢abc", "reading a legacy memory does not rewrite stored history");
   await sql(`INSERT INTO agent_conversation_messages(id,conversation_id,user_id,agent_id,role,content,created_at_ms)
     VALUES('legacy-correction','legacy-conversation','alice','agent','user','我不喜欢喝茶',?)`, now + 1);
   const legacyTicket = await m.beginMemoryWrite({ ...scope, sourceMessageId: "legacy-correction", userText: "我不喜欢喝茶" });
@@ -259,7 +288,7 @@ try {
   await m.commitAgentMemory({ ...scope, ticket: { ...legacyTicket, revision: 1 }, type: "偏好", content: "我不喜欢喝茶", importance: 3 });
   assert.equal((await d1.prepare("SELECT status FROM agent_memories WHERE id='detached-legacy'").first()).status, "disabled",
     "F06: a newer explicit correction takes precedence when legacy source time was lost");
-  assert.deepEqual((await m.listActiveAgentMemories({ ...scope, limit: 20 })).map((row) => row.content), ["我不喜欢喝茶"]);
+  assert.deepEqual((await m.listActiveAgentMemories({ ...scope, limit: 20 })).map((row) => row.content), ["爸爸不喜欢喝茶"]);
   await m.clearAgentMemories(scope);
   for (const id of ["c1", "c2"]) await sql(`INSERT INTO agent_conversations
     (id,user_id,agent_id,title,created_at_ms,updated_at_ms) VALUES(?,'alice','agent','test',?,?)`, id, now, now);
@@ -278,7 +307,7 @@ try {
     "SELECT * FROM agent_memories WHERE type != 'preset_family' ORDER BY created_at_ms,id",
   ).all()).results;
   const revision = async () => (await d1.prepare("SELECT memory_revision FROM user_agent_companions WHERE id='agent'").first()).memory_revision;
-  function model({ barrier, arrived, fact = "我喜欢喝茶", failCandidate = false, failExtractor = false } = {}) {
+  function model({ barrier, arrived, fact = "我喜欢喝茶", type = "偏好", failCandidate = false, failExtractor = false } = {}) {
     globalThis.fetch = async (_url, options) => {
       const body = JSON.parse(options.body);
       const name = body.tools?.[0]?.function?.name ?? body.response_format?.json_schema?.name;
@@ -288,7 +317,7 @@ try {
       arrived?.();
       if (barrier) await barrier;
       return failExtractor ? new Response("unavailable", { status: 400 })
-        : memoryExtractionResponse(body, { memories: [{ type: "偏好", content: fact, importance: 3 }] });
+        : memoryExtractionResponse(body, { memories: [{ type, content: fact, importance: 3 }] });
     };
   }
   async function remember(userText = "请记住，我喜欢喝茶。", extras = {}) {
@@ -297,11 +326,11 @@ try {
   }
   const birthdayTime = Date.parse("2026-12-31T15:30:00Z");
   for (const [userText, expected] of [
-    ["我明天过生日，你是不是忘了", "我的生日是1月1日"],
-    ["我明天过生日，你想吃啥？", "我的生日是1月1日"],
-    ["我明天过生日，明天早点回来，爸带你们下馆子，你想吃啥", "我的生日是1月1日"],
-    ["我生日是5月12日", "我的生日是5月12日"],
-    ["明天是我的生日", "我的生日是1月1日"],
+    ["我明天过生日，你是不是忘了", "爸爸的生日是1月1日"],
+    ["我明天过生日，你想吃啥？", "爸爸的生日是1月1日"],
+    ["我明天过生日，明天早点回来，爸带你们下馆子，你想吃啥", "爸爸的生日是1月1日"],
+    ["我生日是5月12日", "爸爸的生日是5月12日"],
+    ["明天是我的生日", "爸爸的生日是1月1日"],
   ]) {
     await m.clearAgentMemories(scope);
     globalThis.fetch = async () => { throw new Error("Explicit birthday facts must not depend on the model"); };
@@ -326,6 +355,28 @@ try {
     assert.equal((await active()).length, 0, `unconfirmed birthday must not be saved: ${userText}`);
   }
   console.log("PASS: explicit birthdays persist without model dependency, anchor relative dates to source time, preserve provenance and reject uncertainty");
+  for (const [userText, fact, expected, type] of [
+    ["我喜欢在晚上跑步。", "我喜欢在晚上跑步", "爸爸喜欢在晚上跑步", "偏好"],
+    [familyMessage, familyFact, familyFact.replaceAll("，", ","), "日常"],
+    ["奶奶每天早上去公园散步。", "奶奶每天早上去公园散步", "奶奶每天早上去公园散步", "日常"],
+  ]) {
+    await m.clearAgentMemories(scope);
+    model({ fact, type });
+    await remember(userText);
+    const [memory] = await active();
+    assert.equal(memory?.content, expected, `persist an explicitly attributed family fact: ${userText}`);
+    assert.equal(memory.sourceExcerpt, userText, "canonical content must retain the user's original source");
+    assert.equal((await all())[0].content, expected, "third-person attribution is persisted, not only displayed");
+  }
+  await m.clearAgentMemories(scope);
+  for (const fact of ["我喜欢喝茶", "妈妈喜欢喝茶", "妈妈不喜欢喝茶"]) {
+    model({ fact });
+    await remember(fact);
+  }
+  assert.deepEqual((await active()).map((row) => row.content).sort(),
+    ["爸爸喜欢喝茶", "妈妈不喜欢喝茶"].sort(), "a mother's correction cannot supersede Dad's preference");
+  await m.clearAgentMemories(scope);
+  console.log("PASS: third-person persistence, family routines, provenance and subject-specific correction");
   async function suspended(control) {
     const entered = Promise.withResolvers();
     const release = Promise.withResolvers();
@@ -414,7 +465,7 @@ try {
   await remember("请记住，我不喜欢喝茶。");
   const negative = (await active())[0];
   assert.equal((await active()).length, 1, "F06: only the correction remains active");
-  assert.equal(negative.content, "我不喜欢喝茶");
+  assert.equal(negative.content, "爸爸不喜欢喝茶");
   assert.equal(negative.supersedesMemoryId, replacementPositive.id);
   rows = await all();
   assert.equal(rows.find((row) => row.id === replacementPositive.id).superseded_by_memory_id, negative.id);
@@ -427,13 +478,13 @@ try {
   const newerTicket = await m.beginMemoryWrite({ ...scope, sourceMessageId: newerSource, userText: "我不喜欢喝茶" });
   await m.commitAgentMemory({ ...scope, ticket: newerTicket, type: "偏好", content: "我不喜欢喝茶", importance: 3 });
   await m.commitAgentMemory({ ...scope, ticket: olderTicket, type: "偏好", content: "我喜欢喝茶", importance: 3 });
-  assert.deepEqual((await active()).map((row) => row.content), ["我不喜欢喝茶"]);
+  assert.deepEqual((await active()).map((row) => row.content), ["爸爸不喜欢喝茶"]);
   // An INSERT failure must restore the superseded row in the same transaction.
   await m.clearAgentMemories(scope);
   await m.commitAgentMemory({ ...scope, ticket: { ...olderTicket, revision: await revision() }, type: "偏好", content: "我喜欢喝茶", importance: 3 });
   const newerRetry = { ...newerTicket, revision: await revision() };
   await assert.rejects(m.commitAgentMemory({ ...scope, ticket: newerRetry, type: "偏好", content: "我不喜欢喝茶", importance: 9 }), /CHECK constraint/iu);
-  assert.deepEqual((await active()).map((row) => row.content), ["我喜欢喝茶"]);
+  assert.deepEqual((await active()).map((row) => row.content), ["爸爸喜欢喝茶"]);
   assert.equal((await active())[0].supersededByMemoryId, null);
   await m.commitAgentMemory({ ...scope, ticket: newerRetry, type: "偏好", content: "我不喜欢喝茶", importance: 3 });
   await sql("DELETE FROM agent_conversations WHERE id IN ('c1','c2')");

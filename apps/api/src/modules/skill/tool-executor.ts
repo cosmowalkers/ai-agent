@@ -14,6 +14,8 @@ export type ToolExecutionResult = {
   trigger: "explicit" | "rule" | null;
   reason: string | null;
   status: "completed" | "denied" | "failed" | "skipped";
+  executed?: boolean;
+  reused?: boolean;
 };
 
 async function digest(value: unknown) {
@@ -201,6 +203,7 @@ export async function executeToolTurn(params: {
         trigger: selected.trigger,
         reason: "复用同一条消息已经完成的 Tool 查询结果。",
         status: "completed",
+        reused: true,
       };
     }
   }
@@ -255,6 +258,7 @@ export async function executeToolTurn(params: {
           trigger: selected.trigger,
           reason: "复用并发请求已经完成的 Tool 查询结果。",
           status: "completed",
+          reused: true,
         };
       }
       return {
@@ -316,9 +320,10 @@ export async function executeToolTurn(params: {
       skillVersion: definition.manifest.version,
       trigger: selected.trigger,
       reason: isReplay
-        ? "复用同一条消息的 Tool 查询结果路径。"
+        ? "重新执行同一条消息尚未完成的 Tool 查询。"
         : selected.reason,
       status: "completed",
+      executed: true,
     };
   } catch (error) {
     const errorCode = error instanceof Error ? error.message.slice(0, 80) : "TOOL_FAILED";
@@ -358,6 +363,7 @@ export async function executeToolTurn(params: {
       trigger: selected.trigger,
       reason: "Tool 执行失败，已安全降级。",
       status: "failed",
+      executed: true,
     };
   }
 }

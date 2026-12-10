@@ -21,6 +21,7 @@ import {
 } from "@/modules/agent/repository";
 import { markAgentCareEventsRead } from "@/modules/agent/proactive-care";
 import { readMemoryWriteSummary } from "@/modules/agent/memory-write-status";
+import { normalizeMemorySubject } from "@/modules/agent/memory-admission";
 import {
   clearAgentMemories, deleteAgentMemory, setAgentMemoryEnabled, updateAgentMemory,
 } from "@/modules/agent/memory-storage";
@@ -214,7 +215,9 @@ route.get("/memories", async (c) => {
     cursor ? or(lt(agentMemories.updatedAtMs, cursor.time),
       and(eq(agentMemories.updatedAtMs, cursor.time), lt(agentMemories.id, cursor.id))) : undefined,
   )).orderBy(desc(agentMemories.updatedAtMs), desc(agentMemories.id)).limit(41).all();
-  const memories = rows.slice(0, 40).map(({ memory, sourceMessage }) => ({ ...memory, sourceMessage }));
+  const memories = rows.slice(0, 40).map(({ memory, sourceMessage }) => ({
+    ...memory, content: normalizeMemorySubject(memory.content), sourceMessage,
+  }));
   const last = memories.at(-1);
   return c.json(buildSuccess({
     memories,

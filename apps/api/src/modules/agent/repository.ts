@@ -9,6 +9,7 @@ import {
   userAgentCompanions,
 } from "@/db/schema";
 import { sonSimulatorScript } from "./son-simulator-script";
+import { normalizeMemorySubject } from "./memory-admission";
 
 export type StoredAgentMessageFeedback = {
   id: string;
@@ -577,7 +578,7 @@ export async function listActiveAgentMemories(params: {
   agentId: string;
   limit: number;
 }) {
-  return params.db
+  const rows = await params.db
     .select()
     .from(agentMemories)
     .where(
@@ -590,6 +591,7 @@ export async function listActiveAgentMemories(params: {
     .orderBy(desc(agentMemories.importance), desc(agentMemories.updatedAtMs))
     .limit(params.limit)
     .all();
+  return rows.map((row) => ({ ...row, content: normalizeMemorySubject(row.content) }));
 }
 
 export function toAgentConversationMessageResponse(row: {

@@ -1,7 +1,7 @@
 import { getGoalPlanNextAction, GoalPlanDraftSchema, GoalPlanSchema, GoalPlanningSummarySchema, SkillManifestSchema, type GoalPlan, type SkillManifest } from "@repo/contracts";
 import { z } from "zod";
 import type { LongTermGoalPlanningState, WorkflowSkillDefinition, WorkflowStep, WorkflowTurnInput, WorkflowTurnOutput } from "../workflow-types";
-import { cleanPlanningText, extractPlanningFacts, groundedPlanningFacts, isPlanningFiller, stripPlanningCommand } from "./planning-facts";
+import { cleanPlanningText, extractPlanningFacts, groundedPlanningFacts, isPlanConfirmation, isPlanningFiller, stripPlanningCommand } from "./planning-facts";
 
 const StateSchema = GoalPlanningSummarySchema.extend({
   goal: z.string().max(1200).nullable().default(null),
@@ -129,7 +129,7 @@ async function runPlanningTurn(input: WorkflowTurnInput): Promise<WorkflowTurnOu
     state = { ...state, ...state.plan.brief, draft: null, error: null, currentStep: "track_progress" };
     return output(state, "已放弃本次草案修改，保留此前确认的计划和执行进度。");
   }
-  const wantsConfirmation = /^(?:确认(?:保存|采用|执行)?(?:这份|这个)?计划|确认保存|保存(?:这份|这个)?计划|按这个计划开始)$/u.test(compact);
+  const wantsConfirmation = isPlanConfirmation(text);
   if (wantsConfirmation && !state.draft) {
     return output(state, state.plan ? "当前版本已经保存，没有新的草案需要确认。" : "当前还没有可确认保存的草案。请先补齐信息并生成草案，生成失败时可以重试。");
   }

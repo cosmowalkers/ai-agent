@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AgentCareEvent, ConversationHistory, ConversationItem } from "@repo/contracts";
 import type { SkillCatalogItem } from "@repo/contracts";
-import { Activity, ArrowUpRight, BookOpen, Check, ChevronDown, LoaderCircle, LogOut, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings2, Trash2, X } from "lucide-react";
+import { Activity, Check, ChevronDown, LoaderCircle, LogOut, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/src/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/src/components/ui/dropdown-menu";
 import { CowBrand } from "@/src/components/cow-brand";
@@ -240,7 +240,6 @@ export function ChatWorkspace() {
       }}><ChevronDown size={15} />{loadingMore ? "正在加载" : "加载更多对话"}</button>}
     </div>
     <div className="sidebar-bottom">
-      <a className="sidebar-blog" href="https://blog.cosmowalkers.top" target="_blank" rel="noreferrer"><BookOpen size={17} /><span>宇航编辑部</span><ArrowUpRight size={15} /></a>
       <div className="sidebar-account"><span className="account-avatar">爸</span><span className="account-name">我的父子模拟器<span>和周野慢慢聊</span></span>
         <DropdownMenu><DropdownMenuTrigger asChild><button className="icon-button" aria-label="账号与设置"><Settings2 size={18} /></button></DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" className="cow-dropdown" onCloseAutoFocus={(event) => { if (workspaceDialog) event.preventDefault(); }}><DropdownMenuItem onSelect={() => openWorkspaceDialog("settings")}><Settings2 />家庭设置与记忆</DropdownMenuItem><DropdownMenuItem disabled={busy} onSelect={() => {

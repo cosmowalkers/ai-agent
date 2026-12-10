@@ -1,7 +1,8 @@
 import { buildTemporalContext } from "./temporal-context";
 
 // Keep canonical key folding in sync with migration 0011. It deliberately folds
-// fullwidth ASCII, ASCII case, whitespace and sentence punctuation only.
+// fullwidth ASCII, ASCII case, whitespace and sentence punctuation. Dad keeps
+// legacy first-person keys so old rows still deduplicate and accept corrections.
 function foldFullwidthAscii(content: string) {
   return Array.from(content, (character) => {
     const code = character.codePointAt(0)!;
@@ -13,6 +14,7 @@ function foldFullwidthAscii(content: string) {
 
 export function normalizeMemoryKey(content: string) {
   return foldFullwidthAscii(content)
+    .replace(/^\s*爸爸/u, "我")
     .replace(/[A-Z]/g, (character) => character.toLowerCase())
     .replace(/[\s\u0085，。！？、,.!?:：;；]+/gu, "");
 }
@@ -48,6 +50,19 @@ function cleanStatement(text: string) {
     .replace(/[。！？!?\n]+$/u, "")
     .replace(rememberPrefix, "")
     .trim();
+}
+
+const firstPersonAssertion =
+  /^我(?:不|没|喜欢|讨厌|习惯|偏好|正在|是|的|希望|想|准备|更|叫|住在|在|从事|计划|来自|出生于)/u;
+const familyAssertion =
+  /^(?:爸爸|妈妈|奶奶|周野|陈岚|林秀兰)(?!说|讲|问|声称|自称|的原话)/u;
+
+// Only rewrite the grounded speaker prefix, never pronouns inside titles or
+// collective/possessive subjects such as “我们” and “我妈妈”.
+export function normalizeMemorySubject(content: string) {
+  return firstPersonAssertion.test(content)
+    ? content.replace(/^我/u, "爸爸")
+    : content;
 }
 
 export function normalizeBirthdayStatement(content: string, referenceTimeMs: number): string | null {
@@ -100,6 +115,8 @@ export function groundMemoryAssertion(
     return null;
   const candidate = cleanStatement(content);
   if (!candidate || candidate.length > 500) return null;
+  if (/(?:^|[，,；;])(?:你(?:要|得|记得|帮|给|把)|请你|麻烦你|帮我)/u.test(candidate))
+    return null;
   if (referenceTimeMs !== undefined && extractExplicitBirthdayMemory(userText, referenceTimeMs) === candidate) {
     return candidate;
   }
@@ -154,7 +171,9 @@ export function groundMemoryAssertion(
       continue;
     if (
       !normalizeBirthdayStatement(candidate, 0) &&
-      !/^(?:我(?:不|没|喜欢|讨厌|习惯|偏好|正在|是|的|希望|想|准备|更|叫|住在|在|从事|计划|来自|出生于)|(?:以后|下次)?(?:请)?(?:不要|别|不许)|以后.{0,12}(?:请|希望|不要))/u.test(
+      !firstPersonAssertion.test(candidate) &&
+      !familyAssertion.test(candidate) &&
+      !/^(?:(?:以后|下次)?(?:请)?(?:不要|别|不许)|以后.{0,12}(?:请|希望|不要))/u.test(
         candidate,
       )
     )
@@ -165,18 +184,19 @@ export function groundMemoryAssertion(
 }
 
 export function memoryCorrection(content: string) {
-  const match = /^我(不喜欢|喜欢)([^，,。.!！?？;；:\n：]{1,80})$/u.exec(
+  const match = /^(我|爸爸|妈妈|奶奶|周野|陈岚|林秀兰)(不喜欢|喜欢)([^，,。.!！?？;；:\n：]{1,80})$/u.exec(
     cleanStatement(content),
   );
   if (
     !match ||
     /但|而|以前|之前|曾经|现在|可能|有时|偶尔|不再|不是|并非|如果|假如|[“”"'《》]/u.test(
-      match[2]!,
+      match[3]!,
     )
   )
     return null;
   return {
-    key: normalizeMemoryKey(`我喜欢${match[2]}`),
-    polarity: match[1] === "不喜欢" ? -1 : 1,
+    key: normalizeMemoryKey(`${match[1]}喜欢${match[3]}`),
+    polarity: match[2] === "不喜欢" ? -1 : 1,
+    oppositeKey: normalizeMemoryKey(`${match[1]}${match[2] === "不喜欢" ? "喜欢" : "不喜欢"}${match[3]}`),
   };
 }

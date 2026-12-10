@@ -4,9 +4,10 @@ import { getGoalPlanNextAction, type SkillSessionSummary } from "@repo/contracts
 
 const progressLabels = { pending: "未开始", in_progress: "进行中", done: "已完成", blocked: "受阻" } as const;
 
-export function GoalPlanDetails({ session, disabled = false, onSend, onCompose }: {
+export function GoalPlanDetails({ session, disabled = false, confirming = false, onSend, onCompose }: {
   session: SkillSessionSummary;
   disabled?: boolean;
+  confirming?: boolean;
   onSend?: (text: string) => void;
   onCompose?: (prefix: string) => void;
 }) {
@@ -47,7 +48,7 @@ export function GoalPlanDetails({ session, disabled = false, onSend, onCompose }
     {planning.plan && !planning.draft && <p className="goal-plan-next-action">下一步：{session.status === "completed" ? "目标已完成，可回看计划与复盘记录。" : getGoalPlanNextAction(planning.plan) ?? "全部里程碑已完成，可以确认完成目标。"}</p>}
     {editable && <div className="goal-plan-actions">
       {planning.draft ? <>
-        <button type="button" className="button button-secondary" disabled={disabled} onClick={() => onSend?.("确认保存这份计划")}>确认保存计划</button>
+        <button type="button" className="button button-secondary" disabled={disabled || confirming} aria-busy={confirming} onClick={() => onSend?.("确认保存这份计划")}>{confirming ? "正在保存计划…" : "确认保存计划"}</button>
         <button type="button" className="text-link" disabled={disabled} onClick={() => onCompose?.("修改计划：")}>修改草案</button>
         {planning.plan && <button type="button" className="text-link" disabled={disabled} onClick={() => onSend?.("放弃本次修改，保留原计划")}>保留原计划</button>}
       </> : <>

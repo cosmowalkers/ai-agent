@@ -35,6 +35,7 @@ const titles: Record<ConversationProcessStage, string> = {
   relationship: "关系阶段分析",
   routing: "情绪路由",
   strategy: "回复策略生成",
+  skill: "Skill 选择与执行",
   memory: "记忆处理",
   generation: "回复生成",
   quality: "回复质量检查",
@@ -42,6 +43,27 @@ const titles: Record<ConversationProcessStage, string> = {
 };
 
 const publicLabels: Record<string, string> = {
+  not_applicable: "不适用",
+  prompt: "回复方法",
+  workflow: "多轮任务",
+  tool: "受控能力",
+  explicit: "用户指令",
+  rule: "自动匹配",
+  session: "继续任务",
+  not_selected: "未命中能力",
+  active: "任务处理中",
+  waiting_user: "等待你的回答",
+  completed: "本轮处理完成",
+  denied: "条件未通过",
+  cancelled: "任务已取消",
+  safety_skipped: "安全边界跳过",
+  reply_reused: "复用已完成回复",
+  not_applied: "未接入本轮回复",
+  prompt_instruction: "回复指令已接入",
+  workflow_result: "任务处理结果已采用",
+  tool_result: "查询结果已采用",
+  reused_result: "已复用已有结果",
+  task_cancelled: "已取消当前任务",
   safe: "安全",
   caution: "谨慎",
   redirect: "重定向",
@@ -326,8 +348,8 @@ export function createProcessTrace(params: {
     complete(stage: ConversationProcessStage, summary: string, details?: ConversationProcessDetails) {
       return emit(stage, "completed", summary, details);
     },
-    skip(stage: ConversationProcessStage, summary: string) {
-      return emit(stage, "skipped", summary);
+    skip(stage: ConversationProcessStage, summary: string, details?: ConversationProcessDetails) {
+      return emit(stage, "skipped", summary, details);
     },
     fail(stage: ConversationProcessStage, summary: string, details?: ConversationProcessDetails) {
       return emit(stage, "failed", summary, details);

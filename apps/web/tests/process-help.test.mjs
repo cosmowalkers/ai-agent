@@ -44,6 +44,9 @@ test("every public process stage, field and enum value has a readable explanatio
         key: "rhythm", label: "节奏", value, displayValue: "其他",
       }), expected, "the raw enum repairs a stale server-side fallback label");
     }
+    assert.equal(formatProcessFieldValue({
+      key: "skillSelected", label: "是否选中", value: null, displayValue: "本轮未重新选择",
+    }), "本轮未重新选择", "a replay must not look like a pending or negative selection");
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

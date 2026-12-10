@@ -22,6 +22,9 @@ import {
 } from "@/modules/agent/repository";
 import { rememberUserFacts } from "@/modules/agent/memory";
 import { saveMemoryWriteSummary } from "@/modules/agent/memory-write-status";
+import { describeSkillExecution } from "@/modules/skill/process-details";
+import { findOpenWorkflowSession } from "@/modules/skill/workflow-repository";
+import { isPlanConfirmation } from "@/modules/skill/workflows/planning-facts";
 import { commitAssistantReply } from "@/modules/agent/message-commit";
 import { createAnalysisBudget } from "@/modules/agent/analysis-budget";
 import {
@@ -248,6 +251,8 @@ export async function runChatTurn(params: {
         throw new HTTPException(409, {
           message: "同一消息标识不能用于不同内容",
         });
+      const skillProcess = describeSkillExecution("reply_reused");
+      trace.skip("skill", skillProcess.summary, skillProcess.details);
       writer.write({ type: "text-start", id: assistantMessageId });
       writer.write({ type: "text-delta", id: assistantMessageId, delta: previousAssistant.content });
       writer.write({ type: "text-end", id: assistantMessageId });
@@ -276,7 +281,7 @@ export async function runChatTurn(params: {
         completedOnly: true, limit: 18,
       }),
       canReadMemory
-        ? listActiveAgentMemories({ db, userId, agentId: agent.id, limit: 8 })
+        ? listActiveAgentMemories({ db, userId, agentId: agent.id, limit: 12 })
         : [],
       listRecentAgentMessageFeedbacks({
         db,
@@ -367,8 +372,29 @@ export async function runChatTurn(params: {
     const persistedAnalysis = readConversationUnderstandingMetadata(
       existingUser?.metadataJson ?? null,
     );
+    const confirmationSession = isPlanConfirmation(userText)
+      ? await findOpenWorkflowSession({ db, userId, conversationId: conversation.id })
+      : null;
+    const deterministicConfirmation = confirmationSession?.skillId === "long-term-goal-planning";
     trace.start("safety", "正在确认这是一段什么性质的交流");
-    if (persistedAnalysis) {
+    if (deterministicConfirmation) {
+      safety = {
+        safetyLevel: "safe", category: "normal", boundaryAction: "continue",
+        riskTarget: "unknown", immediacy: "none",
+        reason: "本轮是当前用户已有规划任务内的固定确认操作，不包含额外自由文本。",
+        responseGuidance: "按服务端规划状态确认结果，不调用模型补写或推断。",
+        allowMemoryExtraction: false,
+      };
+      trace.complete("safety", "已确认是当前规划任务内的固定确认操作", safetyProcessDetails(safety));
+      for (const stage of ["intent", "emotion", "relationship", "routing", "strategy"] as const) {
+        trace.skip(stage, "固定确认操作直接使用任务处理结果，无需重新调用模型分析");
+      }
+      intent = null;
+      emotion = null;
+      relationshipStage = null;
+      route = null;
+      replyPolicy = null;
+    } else if (persistedAnalysis) {
       safety = applyDeterministicSafetyOverrides(persistedAnalysis.safety, userText);
       const persistedBoundaryResponse = buildBoundaryResponse(safety, {
         repeatCount: boundaryRepeatCount,
@@ -633,6 +659,7 @@ export async function runChatTurn(params: {
         )).run();
     }
     if (!boundaryActive) {
+      trace.start("skill", "正在选择并执行本轮 Skill");
       const skillExecution = await executeConfiguredSkillTurn({
         db,
         userId,
@@ -646,12 +673,23 @@ export async function runChatTurn(params: {
       });
       skillInstruction = skillExecution.instruction;
       directSkillResponse = skillExecution.responseText ?? null;
+      const skillProcess = describeSkillExecution(skillExecution);
+      if (skillProcess.status === "failed") {
+        trace.fail("skill", skillProcess.summary, skillProcess.details);
+      } else if (skillProcess.status === "skipped") {
+        trace.skip("skill", skillProcess.summary, skillProcess.details);
+      } else {
+        trace.complete("skill", skillProcess.summary, skillProcess.details);
+      }
       if (skillExecution.status === "cancelled" && isWorkflowCancellationText(userText)) {
         trace.complete("strategy", "已取消当前长期目标规划任务", {
           conclusion: "当前 Workflow Session 已停止，后续普通消息不会继续占用该任务。",
           observed: ["已停止当前长期目标规划任务。"],
         });
       }
+    } else {
+      const skillProcess = describeSkillExecution("safety_skipped");
+      trace.skip("skill", skillProcess.summary, skillProcess.details);
     }
     // The count is derived from stored messages, including interrupted/retried turns.
     await db

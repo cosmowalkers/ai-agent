@@ -183,14 +183,33 @@
         async start(controller) {
           reply.content = "Synthetic streaming";
           reply.status = "streaming";
-          controller.enqueue(emit({ type: "data-process", id: `${assistantId}:process`, data: {
+          controller.enqueue(emit({ type: "data-process", transient: true, id: `${assistantId}:process`, data: {
             version: 1, turnId: assistantId, sequence: 0, stage: "receive",
             assistantClientId: assistantId,
             title: "接收信息", status: "completed", summary: "已收到这句话",
             details: { fields: [{ key: "safetyLevel", label: "安全等级", value: "safe", displayValue: "安全", description: "本轮请求的风险等级" }] },
           }}));
+          controller.enqueue(emit({ type: "data-process", transient: true, id: `${assistantId}:skill`, data: {
+            version: 1, turnId: assistantId, assistantClientId: assistantId, sequence: 1,
+            stage: "skill", title: "Skill 选择与执行", status: "completed", summary: "主动倾听已接入本轮回复",
+            details: {
+              conclusion: "回复方法已接入，不代表模型一定遵循每一项表达要求。",
+              fields: [
+                { key: "skillSelected", label: "是否选中", value: true },
+                { key: "skillName", label: "能力名称", value: "主动倾听" },
+                { key: "skillKind", label: "能力类型", value: "prompt" },
+                { key: "skillTrigger", label: "触发方式", value: "explicit" },
+                { key: "skillExecutionStatus", label: "执行结果", value: "completed" },
+                { key: "skillExecuted", label: "实际执行", value: true },
+                { key: "skillApplied", label: "本轮是否生效", value: true },
+                { key: "skillEffect", label: "生效方式", value: "prompt_instruction" },
+                { key: "skillReused", label: "复用已有结果", value: false },
+                { key: "skillReason", label: "选择或处理原因", value: "用户通过指令选择了主动倾听。" },
+              ],
+            },
+          }}));
           await wait("holdAssistantMessage");
-           controller.enqueue(emit({ type: "start", messageId: assistantId }));
+          controller.enqueue(emit({ type: "start", messageId: assistantId }));
           controller.enqueue(emit({ type: "text-start", id: assistantId }));
           await wait("holdTextDelta");
           controller.enqueue(emit({ type: "text-delta", id: assistantId, delta: "Synthetic streaming " }));

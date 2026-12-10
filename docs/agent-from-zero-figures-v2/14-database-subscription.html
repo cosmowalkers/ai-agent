@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>订阅与权益关系</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#8a6f52;--line:#e2d8c4;--arrow:#c0a06a;--a1:#c0622a;--a2:#8f6c1f;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:'Playfair Display',Georgia,'Noto Serif SC','Microsoft YaHei',serif;--fb:'Noto Sans SC','Microsoft YaHei',sans-serif;--fn:'Playfair Display',Georgia,serif}
+body{background:var(--bg);font-family:var(--fb);color:var(--text)}
+.wrap{width:860px;margin:0 auto;padding:24px 24px 20px;background-image:url("data:image/svg+xml,%3Csvg width='40' height='40' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E")}
+.head{margin-bottom:12px;text-align:center}.kicker{font-family:var(--fn);font-size:12px;letter-spacing:.2em;color:var(--a2);font-weight:700}.title{font-family:var(--fh);font-size:31px;line-height:1.25;margin-top:6px;font-weight:700}.sub{font-size:13.5px;color:var(--text2);margin-top:6px;line-height:1.6}
+.layer{display:flex;align-items:stretch;margin-top:9px}.layer-tag{width:82px;flex-shrink:0;font-size:12px;font-weight:700;color:var(--muted);text-align:right;padding:10px 12px 0 0;line-height:1.4}.layer-nodes{flex:1;display:flex;gap:8px}.node{flex:1;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--nc,var(--a2));border-radius:var(--r);padding:10px 12px;min-height:76px}.node-name{font-size:13.5px;font-weight:700;line-height:1.4}.node-prod{font-family:var(--fn);font-size:11px;color:var(--a2);margin-top:2px;letter-spacing:.02em}.node-desc{font-size:11.5px;color:var(--text2);margin-top:5px;line-height:1.55}.conn{display:flex;align-items:center;margin:1px 0}.conn-spacer{width:82px;flex-shrink:0}.conn-center{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:24px;color:var(--arrow)}.conn-label{font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.03em}
+.banner{margin-top:13px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.7;color:var(--text2)}.banner b{color:var(--a1)}.foot{margin-top:11px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.05em}
+
+.graph{position:relative;width:812px;margin-top:8px}
+.graph svg{position:absolute;inset:0;overflow:visible}
+.graph .node{position:absolute;min-height:0;border-left-width:3px;padding:10px 12px}
+.graph .node-prod{overflow-wrap:anywhere;font-family:var(--fb);font-size:10.5px;line-height:1.4}
+.graph .node-desc{font-size:11.5px;line-height:1.5;margin-top:4px}
+.edge-label{fill:var(--text2);font-family:var(--fb);font-size:10px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.graph .note{background:var(--tint);border-left-color:var(--a3)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--a2);border-radius:var(--r);padding:12px 14px}
+.card h2{font-size:13.5px;line-height:1.45}.card .meta{color:var(--a2);font-size:11px;line-height:1.5;margin-top:3px;overflow-wrap:anywhere}
+.card p{font-size:12px;color:var(--text2);line-height:1.65;margin-top:5px}
+.section-title{font-size:13px;font-weight:700;color:var(--text2);margin:12px 0 7px}
+.arrow-row{display:flex;align-items:center;justify-content:center;gap:8px;min-height:24px;color:var(--arrow);font-size:11.5px}
+.hflow{display:flex;align-items:stretch}.hflow .card{flex:1;min-width:0}.harr{width:28px;flex:0 0 28px;display:flex;align-items:center;justify-content:center;color:var(--arrow)}
+.band{margin-top:10px;border:1px dashed var(--line);border-radius:var(--r);padding:10px 14px;font-size:12px;line-height:1.65;color:var(--text2);background:var(--tint)}.band b{color:var(--a4)}
+.seq-head{display:flex;gap:0}.actor{flex:1;text-align:center;border:1px solid var(--line);border-top:3px solid var(--a2);border-radius:var(--r);padding:8px 5px;background:var(--card);margin:0 4px;font-size:13px;font-weight:700}.actor span{display:block;font-size:11px;font-weight:400;color:var(--text2);margin-top:3px}
+.seq-body{position:relative;margin-top:6px}.life{position:absolute;top:0;bottom:0;border-left:1px dashed var(--line);left:calc((var(--i) + .5) * (100% / var(--actors)));z-index:0}
+.activation{position:absolute;width:7px;left:calc((var(--i) + .5) * (100% / var(--actors)) - 3.5px);top:var(--top);height:var(--height);background:var(--a2);opacity:.4;border-radius:2px;z-index:1}
+.seq-line{position:relative;height:58px}.msg{position:absolute;bottom:10px;height:0;left:calc((var(--left) + .5) * (100% / var(--actors)));width:calc(var(--span) * (100% / var(--actors)));border-top:1.6px solid var(--a1);z-index:2}.msg.res{border-top-style:dashed;border-top-color:var(--a3);--hc:var(--a3)}
+.msg.l2r::after{content:"";position:absolute;right:-1px;top:-4.6px;border-left:8px solid var(--hc,var(--a1));border-top:4px solid transparent;border-bottom:4px solid transparent}.msg.r2l::after{content:"";position:absolute;left:-1px;top:-4.6px;border-right:8px solid var(--hc,var(--a1));border-top:4px solid transparent;border-bottom:4px solid transparent}
+.msg .label{position:absolute;bottom:8px;left:8px;right:8px;text-align:center;font-size:11px;line-height:1.45;color:var(--text2)}
+.internal{position:absolute;left:calc((var(--i) + .5) * (100% / var(--actors)) + 12px);right:8px;top:8px;border:1px dashed var(--line);border-radius:8px;background:var(--tint);padding:7px 10px;font-size:11.5px;line-height:1.5;color:var(--text2);z-index:3}
+.internal.short{width:205px;right:auto}.frag{position:relative;margin-top:12px;border:1px solid var(--line);border-left:3px solid var(--a4);border-radius:10px;padding:16px 12px 10px;background:var(--tint)}.frag-tag{position:absolute;top:-10px;left:10px;background:var(--bg);padding:0 6px;color:var(--a4);font-weight:700;font-size:11px}.frag p{font-size:12px;line-height:1.7;color:var(--text2)}
+.legend{display:flex;gap:18px;justify-content:center;margin-top:10px;font-size:11px;color:var(--text2)}.legend i{display:inline-block;width:24px;border-top:1.6px solid var(--a1);vertical-align:middle;margin-right:5px}.legend i.dash{border-top-style:dashed;border-color:var(--a3)}.legend i.act{width:7px;height:12px;background:var(--a2);border:0;opacity:.4}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="kicker">AGENT 0-1 · DATABASE / ENTITLEMENT</div>
+    <h1 class="title">订阅与权益关系</h1>
+    <div class="sub">套餐模板定义权益，用户绑定记录分配、有效期和撤销过程</div>
+  </div>
+<div class="hflow"><div class="card"><h2>用户</h2><div class="meta">users</div><p>拥有套餐绑定，当前权益从有效绑定读取。</p></div><div class="harr"><svg width="24" height="20" viewBox="0 0 24 20"><path d="M1 10H17M13 5l7 5-7 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div><div class="card"><h2>套餐绑定</h2><div class="meta">user_subscription_bindings</div><p>关联用户与模板，保存来源、过期时间和撤销状态。</p></div><div class="harr"><svg width="24" height="20" viewBox="0 0 24 20"><path d="M1 10H17M13 5l7 5-7 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div><div class="card"><h2>套餐模板</h2><div class="meta">subscription_plans</div><p>定义名称、计费周期、价格和能力限制。</p></div></div><div class="grid two" style="margin-top:10px"><div class="card"><h2>唯一约束</h2><div class="meta">status = active → 当前有效</div><p>部分唯一索引限制每个用户只有一条 active 绑定；过期时间仍需在业务查询中判断。</p></div><div class="card"><h2>历史保留</h2><div class="meta">套餐模板删除受限</div><p>绑定保留历史记录；模板被引用时不能物理删除，模板字段本身没有历史快照。</p></div></div>
+  <div class="banner"><b>当前范围：</b>数据模型已经具备，独立订阅管理接口尚未开放；模板与绑定分开，便于复用配置和查询用户权益。</div>
+  <div class="foot">前端如何从 0-1 实现 Agent · 图 14 · 订阅与权益关系</div>
+</div>
+</body>
+</html>

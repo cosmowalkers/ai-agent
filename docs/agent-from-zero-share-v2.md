@@ -1027,3 +1027,299 @@ grantId: grant-77                     # 命中哪条授权记录
 - **用户可理解的决策回放**：把执行记录整理成父亲也能看懂的“周野为什么这么答”。
 - **存储更靠近边缘**：评估开启 D1 读复制（读就近命中副本、写仍回主区域）与头像 CDN 的更细缓存策略。
 
+## 拓展阅读：数据库与接口设计
+
+前面的章节沿着一条消息介绍了运行流程。这条链路背后还需要保存用户身份、对话历史、长期记忆和任务状态，才能在下一次请求到来时继续工作。
+
+数据库围绕业务对象和生命周期组织，接口围绕用户动作组织。以父亲和周野的对话为例：用户拥有 Agent，Agent 下有多段 Conversation，每段 Conversation 保存多条 Message；记忆、关怀和 Skill 则围绕这条主链保存各自的配置、状态和执行记录。
+
+### 1. 整体结构
+
+![数据库业务对象总览](./agent-from-zero-figures-v2/11-database-overview.png)
+
+这些对象分别承担不同职责：
+
+- **User** 保存真实用户的身份，应用、角色和登录会话决定访问范围；
+- **Agent** 保存角色设定和长期配置，是 Conversation、Memory 和 Care 的归属范围；
+- **Conversation / Message** 保存一段对话的状态和逐条消息，支持历史查询、摘要和并发控制；
+- **Memory** 保存跨 Conversation 使用的信息，保留来源和纠正关系；
+- **Skill** 保存能力定义、启用范围、跨轮任务、执行结果和授权记录。
+
+图中的分层表达业务职责，不代表接口调用顺序。一个接口可以同时读取和更新多张表，例如发送消息时会用到登录会话、Conversation、Message、Memory 和 Skill 状态。
+
+### 2. 数据库清单：系统一共保存什么
+
+当前 `apps/api/src/db/schema.ts` 定义了 30 张表，按五类业务对象组织：身份与权限、Agent 工作区、订阅权益、Skill 配置、Skill 运行与受控执行。
+
+#### 2.1 身份与权限
+
+身份与权限表回答四个问题：用户是谁、从哪个应用进入、拥有哪些角色、当前会话是否有效。
+
+| 表 | 保存内容 | 设计作用 |
+| --- | --- | --- |
+| `users` | 用户身份、状态、昵称和头像 | 身份主表 |
+| `user_emails` | 用户邮箱、标准化邮箱、验证状态 | 一个用户可以管理邮箱身份 |
+| `password_credentials` | 密码哈希、算法、失败次数和锁定时间 | 把密码凭证与用户身份分开 |
+| `applications` | Web、Admin 等应用 | 区分访问入口 |
+| `application_auth_methods` | 某个应用开放哪些登录方式 | 登录方式可配置 |
+| `roles` | 应用内角色 | 定义权限角色 |
+| `user_role_bindings` | 用户与角色的绑定关系 | 支持同一用户进入不同应用 |
+| `auth_sessions` | 登录会话、应用、过期和撤销状态 | 控制当前登录是否仍然有效 |
+| `refresh_tokens` | Refresh Token 的哈希、轮换关系和使用状态 | 支持刷新、撤销和重放检测 |
+| `auth_login_attempts` | 登录失败次数和重置时间 | 限制连续失败尝试 |
+| `default_avatar_versions` | 头像对象的名称、类型、大小和存储键 | 保存头像元数据，文件本身独立存储 |
+
+#### 2.2 Agent 工作区
+
+Agent 工作区表把用户、Agent、Conversation、Message 和长期状态串成一条产品主链。
+
+| 表 | 保存内容 | 设计作用 |
+| --- | --- | --- |
+| `user_agent_companions` | 用户拥有的 Agent、角色设定和记忆开关 | Agent 的长期配置 |
+| `agent_conversations` | 对话标题、摘要、消息数量和当前回复租约 | Conversation 的索引和并发状态 |
+| `agent_conversation_messages` | 用户消息、Agent 回复、状态和客户端消息 ID | 对话历史事实 |
+| `agent_message_feedbacks` | 用户对 Agent 回复的评价、原因和备注 | 反馈闭环 |
+| `agent_memories` | 长期记忆、重要程度、来源和纠正关系 | 跨 Conversation 保留用户事实 |
+| `agent_care_plans` | 主动关怀开关、频率、场景和语气 | 关怀配置 |
+| `agent_care_events` | 已生成的关怀、所属消息和已读状态 | 关怀事件记录 |
+
+#### 2.3 订阅与权益
+
+订阅表保存可复用的权益模板和用户绑定关系，为后续能力限制提供统一数据基础。
+
+| 表 | 保存内容 | 设计作用 |
+| --- | --- | --- |
+| `subscription_plans` | 套餐名称、价格、周期和能力限制 | 可复用的权益模板 |
+| `user_subscription_bindings` | 用户当前和历史绑定的套餐 | 判断用户拥有的权益 |
+
+订阅表已经为权益判断准备好数据模型，当前尚未开放独立的订阅管理接口。
+
+#### 2.4 Skill 配置
+
+Skill 配置表描述能力本身、版本和启用范围，回答“有什么能力、哪个版本可用、在哪些范围启用”。
+
+| 表 | 保存内容 | 设计作用 |
+| --- | --- | --- |
+| `skill_definitions` | Skill 名称、类型、所有者和发布状态 | Skill 的目录定义 |
+| `skill_versions` | Skill 版本、清单和发布信息 | 固定执行版本 |
+| `skill_bindings` | Skill 在系统、用户、Agent 或 Conversation 范围是否启用 | 作用域开关和优先级 |
+
+当前公开接口没有单独修改 Binding 的页面动作，Binding 主要由运行时作为内部控制数据读取；权限 Grant 则通过 Skill 权限接口单独管理。
+
+#### 2.5 Skill 运行与受控执行
+
+Skill 运行表记录任务状态、执行结果和授权审计，回答“这次能力如何运行、是否被允许、最后发生了什么”。
+
+| 表 | 保存内容 | 设计作用 |
+| --- | --- | --- |
+| `skill_sessions` | Workflow 当前步骤、状态和跨轮数据 | 保存一个多轮任务 |
+| `skill_runs` | Skill 的触发方式、选择原因、状态和耗时 | 解释一次 Skill 为什么被选中以及结果如何 |
+| `skill_artifacts` | Workflow 产生的计划等结构化产物 | 保存可以回看的业务结果 |
+| `skill_permission_grants` | 用户或 Agent 对某项能力的授权 | 控制受保护能力 |
+| `skill_tool_executions` | Tool 输入指纹、幂等键、状态和输出 | 防止重试重复执行 |
+| `skill_audit_events` | 权限允许、拒绝或执行失败的记录 | 支持审计和问题回放 |
+| `skill_background_jobs` | 后台任务的计划时间、租约、重试次数和状态 | 为后台能力保留可靠执行记录 |
+
+### 3. 数据表之间的关系
+
+下面分别展开身份、Agent 工作区、订阅和 Skill 的主要关系。箭头表示业务上的归属或关联，不等同于数据库中声明的外键；具体删除行为由 Schema 中的约束决定。
+
+#### 3.1 身份与权限关系
+
+身份关系的核心是：一个用户可以通过不同应用进入系统，并在每个应用中拥有独立角色和会话。
+
+![身份与权限关系](./agent-from-zero-figures-v2/12-database-identity.png)
+
+这里的关键判断是：用户身份、应用身份、角色和登录会话不是同一个概念。拆开以后，Web 和 Admin 可以共享用户，又可以拥有不同的登录方式、角色和会话。
+
+#### 3.2 Agent 与对话关系
+
+Agent 关系的核心是：Conversation 保存对话过程，Memory 保存跨对话信息，Care Event 保存主动关怀的产品状态。
+
+![Agent 与对话、记忆、关怀的关系](./agent-from-zero-figures-v2/13-database-agent.png)
+
+这条关系解释了两个容易混淆的设计：长期记忆属于 Agent，可以跨 Conversation 使用；主动关怀既是一条普通 Agent 消息，又需要独立的 Event 记录生成和已读状态。
+
+#### 3.3 订阅关系
+
+订阅关系把可复用的套餐模板与用户当前或历史绑定分开。
+
+![订阅与权益关系](./agent-from-zero-figures-v2/14-database-subscription.png)
+
+套餐模板可以被多个用户绑定；用户绑定保留来源、过期时间和撤销状态，因此当前权益和历史记录可以同时保存。
+
+#### 3.4 Skill 关系
+
+Skill 关系把能力定义、运行状态、业务产物、权限和审计拆成不同职责的记录。
+
+![Skill 配置、任务状态与执行记录的关系](./agent-from-zero-figures-v2/15-database-skill.png)
+
+Skill 的表不是重复保存同一件事，而是在回答不同问题：它是什么、是否启用、当前任务进行到哪一步、这一轮为什么执行、是否获得授权、最终发生了什么。
+
+#### 3.5 删除和保留策略
+
+删除策略服务于数据生命周期，来源关系服务于历史可追溯。
+
+- 删除用户时，属于用户的 Agent、对话、消息、反馈和权限记录随用户清理；
+- 删除 Conversation 时，消息和相关对话事件一起清理；
+- 删除来源消息时，长期记忆保留，但来源消息关联变为空，避免历史记忆因为对话删除而消失；
+- 删除 Care Plan 时，已经生成的 Care Event 仍然可以保留；
+- 订阅套餐被用户使用后不能随意删除，否则会破坏历史权益关系；
+- Workflow Session 完成或取消后，Run 和 Artifact 仍然用于查看任务过程和结果；物理删除 Session 时，Run 的会话关联置空，Artifact 随对应 Run 保留，删除 Run 才会级联删除 Artifact。
+
+### 4. 接口清单：页面可以做什么
+
+当前注册路由共有 44 个方法与路径组合，按公共访问、身份认证与管理、Chat 工作区、主动关怀、Skill 管理五组组织。同一路径的不同 HTTP 方法分别计数。
+
+#### 4.1 公共和示例接口
+
+公共接口用于健康检查、协议测试和示例数据访问，不依赖登录会话。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/health` | 检查 API 和数据库是否可用 |
+| `POST` | `/rpc/system/ping` | 测试请求和统一响应格式 |
+| `GET` | `/rpc/catalog/list` | 示例目录数据 |
+| `GET` | `/rpc/order/detail` | 示例订单数据 |
+
+#### 4.2 认证、用户和 Admin 接口
+
+认证与管理接口负责建立访问上下文，并对用户资料、头像和角色执行管理操作。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `POST` | `/auth/web/password/login` | Web 密码登录，写入 HttpOnly Cookie |
+| `POST` | `/auth/web/token/refresh` | Web 刷新登录态并轮换 Cookie |
+| `POST` | `/auth/web/logout` | Web 注销并清理 Cookie |
+| `POST` | `/auth/admin/password/login` | Admin 密码登录，返回 Bearer Token |
+| `POST` | `/auth/admin/token/refresh` | Admin 刷新 Token |
+| `POST` | `/auth/admin/logout` | Admin 注销 |
+| `GET` | `/rpc/user/profile` | 获取当前用户资料 |
+| `POST` | `/rpc/user/profile/default-avatar/upload` | Admin 上传默认头像 |
+| `GET` | `/rpc/user/profile/avatar` | 读取头像对象 |
+| `GET` | `/rpc/role/list` | 查看角色列表 |
+| `POST` | `/rpc/role/create` | 创建角色 |
+| `POST` | `/rpc/role/disable/:roleId` | 禁用角色 |
+| `POST` | `/rpc/role/delete/:roleId` | 逻辑删除角色 |
+
+#### 4.3 Chat Workspace 与对话接口
+
+Chat 接口分成工作区查询、资源管理和流式运行三类，分别处理状态读取、历史操作和一轮回复。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/rpc/chat/workspace` | 获取当前 Agent 和记忆开关 |
+| `PATCH` | `/rpc/chat/preferences` | 修改记忆开关 |
+| `GET` | `/rpc/chat/conversations` | 查询和分页读取对话列表 |
+| `POST` | `/rpc/chat/conversations` | 创建对话 |
+| `GET` | `/rpc/chat/conversations/:id` | 读取对话和消息历史 |
+| `PATCH` | `/rpc/chat/conversations/:id` | 修改对话标题 |
+| `DELETE` | `/rpc/chat/conversations/:id` | 删除对话 |
+| `POST` | `/rpc/chat` | 发送消息并流式获取回复 |
+| `POST` | `/rpc/chat/model-test` | 测试自定义模型连接 |
+| `GET` | `/rpc/chat/memories` | 分页读取长期记忆 |
+| `PATCH` | `/rpc/chat/memories/:id` | 修改一条长期记忆 |
+| `DELETE` | `/rpc/chat/memories/:id` | 删除一条长期记忆 |
+| `DELETE` | `/rpc/chat/memories` | 清除当前 Agent 的长期记忆 |
+| `POST` | `/rpc/chat/inbox/:agentId/messages/:messageId/feedback` | 提交回复评价 |
+| `DELETE` | `/rpc/chat/inbox/:agentId/messages/:messageId/feedback` | 撤销回复评价 |
+
+#### 4.4 主动关怀接口
+
+主动关怀接口把计划配置、事件查询和消息生成拆成三个清晰动作。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/rpc/agent/my/:agentId/care-plan` | 读取关怀计划 |
+| `PATCH` | `/rpc/agent/my/:agentId/care-plan` | 保存关怀计划 |
+| `GET` | `/rpc/agent/my/:agentId/care-events` | 读取已生成的关怀 |
+| `POST` | `/rpc/agent/my/:agentId/care-events/generate` | 手动生成一条关怀 |
+
+#### 4.5 Skill 管理和运行接口
+
+Skill 接口用于查询能力目录、修改授权、查看或取消 Workflow，以及查询后台任务。Skill 的选择和执行发生在 Chat Turn 内，当前没有独立的 Skill 执行接口；后台任务的创建和取消入口尚未开放。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/rpc/skills/catalog` | 查看可用 Skill |
+| `GET` | `/rpc/skills/permissions` | 查看当前授权 |
+| `PATCH` | `/rpc/skills/permissions` | 开启或撤销 Skill 权限 |
+| `GET` | `/rpc/skills/sessions` | 查看 Workflow Session 和 Skill Run |
+| `POST` | `/rpc/skills/sessions/:sessionId/cancel` | 取消进行中的 Workflow |
+| `GET` | `/rpc/skills/background-jobs` | 查看后台任务，当前未启用时返回空列表 |
+| `POST` | `/rpc/skills/background-jobs` | 创建后台任务，当前入口暂不开放 |
+| `POST` | `/rpc/skills/background-jobs/:jobId/cancel` | 取消后台任务，当前入口暂不开放 |
+
+### 5. 接口关系图谱：请求如何穿过系统
+
+受保护接口先校验登录会话与应用角色，涉及具体用户资源时再检查所有权，然后进入 Chat、Care 或 Skill 的业务处理。健康检查和示例接口可以直接访问。
+
+![接口入口、访问校验与业务分组](./agent-from-zero-figures-v2/16-interface-overview.png)
+
+这张图表达的是接口分组关系：认证接口建立访问上下文，资源接口处理页面操作，流式 Chat 和关怀生成则是带业务副作用的运行接口。
+
+#### 5.1 一轮 Chat 请求的接口时序
+
+一轮 Chat 请求会依次经过认证、资源所有权、并发控制、Skill、模型和持久化。
+
+![一轮 Chat 请求的接口时序](./agent-from-zero-figures-v2/17-chat-sequence.png)
+
+`POST /rpc/chat` 承担一轮回复的完整生命周期：鉴权和归属校验通过后获取租约，读取上下文、运行策略和 Skill，再请求模型。模型文本由服务端转换为 UI Message Stream，与服务端生成的过程事件一起返回页面；回复收尾时持久化消息与会话状态，释放租约，记忆抽取在后台继续处理。
+
+#### 5.2 Skill 接口之间的关系
+
+Skill 页面通过目录接口展示能力，通过权限接口管理授权，通过 Session 接口查看任务和运行记录。聊天请求根据当前配置选择 Skill，再按类型执行；这些查询接口之间没有强制的调用顺序。
+
+![Skill 管理接口与聊天运行时的关系](./agent-from-zero-figures-v2/18-skill-flow.png)
+
+目录解决“有什么能力”，权限解决“能不能使用受保护能力”，Session 解决“多轮任务进行到哪里”，Run 和 Audit 解决“这次为什么这样执行”。`GET /sessions` 只查询状态，Workflow 的推进由后续聊天消息触发；取消任务才通过独立的取消接口完成。
+
+### 6. 接口契约和错误行为
+
+接口通过统一响应格式、资源所有权、游标分页和明确错误码，把内部复杂度压缩在服务端。
+
+普通 JSON 接口使用统一信封：
+
+```text
+成功：{ ok: true, data, meta }
+失败：{ ok: false, error, meta }
+```
+
+其中 `meta` 提供请求标识和时间，方便前端展示错误和线上排查。流式 Chat 使用独立协议，同时发送增量文本和过程事件。
+
+| 场景 | 接口行为 | 为什么这样处理 |
+| --- | --- | --- |
+| 未登录或 Token 失效 | `401` | 客户端可以刷新登录态或回到登录页 |
+| 没有应用或角色权限 | `403` | 身份有效，但不能执行当前动作 |
+| 资源不存在或不属于当前用户 | `404` | 不向调用方暴露其他用户的资源 |
+| 对话正在被另一轮占用 | `409` | 明确告诉客户端稍后重试 |
+| 同一消息重复提交 | 复用已保存结果 | 避免网络重试产生重复消息 |
+| 模型暂时失败 | `502` 或 `504` | 区分上游错误和连接超时 |
+| 后台任务入口未启用 | `501` | 明确表示能力尚未开放 |
+
+接口不会要求页面自己拼接多张表的数据。页面只提交业务动作，服务端负责所有权校验、状态转换、关联查询、幂等和错误映射。
+
+### 7. 设计取舍
+
+这些拆分分别服务于独立的生命周期、并发控制和执行回放，也带来关联查询和状态维护的成本。
+
+| 设计问题 | 当前选择 | 得到的收益 | 付出的代价 |
+| --- | --- | --- | --- |
+| 少量大表，还是按对象拆表 | 按身份、Agent、Conversation、Skill 生命周期拆分 | 每类变化集中，关系更容易理解 | 关联查询更多 |
+| 只保存最终结果，还是保留过程 | 保存 Session、Run、Artifact、Permission 和 Audit | 能解释选择、拒绝和失败 | 持久化数据更多 |
+| 只保证写入成功，还是支持重试 | 租约、唯一索引、幂等键和 revision | 能处理并发、断线和重复请求 | 需要处理冲突和过期 |
+| 所有客户端共用一种登录方式，还是分别适配 | Web Cookie、Admin Bearer | 更符合不同客户端的安全模型 | 认证入口存在一定重复 |
+| 所有动作都走一个接口，还是按业务动作拆分 | 查询、修改、执行、取消分别建接口 | 调用方更容易理解，权限更清晰 | 接口数量更多 |
+| 回复完成后同步做所有事情，还是异步处理记忆 | 先提交回复，再处理记忆 | 不让后台处理阻塞用户回复 | 结果有延迟，失败需要补偿 |
+
+### 8. 请求与状态如何协作
+
+父亲的一次操作可能同时改变多类状态，接口负责把这些变化组织成完整的业务动作：
+
+| 操作 | 接口与数据如何配合 |
+| --- | --- |
+| 网络重试同一条消息 | 根据客户端消息 ID 识别重复请求，已有完整回复时复用结果；Tool 再用独立幂等键防止重复执行 |
+| 同一 Conversation 同时收到两条消息 | 通过数据库中的 Turn 租约争取写入权，未获得租约的请求返回冲突 |
+| 下一轮继续攒钱计划 | 从 Workflow Session 恢复当前步骤，用 revision 防止覆盖并发更新，用 Run 记录本轮选择与执行结果 |
+| 周野主动发来关怀 | Message 保存聊天中展示的文字，Care Event 关联这条消息，另外保存触发场景和已读状态 |
+

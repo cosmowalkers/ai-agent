@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Agent 工作区关系</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#8a6f52;--line:#e2d8c4;--arrow:#c0a06a;--a1:#c0622a;--a2:#8f6c1f;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:'Playfair Display',Georgia,'Noto Serif SC','Microsoft YaHei',serif;--fb:'Noto Sans SC','Microsoft YaHei',sans-serif;--fn:'Playfair Display',Georgia,serif}
+body{background:var(--bg);font-family:var(--fb);color:var(--text)}
+.wrap{width:860px;margin:0 auto;padding:24px 24px 20px;background-image:url("data:image/svg+xml,%3Csvg width='40' height='40' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E")}
+.head{margin-bottom:12px;text-align:center}.kicker{font-family:var(--fn);font-size:12px;letter-spacing:.2em;color:var(--a2);font-weight:700}.title{font-family:var(--fh);font-size:31px;line-height:1.25;margin-top:6px;font-weight:700}.sub{font-size:13.5px;color:var(--text2);margin-top:6px;line-height:1.6}
+.layer{display:flex;align-items:stretch;margin-top:9px}.layer-tag{width:82px;flex-shrink:0;font-size:12px;font-weight:700;color:var(--muted);text-align:right;padding:10px 12px 0 0;line-height:1.4}.layer-nodes{flex:1;display:flex;gap:8px}.node{flex:1;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--nc,var(--a2));border-radius:var(--r);padding:10px 12px;min-height:76px}.node-name{font-size:13.5px;font-weight:700;line-height:1.4}.node-prod{font-family:var(--fn);font-size:11px;color:var(--a2);margin-top:2px;letter-spacing:.02em}.node-desc{font-size:11.5px;color:var(--text2);margin-top:5px;line-height:1.55}.conn{display:flex;align-items:center;margin:1px 0}.conn-spacer{width:82px;flex-shrink:0}.conn-center{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:24px;color:var(--arrow)}.conn-label{font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.03em}
+.banner{margin-top:13px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.7;color:var(--text2)}.banner b{color:var(--a1)}.foot{margin-top:11px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.05em}
+
+.graph{position:relative;width:812px;margin-top:8px}
+.graph svg{position:absolute;inset:0;overflow:visible}
+.graph .node{position:absolute;min-height:0;border-left-width:3px;padding:10px 12px}
+.graph .node-prod{overflow-wrap:anywhere;font-family:var(--fb);font-size:10.5px;line-height:1.4}
+.graph .node-desc{font-size:11.5px;line-height:1.5;margin-top:4px}
+.edge-label{fill:var(--text2);font-family:var(--fb);font-size:10px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.graph .note{background:var(--tint);border-left-color:var(--a3)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--a2);border-radius:var(--r);padding:12px 14px}
+.card h2{font-size:13.5px;line-height:1.45}.card .meta{color:var(--a2);font-size:11px;line-height:1.5;margin-top:3px;overflow-wrap:anywhere}
+.card p{font-size:12px;color:var(--text2);line-height:1.65;margin-top:5px}
+.section-title{font-size:13px;font-weight:700;color:var(--text2);margin:12px 0 7px}
+.arrow-row{display:flex;align-items:center;justify-content:center;gap:8px;min-height:24px;color:var(--arrow);font-size:11.5px}
+.hflow{display:flex;align-items:stretch}.hflow .card{flex:1;min-width:0}.harr{width:28px;flex:0 0 28px;display:flex;align-items:center;justify-content:center;color:var(--arrow)}
+.band{margin-top:10px;border:1px dashed var(--line);border-radius:var(--r);padding:10px 14px;font-size:12px;line-height:1.65;color:var(--text2);background:var(--tint)}.band b{color:var(--a4)}
+.seq-head{display:flex;gap:0}.actor{flex:1;text-align:center;border:1px solid var(--line);border-top:3px solid var(--a2);border-radius:var(--r);padding:8px 5px;background:var(--card);margin:0 4px;font-size:13px;font-weight:700}.actor span{display:block;font-size:11px;font-weight:400;color:var(--text2);margin-top:3px}
+.seq-body{position:relative;margin-top:6px}.life{position:absolute;top:0;bottom:0;border-left:1px dashed var(--line);left:calc((var(--i) + .5) * (100% / var(--actors)));z-index:0}
+.activation{position:absolute;width:7px;left:calc((var(--i) + .5) * (100% / var(--actors)) - 3.5px);top:var(--top);height:var(--height);background:var(--a2);opacity:.4;border-radius:2px;z-index:1}
+.seq-line{position:relative;height:58px}.msg{position:absolute;bottom:10px;height:0;left:calc((var(--left) + .5) * (100% / var(--actors)));width:calc(var(--span) * (100% / var(--actors)));border-top:1.6px solid var(--a1);z-index:2}.msg.res{border-top-style:dashed;border-top-color:var(--a3);--hc:var(--a3)}
+.msg.l2r::after{content:"";position:absolute;right:-1px;top:-4.6px;border-left:8px solid var(--hc,var(--a1));border-top:4px solid transparent;border-bottom:4px solid transparent}.msg.r2l::after{content:"";position:absolute;left:-1px;top:-4.6px;border-right:8px solid var(--hc,var(--a1));border-top:4px solid transparent;border-bottom:4px solid transparent}
+.msg .label{position:absolute;bottom:8px;left:8px;right:8px;text-align:center;font-size:11px;line-height:1.45;color:var(--text2)}
+.internal{position:absolute;left:calc((var(--i) + .5) * (100% / var(--actors)) + 12px);right:8px;top:8px;border:1px dashed var(--line);border-radius:8px;background:var(--tint);padding:7px 10px;font-size:11.5px;line-height:1.5;color:var(--text2);z-index:3}
+.internal.short{width:205px;right:auto}.frag{position:relative;margin-top:12px;border:1px solid var(--line);border-left:3px solid var(--a4);border-radius:10px;padding:16px 12px 10px;background:var(--tint)}.frag-tag{position:absolute;top:-10px;left:10px;background:var(--bg);padding:0 6px;color:var(--a4);font-weight:700;font-size:11px}.frag p{font-size:12px;line-height:1.7;color:var(--text2)}
+.legend{display:flex;gap:18px;justify-content:center;margin-top:10px;font-size:11px;color:var(--text2)}.legend i{display:inline-block;width:24px;border-top:1.6px solid var(--a1);vertical-align:middle;margin-right:5px}.legend i.dash{border-top-style:dashed;border-color:var(--a3)}.legend i.act{width:7px;height:12px;background:var(--a2);border:0;opacity:.4}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="kicker">AGENT 0-1 · DATABASE / API</div>
+    <h1 class="title">Agent 工作区关系</h1>
+    <div class="sub">对话与消息保存历史，记忆跨对话使用，关怀事件关联聊天中的消息</div>
+  </div>
+<div class="graph" style="height:350px">
+<svg width="812" height="350" viewBox="0 0 812 350"><defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8" fill="#c0a06a"/></marker></defs>
+<path d="M232,43 L290,43" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="261" y="33" text-anchor="middle">拥有</text>
+<path d="M522,43 L580,43" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="551" y="33" text-anchor="middle">保存</text>
+<path d="M348,86 L348,108 L116,108 L116,132" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="222" y="101" text-anchor="middle">创建对话</text>
+<path d="M406,86 L406,132" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="433" y="113" text-anchor="middle">配置</text>
+<path d="M116,218 L116,264" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="88" y="245" text-anchor="middle">包含</text>
+<path d="M232,307 L290,307" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="261" y="297" text-anchor="middle">评价</text>
+<path d="M522,175 L580,175" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="551" y="165" text-anchor="middle">产生</text>
+<path d="M696,218 L696,241 L174,241 L174,264" fill="none" stroke="var(--arrow)" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text class="edge-label" x="490" y="234" text-anchor="middle">关联展示消息</text>
+</svg>
+<div class="node" style="left:0px;top:0px;width:232px;height:86px"><div class="node-name">用户</div><div class="node-prod">users</div><div class="node-desc">资源所有者</div></div>
+<div class="node" style="left:290px;top:0px;width:232px;height:86px"><div class="node-name">Agent</div><div class="node-prod">user_agent_companions</div><div class="node-desc">角色设定、记忆开关与版本</div></div>
+<div class="node" style="left:580px;top:0px;width:232px;height:86px"><div class="node-name">长期记忆</div><div class="node-prod">agent_memories</div><div class="node-desc">跨对话事实、来源与纠正关系</div></div>
+<div class="node" style="left:0px;top:132px;width:232px;height:86px"><div class="node-name">对话</div><div class="node-prod">agent_conversations</div><div class="node-desc">标题、摘要、计数与回复租约</div></div>
+<div class="node" style="left:290px;top:132px;width:232px;height:86px"><div class="node-name">关怀计划</div><div class="node-prod">agent_care_plans</div><div class="node-desc">开关、频率、场景与语气</div></div>
+<div class="node" style="left:580px;top:132px;width:232px;height:86px"><div class="node-name">关怀事件</div><div class="node-prod">agent_care_events</div><div class="node-desc">关联对话、消息与已读状态</div></div>
+<div class="node" style="left:0px;top:264px;width:232px;height:86px"><div class="node-name">消息</div><div class="node-prod">agent_conversation_messages</div><div class="node-desc">用户输入与 Agent 回复</div></div>
+<div class="node" style="left:290px;top:264px;width:232px;height:86px"><div class="node-name">回复反馈</div><div class="node-prod">agent_message_feedbacks</div><div class="node-desc">评价、原因与备注</div></div>
+<div class="node note" style="left:580px;top:264px;width:232px;height:86px"><div class="node-name">来源与保留</div><div class="node-prod">消息来源可以置空</div><div class="node-desc">删除来源消息后，长期记忆保留</div></div>
+</div>
+  <div class="banner"><b>关键边界：</b>消息记录“说过什么”，记忆记录“以后还需要什么”；关怀同时保存消息和事件，才能分别处理展示与已读状态。</div>
+  <div class="foot">前端如何从 0-1 实现 Agent · 图 13 · Agent 工作区关系</div>
+</div>
+</body>
+</html>

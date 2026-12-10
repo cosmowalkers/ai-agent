@@ -1021,6 +1021,7 @@ grantId: grant-77                     # 命中哪条授权记录
 - **Admin 控制面**：Skill Catalog、版本发布、停用和回滚；Permission Grant、撤销和审计查询；Skill Run、Tool Execution、Background Job 诊断；Agent、Conversation 和记忆管理；
 - **评测体系**：评测集、回归结果与灰度发布；语义级记忆去重（换一种说法的同一事实）；
 - **接手指南与 Runbook**：本地启动、代码地图、migration、测试策略、线上排查手册；
+- **RAG 知识库检索**：文档导入、解析、分块与向量索引；关键词与语义混合检索、结果重排、上下文注入与来源引用；按用户 / Agent 隔离知识库，文档更新或删除时同步索引；长期记忆保存用户事实，RAG 提供外部知识依据，检索结果不足时明确说明；
 - **Agent 群聊**：Group Coordinator；多 Agent 角色分工；共享 Skill Run；群聊 Scope 权限；私人记忆隔离；轮次、Token 预算和重复观点控制；
 - **多 Agent 协作与 Skill Marketplace**：签名、审核和沙箱；
 - **更深的能力**：Tool 更细粒度的数据权限；多模态输入；版本灰度与回滚；

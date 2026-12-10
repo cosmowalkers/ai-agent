@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUpRight, CornerDownLeft, MessageCircle, Plus } from "l
 import { CowBrand, CowMark } from "@/src/components/cow-brand";
 import { ThemeToggle } from "@/providers/theme-provider";
 import { LandingEntry } from "./_components/landing-entry";
+import { LandingTypewriter } from "./_components/landing-typewriter";
 
 export default function Home() {
   return (
@@ -23,7 +24,7 @@ export default function Home() {
           <div className="wrap landing-grid">
             <div className="hero-text">
               <span className="eyebrow"><span className="small-line" /> 父子之间，重新聊起来</span>
-              <h1 id="hero-title">和儿子重新<br /><span>听懂彼此。</span></h1>
+              <h1 id="hero-title" data-enter-whole>和儿子重新<br /><LandingTypewriter phrases={["听懂彼此", "好好说话", "聊聊日常", "找回默契"]} /></h1>
               <p className="hero-lead hero__lead">高考前两个月，周野有他的烦恼，爸爸也有没说出口的话。<br className="desktop-break" />从一句简单的聊天开始，慢慢找回理解。</p>
               <div className="hero-actions btn-row">
                 <LandingEntry className="button button-primary">进入父子模拟器 <ArrowRight size={18} /></LandingEntry>

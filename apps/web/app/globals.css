@@ -193,6 +193,12 @@ html[data-theme="dark"] {
 .landing-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 24px; }
 .hero-text h1 { margin: 25px 0 23px; font-size: clamp(36px, 3.65vw, 55px); font-weight: 620; line-height: 1.35; letter-spacing: -.045em; }
 .hero-text h1 span { color: var(--brand); }
+.landing-typewriter { display: inline-block; min-width: 4.3em; white-space: nowrap; }
+.landing-typewriter-cursor { display: inline-block; width: .055em; height: .88em; margin-left: .12em; vertical-align: -.04em; background: currentColor; animation: landing-cursor-blink 1s steps(1, end) infinite; }
+@keyframes landing-cursor-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
 .hero-lead { color: var(--muted-ink); font-size: 16px; line-height: 1.95; }
 .hero-actions { display: flex; align-items: center; gap: 25px; margin-top: 32px; }
 .hero-actions .button { min-height: 50px; padding-inline: 25px; }

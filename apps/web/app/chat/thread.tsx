@@ -35,6 +35,8 @@ import {
 } from "./process-trace";
 import { useHistoryScrollAnchor } from "./use-history-scroll-anchor";
 import { formatProcessFieldValue, getProcessFieldHelp, processStageHelp, type ProcessHelp } from "./process-help";
+import { shouldDisplayPlanningSession } from "./planning-session";
+import { nextStreamingText } from "./streaming-text";
 
 const replyAnimation = { animation: "fadeIn", duration: 160, sep: "word", stagger: 0, easing: "ease-out" } as const;
 
@@ -293,6 +295,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [displayedTextByMessageId, setDisplayedTextByMessageId] = useState<Record<string, string>>({});
   const [copyError, setCopyError] = useState("");
   const [feedbackError, setFeedbackError] = useState("");
   const [feedbackPendingId, setFeedbackPendingId] = useState<string | null>(null);
@@ -410,6 +413,47 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
   });
   const historyAnchor = useHistoryScrollAnchor(scrollContext, messages);
   const streaming = status === "submitted" || status === "streaming";
+  const progressiveMessage = messages.find((message) =>
+    message.role === "assistant" && message.id === processOwnerId.current,
+  );
+  const progressiveMessageId = progressiveMessage?.id ?? null;
+  const progressiveMessageText = progressiveMessage ? textOf(progressiveMessage) : "";
+  const progressiveWorkflowReply = processTrace.nodes.skill?.details?.fields?.some((field) =>
+    field.key === "skillEffect" && field.value === "workflow_result",
+  ) ?? false;
+  useEffect(() => {
+    if (!progressiveMessageId || !progressiveWorkflowReply) return;
+    const displayed = displayedTextByMessageId[progressiveMessageId] ?? "";
+    if (!progressiveMessageText) return;
+    if (reducedMotion) {
+      if (displayed !== progressiveMessageText) {
+        setDisplayedTextByMessageId((current) => ({
+          ...current,
+          [progressiveMessageId]: progressiveMessageText,
+        }));
+      }
+      return;
+    }
+    if (displayed === progressiveMessageText) return;
+    const timer = setTimeout(() => {
+      setDisplayedTextByMessageId((current) => {
+        const currentText = current[progressiveMessageId] ?? "";
+        const next = nextStreamingText(currentText, progressiveMessageText);
+        return next === currentText
+          ? current
+          : { ...current, [progressiveMessageId]: next };
+      });
+    }, 32);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [
+    displayedTextByMessageId,
+    progressiveMessageId,
+    progressiveMessageText,
+    progressiveWorkflowReply,
+    reducedMotion,
+  ]);
   const pendingMemoryKey = messages.filter((message) => message.metadata?.memoryWrite?.status === "queued")
     .map((message) => `${message.id}:${message.metadata!.memoryWrite!.updatedAtMs}`).join("|");
   const busy = streaming || creating;
@@ -643,6 +687,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
       }
       historyAnchor.cancel();
       setDraft("");
+      setDisplayedTextByMessageId({});
       const messageId = crypto.randomUUID();
       await sendMessage({
         id: messageId,
@@ -678,7 +723,7 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
     (session.status === "active" || session.status === "waiting_user"),
   );
   const displayedPlanningSession = activeSkillSession ?? skillState?.sessions.find((session) =>
-    session.conversationId === conversationId.current && session.planning?.plan,
+    shouldDisplayPlanningSession(session, conversationId.current),
   );
   const lastSkillRun = skillState?.runs[0];
   const latestUserMessage = messages.filter((message) => message.role === "user").at(-1);
@@ -949,6 +994,10 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
         {historyError && <p className="error-notice" role="alert">{historyError}<button className="text-link" onClick={() => setSyncRequested((current) => current + 1)}>重新同步</button></p>}
         {messages.map((message, index) => {
           const text = textOf(message);
+          const progressiveMessage = message.id === processOwnerId.current && progressiveWorkflowReply;
+          const renderedText = progressiveMessage
+            ? displayedTextByMessageId[message.id] ?? ""
+            : text;
           const failed = message.metadata?.status === "failed";
           const generating =
             streaming &&
@@ -980,9 +1029,9 @@ export function ChatThread({ history, careEvents, visible, ensureConversation, o
             </TooltipTrigger><TooltipContent side="top">查看本轮处理详情</TooltipContent></Tooltip>
                 : <div className="assistant-avatar-column">{avatar}</div>
             )}
-            <div className="message-body">{message.role === "user" ? <p>{text}</p> : ((text || !generating) && <MessageResponse className="reply-content" isAnimating={generating}
-              animated={generating && !reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{text || "这条回复未完成。"}</MessageResponse>)}
-              {generating && !text && <div className="process-inline-status" role="status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>}
+            <div className="message-body">{message.role === "user" ? <p>{text}</p> : ((renderedText || !generating) && <MessageResponse className="reply-content" isAnimating={generating}
+              animated={generating && !reducedMotion && !initialMessageIds.current.has(message.id) ? replyAnimation : false}>{renderedText || "这条回复未完成。"}</MessageResponse>)}
+              {generating && !renderedText && <div className="process-inline-status" role="status"><Activity size={15} /><span>{processTrace.nodes[processTrace.order.at(-1) ?? ""]?.summary ?? "正在准备处理流程"}</span></div>}
               {message.role === "assistant" && !generating && <div className="message-actions" data-generating={generating}>
                 {!generating && !!text && <Tooltip><TooltipTrigger asChild><button type="button" className="icon-button copy-reply" data-copied={copiedId === message.id} aria-label={copiedId === message.id ? "已复制" : "复制回复"} onClick={async () => {
                 try {

@@ -58,6 +58,9 @@ try {
   assert.equal(confirmed.completionStatus, "active");
   assert.equal(confirmed.state.plan.confirmedAtMs, 1000);
   assert.equal(confirmed.state.draft, null);
+  assert.doesNotMatch(confirmed.responseText, /已保存的计划.*v1/u,
+    "confirmation response should summarize the saved plan instead of duplicating the full plan");
+  assert.match(confirmed.responseText, /当前目标进入执行阶段/u);
   assert.equal((await turn(confirmed.state, "完成这项目标")).completionStatus, "active", "unfinished milestones prevent premature completion");
   for (const text of ["第一阶段还没完成", "第一阶段完成了吗？", "第一阶段完成了没", "第一阶段差不多完成", "准备完成第一阶段"]) {
     const unchanged = await turn(confirmed.state, text);

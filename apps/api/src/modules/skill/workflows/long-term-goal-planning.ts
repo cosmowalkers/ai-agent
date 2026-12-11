@@ -54,6 +54,16 @@ export function formatGoalPlan(plan: GoalPlan, draft = false) {
   ].join("\n\n");
 }
 
+function summarizeGoalPlan(plan: GoalPlan, draft = false) {
+  return [
+    `${draft ? "已生成计划草案" : "已确认并保存计划"} v${plan.version}：${plan.title}。`,
+    `${draft ? "草案包含" : "计划包含"} ${plan.milestones.length} 个阶段，${draft ? "请先确认草案" : "当前目标进入执行阶段"}；下一步：${getGoalPlanNextAction(plan) ?? "可以确认完成目标"}。`,
+    draft
+      ? "请查看下方计划卡片，确认保存或提出修改意见。"
+      : "后续可以更新里程碑进度、记录复盘或调整计划。",
+  ].join("\n\n");
+}
+
 function output(state: LongTermGoalPlanningState, responseText: string, handled = true): WorkflowTurnOutput {
   return {
     state: { ...state, lastResponseText: handled ? responseText : state.lastResponseText },
@@ -92,7 +102,7 @@ async function generateDraft(input: WorkflowTurnInput, state: LongTermGoalPlanni
     };
     state.currentStep = "review_plan";
     state.error = null;
-    return output(state, formatGoalPlan(state.draft, true));
+    return output(state, summarizeGoalPlan(state.draft, true));
   } catch {
     input.signal.throwIfAborted();
     state.currentStep = "build_plan";
@@ -136,7 +146,10 @@ async function runPlanningTurn(input: WorkflowTurnInput): Promise<WorkflowTurnOu
   if (state.draft && wantsConfirmation) {
     state.plan = { ...state.draft, confirmedAtMs: input.nowMs ?? Date.now() };
     state.draft = null; state.error = null; state.currentStep = "track_progress";
-    return output(state, `已确认并保存计划 v${state.plan.version}。当前目标尚在执行中，后续可以更新进度、记录复盘或调整计划。\n\n${formatGoalPlan(state.plan)}`);
+    return output(
+      state,
+      summarizeGoalPlan(state.plan),
+    );
   }
   const progress = state.plan || state.draft ? progressChange(text, (state.plan ?? state.draft)!) : null;
   const wantsProgress = /^(?:更新计划进度|更新进度)[：:]/u.test(text) || progress !== null;

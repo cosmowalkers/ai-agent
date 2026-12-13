@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
-const require = createRequire(resolve(root, "../api/package.json"));
+const require = createRequire(resolve(root, "package.json"));
 const { build } = require("esbuild");
 const temp = await mkdtemp(join(tmpdir(), "planning-session-"));
 

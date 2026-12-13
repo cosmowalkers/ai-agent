@@ -60,14 +60,14 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
       <i class="life" style="--i:0"></i><i class="life" style="--i:1"></i><i class="life" style="--i:2"></i><i class="life" style="--i:3"></i>
 
       <div class="seq-line"><div class="msg req l2r" style="--from:0;--to:1;--span:1"><span class="label"><b>1</b> 输入邮箱密码，提交登录</span></div></div>
-      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg req l2r" style="--from:1;--to:2;--span:1"><span class="label"><b>2</b> 调用登录 RPC（同源 /rpc）</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg req l2r" style="--from:1;--to:2;--span:1"><span class="label"><b>2</b> 密码登录（同源 /api/auth）</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:3"></i><div class="msg req l2r" style="--from:2;--to:3;--span:1"><span class="label"><b>3</b> 校验密码与角色；写入 Session 与 Refresh 哈希</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:1;--to:2;--span:1"><span class="label"><b>4</b> Set-Cookie：Access + Refresh（HttpOnly）</span></div></div>
       <div class="seq-line"><div class="msg res r2l" style="--from:0;--to:1;--span:1"><span class="label"><b>5</b> 登录成功，进入聊天页</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg req l2r" style="--from:1;--to:2;--span:1"><span class="label"><b>6</b> 聊天请求（Cookie 自动携带）</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:3"></i><div class="msg req l2r" style="--from:2;--to:3;--span:1"><span class="label"><b>7</b> 验签名 → 查 Session → 验用户 / Agent / 会话归属</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:3"></i><div class="msg req l2r" style="--from:2;--to:3;--span:1"><span class="label"><b>8</b> 获取 Turn 租约（条件更新，单写者）</span></div></div>
-      <div class="band"><b>进入周野 Chat Turn：</b>本轮编排开始（上下文 → 策略 → 模型 → 落库，见图 10）</div>
+      <div class="band"><b>进入周野 Chat Turn：</b>本轮编排开始（上下文 → 策略 → 模型 → 落库，见图 01）</div>
 
       <div class="frag" style="--from:1;--to:2"><span class="frag-tag">子时序 opt · Access 过期（401）才进入</span></div>
       <div class="seq-line optrow" style="margin-top:18px"><i class="seg" style="--i:2"></i><div class="msg req l2r" style="--from:1;--to:2;--span:1"><span class="label"><b>9</b> 发起刷新（并发请求合并为一个）</span></div></div>
@@ -83,8 +83,8 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
     <span><i class="lg-act"></i>竖条 = 该参与者处理中</span>
     <span>子框 = opt 子时序</span>
   </div>
-  <div class="banner"><b>互斥：</b>主路径 1–8 与 opt 子时序 9–12 一次请求只走其一——Access 有效则直接完成；过期才进入刷新并重试。<b>底线：</b>Cookie 不进入页面 JavaScript；Refresh 原文不落库，只存 jti 哈希；检测到重放即撤销整个 Session。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 02 · 认证时序</div>
+  <div class="banner"><b>分支：</b>刷新是访问凭证过期后的条件分支；同一次用户操作可以先请求、再刷新，成功后最多重试原请求一次。<b>底线：</b>认证 Token 不暴露给页面 JavaScript；Refresh 原文不落库，保存摘要与轮换记录；确认凭证重放时按策略撤销 Session。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 03 · 认证时序</div>
 </div>
 <script>addEventListener("load",function(){var frag=document.querySelector(".frag");if(!frag)return;var rows=document.querySelectorAll(".optrow");if(!rows.length)return;var first=rows[0];var last=rows[rows.length-1];var top=first.offsetTop-6;frag.style.top=top+"px";frag.style.height=(last.offsetTop+last.offsetHeight-top+6)+"px";});</script>
 </body>

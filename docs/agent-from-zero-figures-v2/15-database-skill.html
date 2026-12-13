@@ -69,14 +69,14 @@ body{background:var(--bg);font-family:var(--fb);color:var(--text)}
 <div class="node" style="left:290px;top:0px;width:232px;height:86px"><div class="node-name">能力定义</div><div class="node-prod">skill_definitions</div><div class="node-desc">名称、类型与当前发布状态</div></div>
 <div class="node" style="left:580px;top:0px;width:232px;height:86px"><div class="node-name">启用范围</div><div class="node-prod">skill_bindings</div><div class="node-desc">系统、用户、Agent 或对话开关</div></div>
 <div class="node" style="left:0px;top:132px;width:232px;height:86px"><div class="node-name">跨轮任务</div><div class="node-prod">skill_sessions</div><div class="node-desc">当前步骤、状态与 revision</div></div>
-<div class="node" style="left:290px;top:132px;width:232px;height:86px"><div class="node-name">本轮运行</div><div class="node-prod">skill_runs</div><div class="node-desc">选择原因、执行结果与耗时</div></div>
+<div class="node" style="left:290px;top:132px;width:232px;height:86px"><div class="node-name">本轮运行</div><div class="node-prod">skill_runs</div><div class="node-desc">选择原因、执行结果与时间记录</div></div>
 <div class="node" style="left:580px;top:132px;width:232px;height:86px"><div class="node-name">结构化产物</div><div class="node-prod">skill_artifacts</div><div class="node-desc">本轮产生的计划等业务结果</div></div>
 <div class="node" style="left:0px;top:264px;width:232px;height:86px"><div class="node-name">权限授权</div><div class="node-prod">skill_permission_grants</div><div class="node-desc">权限码、范围与授权有效期</div></div>
 <div class="node" style="left:290px;top:264px;width:232px;height:86px"><div class="node-name">工具执行</div><div class="node-prod">skill_tool_executions</div><div class="node-desc">幂等键、输入指纹与输出</div></div>
 <div class="node" style="left:580px;top:264px;width:232px;height:86px"><div class="node-name">决策审计</div><div class="node-prod">skill_audit_events</div><div class="node-desc">允许、拒绝和失败的证据</div></div>
 </div><div class="band"><b>后台任务：</b>skill_background_jobs 保存计划时间、租约、重试和状态；当前调度入口尚未开放。</div>
   <div class="banner"><b>关系说明：</b>Session 只承载 Workflow 跨轮状态；Run 可以独立存在。授权、工具执行与审计按用户、Skill 和作用域关联，图中箭头表示业务关系。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 15 · Skill 数据关系</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 15 · Skill 数据关系</div>
 </div>
 </body>
 </html>

@@ -48,7 +48,7 @@ body{background:var(--bg);font-family:var(--fb);color:var(--text)}
   </div>
 <div class="hflow"><div class="card"><h2>用户</h2><div class="meta">users</div><p>拥有套餐绑定，当前权益从有效绑定读取。</p></div><div class="harr"><svg width="24" height="20" viewBox="0 0 24 20"><path d="M1 10H17M13 5l7 5-7 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div><div class="card"><h2>套餐绑定</h2><div class="meta">user_subscription_bindings</div><p>关联用户与模板，保存来源、过期时间和撤销状态。</p></div><div class="harr"><svg width="24" height="20" viewBox="0 0 24 20"><path d="M1 10H17M13 5l7 5-7 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div><div class="card"><h2>套餐模板</h2><div class="meta">subscription_plans</div><p>定义名称、计费周期、价格和能力限制。</p></div></div><div class="grid two" style="margin-top:10px"><div class="card"><h2>唯一约束</h2><div class="meta">status = active → 当前有效</div><p>部分唯一索引限制每个用户只有一条 active 绑定；过期时间仍需在业务查询中判断。</p></div><div class="card"><h2>历史保留</h2><div class="meta">套餐模板删除受限</div><p>绑定保留历史记录；模板被引用时不能物理删除，模板字段本身没有历史快照。</p></div></div>
   <div class="banner"><b>当前范围：</b>数据模型已经具备，独立订阅管理接口尚未开放；模板与绑定分开，便于复用配置和查询用户权益。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 14 · 订阅与权益关系</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 14 · 订阅与权益关系</div>
 </div>
 </body>
 </html>

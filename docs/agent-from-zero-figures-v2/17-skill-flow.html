@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>一轮 Chat 请求</title>
+<title>Skill 接口与运行时</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#8a6f52;--line:#e2d8c4;--arrow:#c0a06a;--a1:#c0622a;--a2:#8f6c1f;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:'Playfair Display',Georgia,'Noto Serif SC','Microsoft YaHei',serif;--fb:'Noto Sans SC','Microsoft YaHei',sans-serif;--fn:'Playfair Display',Georgia,serif}
@@ -42,13 +42,13 @@ body{background:var(--bg);font-family:var(--fb);color:var(--text)}
 <body>
 <div class="wrap">
   <div class="head">
-    <div class="kicker">AGENT 0-1 · API / SEQUENCE</div>
-    <h1 class="title">一轮 Chat 请求</h1>
-    <div class="sub">从浏览器提交，到模型流式返回、回复持久化与请求收尾</div>
+    <div class="kicker">AGENT 0-1 · SKILL / FLOW</div>
+    <h1 class="title">Skill 接口与运行时</h1>
+    <div class="sub">管理接口负责目录、授权和状态；Skill 选择与执行随聊天请求发生</div>
   </div>
-<div class="seq" style="--actors:5"><div class="seq-head"><div class="actor"><b>浏览器</b><span>提交与展示</span></div><div class="actor"><b>API Worker</b><span>鉴权与消息流</span></div><div class="actor"><b>Agent 运行时</b><span>策略与 Skill</span></div><div class="actor"><b>模型服务</b><span>生成文本</span></div><div class="actor"><b>数据库</b><span>业务持久化</span></div></div><div class="seq-body"><i class="life" style="--i:0"></i><i class="life" style="--i:1"></i><i class="life" style="--i:2"></i><i class="life" style="--i:3"></i><i class="life" style="--i:4"></i><i class="activation" style="--i:1;--top:48px;--height:696px"></i><i class="activation" style="--i:2;--top:164px;--height:522px"></i><i class="activation" style="--i:3;--top:396px;--height:58px"></i><i class="activation" style="--i:4;--top:106px;--height:58px"></i><i class="activation" style="--i:4;--top:222px;--height:58px"></i><i class="activation" style="--i:4;--top:628px;--height:58px"></i><div class="seq-line"><div class="msg req l2r" style="--left:0;--span:1"><span class="label">POST /rpc/chat</span></div></div><div class="seq-line"><div class="msg req l2r" style="--left:1;--span:3"><span class="label">校验会话与归属，获取回复租约</span></div></div><div class="seq-line"><div class="msg req l2r" style="--left:1;--span:1"><span class="label">进入本轮编排</span></div></div><div class="seq-line"><div class="msg req l2r" style="--left:2;--span:2"><span class="label">读取历史、摘要、记忆与反馈</span></div></div><div class="seq-line"><div class="msg res r2l" style="--left:2;--span:2"><span class="label">返回本轮上下文</span></div></div><div class="seq-line"><div class="internal" style="--i:2">策略分析 → Skill 选择与执行</div></div><div class="seq-line"><div class="msg req l2r" style="--left:2;--span:1"><span class="label">经网关请求回复</span></div></div><div class="seq-line"><div class="msg res r2l" style="--left:2;--span:1"><span class="label">返回增量文本</span></div></div><div class="seq-line"><div class="msg res r2l" style="--left:1;--span:1"><span class="label">上交文本与过程事件</span></div></div><div class="seq-line"><div class="msg res r2l" style="--left:0;--span:1"><span class="label">推送 UI Message Stream</span></div></div><div class="seq-line"><div class="msg req l2r" style="--left:2;--span:2"><span class="label">提交回复、摘要与会话状态</span></div></div><div class="seq-line"><div class="msg res r2l" style="--left:2;--span:2"><span class="label">确认提交，释放本轮租约</span></div></div><div class="seq-line"><div class="msg res r2l" style="--left:0;--span:1"><span class="label">发送完成事件</span></div></div></div></div><div class="legend"><span><i></i>请求 / 写入</span><span><i class="dash"></i>响应 / 回流</span><span><i class="act"></i>正在处理</span></div><div class="frag"><span class="frag-tag">opt · 允许记忆抽取且回复完整</span><p>回复提交后，通过 waitUntil 在后台抽取并保存长期记忆；记忆任务的最终完成不阻塞回复流收尾。</p></div>
-  <div class="banner"><b>关键边界：</b>模型只返回生成文本；服务端生成过程事件并统一推送页面。回复持久化、租约释放与流收尾完成后，本轮请求才结束。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 17 · 一轮 Chat 请求</div>
+<div class="section-title">页面管理 · 各接口独立调用</div><div class="grid"><div class="card"><h2>查看能力与权限</h2><div class="meta">GET /rpc/skills/catalog<br>GET /rpc/skills/permissions</div><p>目录返回类型、版本和权限要求；权限接口返回当前授权。</p></div><div class="card"><h2>授予或撤销权限</h2><div class="meta">PATCH /rpc/skills/permissions</div><p>更新用户或 Agent 范围的授权，运行时按有效 Grant 放行。</p></div><div class="card"><h2>查看与取消任务</h2><div class="meta">GET /rpc/skills/sessions<br>POST /sessions/:sessionId/cancel</div><p>查询 Session 与 Run；取消动作单独提交，不通过查询接口推进。</p></div></div><div class="arrow-row"><span>↓</span><span>聊天请求读取当前配置与授权</span></div><div class="hflow"><div class="card"><h2>发起本轮聊天</h2><div class="meta">POST /rpc/chat</div><p>结合显式意图、任务状态与能力匹配选择 Skill。</p></div><div class="harr"><svg width="24" height="20" viewBox="0 0 24 20"><path d="M1 10H17M13 5l7 5-7 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div><div class="card"><h2>校验与启用检查</h2><div class="meta">Manifest · Binding</div><p>检查能力清单、版本、作用域和开关。</p></div></div><div class="arrow-row"><span>↓</span><span>按类型进入对应执行分支</span></div><div class="grid"><div class="card"><h2>Prompt</h2><div class="meta">本轮回应方法</div><p>注入内部指令，改变本轮回复方式。</p></div><div class="card"><h2>Workflow</h2><div class="meta">跨轮任务状态</div><p>恢复并推进 Session，用 revision 防止并发覆盖，按需保存产物。</p></div><div class="card"><h2>Tool</h2><div class="meta">受控能力执行</div><p>输入输出校验、幂等与权限检查；拒绝和执行结果分别留痕。</p></div></div><div class="band"><b>查询与回放：</b>GET /sessions 返回任务及 Run；Tool Execution 和 Audit 是内部执行记录。后台任务当前只开放空列表查询，创建与取消返回 501。</div>
+  <div class="banner"><b>关键边界：</b>GET /sessions 只读状态，下一条聊天消息才推进 Workflow；Prompt、Workflow、Tool 分别执行，权限检查按能力要求生效。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 17 · Skill 接口与运行时</div>
 </div>
 </body>
 </html>

@@ -35,32 +35,42 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
 .banner b{color:var(--a1)}
 .foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
 
+.band{margin:10px 0 8px;border:1px dashed var(--line);border-radius:8px;background:var(--tint);padding:5px 12px;font-size:11.5px;color:var(--a3);font-weight:700;letter-spacing:.08em}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="head">
-    <div class="kicker">AGENT 0-1 · SKILL PIPELINE</div>
-    <h1>Skill：选择、放行、执行、记账</h1>
-    <div class="sub">每一步都可解释：选择有分数和理由，执行有权限判定，结果有三本账</div>
+    <div class="kicker">AGENT 0-1 · REPLY POLICY</div>
+    <h1>周野怎么接住父亲的话</h1>
+    <div class="sub">四个阶段：理解、决策、生成候选、按风险检查与输出；安全结果优先</div>
   </div>
+  <div class="band">阶段一 · 理解（模型判断语义）</div>
   <div class="steps">
-    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">选择（两条路径）</div><div class="sbody">显式命令：消息以 /skill 加 ID 或 /ID 开头，直接按 ID 命中，分数 100。规则评分：语义模式每命中 +6，关键词每命中 +2（封顶 8），总分 ≥4 才进候选，按分数 → 优先级取第一，理由记录命中数。</div></div></div>
+    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">安全判断<span class="tag m">模型</span></div><div class="sbody">普通交流 / 谨慎 / 重定向 / 阻断 / 危机（safe → crisis）；判断失败保留未知状态，停止受保护操作，采用预设安全回应。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">清单校验</div><div class="sbody">ID、版本、类型、作用范围与注册表一致；防止契约先行、运行时能力缺位。</div></div></div>
+    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">意图识别<span class="tag m">模型</span></div><div class="sbody">日常聊天、情绪支持、关系建议等；置信度低于阈值统一改为 unclear，先澄清不给建议。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">启用检查</div><div class="sbody">看 Skill 页的 Binding 开关；被禁用就不执行，并给模型一条如实说明的内部指令。</div></div></div>
+    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">情绪识别<span class="tag m">模型</span></div><div class="sbody">主要情绪、强度、正负倾向、反应激烈程度，以及是否需要安慰或降温。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="row">
-      <div class="col"><div class="colhead">Prompt 注入</div><div class="colbody">把该 Skill 的回应方法写进本轮回复 Prompt，如“先复述感受”；不改状态、不调外部能力。</div></div>
-      <div class="col"><div class="colhead">Workflow 会话</div><div class="colbody">读跨轮状态 → 问本轮问题 → 写回状态；revision 防并发覆盖，TTL 防僵尸会话。</div></div>
-      <div class="col"><div class="colhead">Tool 执行</div><div class="colbody">启用 → Schema → 幂等键 → 权限网关 → 带超时 handler → 输出校验，详见图 09。</div></div>
-    </div>
-    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">记三本账</div><div class="sbody">Run：为什么选、结果如何；Execution：执行了什么、耗时与错误；Audit：权限允许还是拒绝。</div></div></div>
+    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">关系阶段<span class="tag mc">模型 + 代码</span></div><div class="sbody">模型结合历史给出阶段与信任度；代码按历史消息量和风险信号设置阶段上限。</div></div></div>
   </div>
-  <div class="banner"><b>失败原则：</b>任何一关没过，都给模型“如实说明、不要编造”的内部指令，而不是让它自行补全事实。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 08 · Skill 选择与执行流程</div>
+  <div class="band">阶段二 · 决策（代码规则）</div>
+  <div class="steps">
+    <div class="step"><div class="num">05</div><div class="card"><div class="stitle">情绪路由<span class="tag c">代码</span></div><div class="sbody">产品规则分支：安全边界优先，其次修复期、需要安慰、普通陪伴，不再让模型自由解释。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">06</div><div class="card"><div class="stitle">回复策略<span class="tag c">代码</span></div><div class="sbody">给出动作预算：句数、问题数、建议数上限，以及允许和禁止的动作（如先接住情绪、不追问）。</div></div></div>
+  </div>
+  <div class="band">阶段三 · 生成（模型在预算内生成候选）</div>
+  <div class="steps">
+    <div class="step"><div class="num">07</div><div class="card"><div class="stitle">生成回复<span class="tag m">模型</span></div><div class="sbody">在策略限制内以周野的口吻生成；Prompt 明确禁止泄露内部标签。</div></div></div>
+  </div>
+  <div class="band">阶段四 · 检查（安全校验与表达质检）</div>
+  <div class="steps">
+    <div class="step"><div class="num">08</div><div class="card"><div class="stitle">质量检查<span class="tag c">代码</span></div><div class="sbody">高风险内容先缓冲，通过检查后才发送；表达质量可告警或限次重写。已流出文本不能靠事后质检撤回。</div></div></div>
+  </div>
+  <div class="banner"><b>优先级：</b>安全边界一旦要求拒绝或危机支持，阶段二的路由与策略直接让位。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 08 · 对话策略流程</div>
 </div>
 </body>
 </html>

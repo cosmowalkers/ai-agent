@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <style>
+
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#a08060;--line:#e2d8c4;--arrow:#b08830;--a1:#c0622a;--a2:#b08830;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:Georgia,'Microsoft YaHei UI','Microsoft YaHei',serif;--fb:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;--fn:Georgia,serif}
 body{background:var(--bg);font-family:var(--fb);color:var(--text)}
@@ -33,34 +34,33 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
 .banner{margin-top:14px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.75;color:var(--text2)}
 .banner b{color:var(--a1)}
 .foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
+
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="head">
-    <div class="kicker">AGENT 0-1 · MODEL FLOW</div>
-    <h1>一条消息如何到达模型并流回来</h1>
-    <div class="sub">从接收校验到流式转发：供应商差异收敛在网关，业务只面对统一接口</div>
+    <div class="kicker">AGENT 0-1 · MEMORY ADMISSION</div>
+    <h1>一句话要不要记：四道关卡</h1>
+    <div class="sub">模型只能提出候选；写不写，由代码逐关决定</div>
   </div>
   <div class="steps">
-    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">接收与校验</div><div class="sbody">Chat Turn 检查消息大小、会话归属与模型配置是否齐全，不合规直接返回明确错误。</div></div></div>
+    <div class="step"><div class="num">00</div><div class="card"><div class="stitle">后台候选判断</div><div class="sbody">回复落库后异步启动：这句话值不值得记？临时情绪、普通寒暄直接跳过，不打扰后续流程。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">组装上下文</div><div class="sbody">最近消息 + 会话摘要 + 当前 Agent 的长期记忆 + 人设边界，限制在明确字段内。</div></div></div>
+    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">事实抽取</div><div class="sbody">从父亲原话中提取有来源的事实；允许可追溯的规范化，不写入无依据推测。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">组装 Prompt<span class="tag m">LangChain</span></div><div class="sbody">system = 周野的人设与边界；user = 父亲本轮的话；assistant = 最近若干轮历史。</div></div></div>
+    <div class="step"><div class="num">关 1</div><div class="card gate"><div class="stitle">来源校验</div><div class="sbody">候选内容能否回到父亲的原话？</div><div class="drop">淘汰：无法对应原话 → 丢弃</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">出站校验<span class="tag c">Provider Gateway</span></div><div class="sbody">只允许 HTTPS 与白名单主机；拒绝内网地址、多余参数和用户信息段，防止 Worker 变成出网代理。</div></div></div>
+    <div class="step"><div class="num">关 2</div><div class="card gate"><div class="stitle">数据分级检查</div><div class="sbody">是否包含密钥、凭证或策略禁止保存的信息？</div><div class="drop">淘汰：命中禁存规则 → 拒绝保存</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">05</div><div class="card"><div class="stitle">选择协议并请求</div><div class="sbody">在 chat_completions 与 responses 之间选择；带超时、取消与大小限制发起请求。</div></div></div>
+    <div class="step"><div class="num">关 3</div><div class="card gate"><div class="stitle">去重检查</div><div class="sbody">规范化 Key 后是否已有同一条有效记忆？</div><div class="drop">完全重复 → 跳过；确认纠正 → 走取代流程</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">06</div><div class="card"><div class="stitle">模型返回流</div><div class="sbody">增量文本逐块到达；客户端断开时同步取消上游调用，不浪费算力。</div></div></div>
+    <div class="step"><div class="num">关 4</div><div class="card gate"><div class="stitle">revision 校验</div><div class="sbody">任务排队期间，用户是否刚改过记忆设置或删除过记忆？</div><div class="drop">淘汰：revision 已变化 → 放弃本次写入</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">07</div><div class="card"><div class="stitle">解析与转发</div><div class="sbody">text-delta 承载回复文字，data-process 承载安全、意图、情绪等过程事件，共用一次请求。</div></div></div>
-    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">08</div><div class="card"><div class="stitle">失败兜底</div><div class="sbody">超时、空响应、解析失败各有保守路径：结构化输出失败回退保守结果，不让整轮对话崩溃。</div></div></div>
+    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">原子提交</div><div class="sbody">事务内再次校验来源、开关与 revision；停用旧记忆、插入新记忆和关联取代关系一起提交，唯一索引防并发重复。</div></div></div>
   </div>
-  <div class="banner"><b>密钥边界：</b>平台密钥只存在 Worker Secret；用户自定义密钥只经请求体转发，不写入数据库。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 04 · 模型接入流程</div>
+  <div class="banner"><b>例子：</b>“我最近有点累”是临时情绪，跳过；“以后别连续追问加班”是稳定边界，写入；“我的 API Key 是……”在关 2 被拒绝。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 07 · 记忆准入筛选</div>
 </div>
 </body>
 </html>

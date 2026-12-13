@@ -40,27 +40,27 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
 <body>
 <div class="wrap">
   <div class="head">
-    <div class="kicker">AGENT 0-1 · MEMORY ADMISSION</div>
-    <h1>一句话要不要记：四道关卡</h1>
-    <div class="sub">模型只能提出候选；写不写，由代码逐关决定</div>
+    <div class="kicker">AGENT 0-1 · SKILL PIPELINE</div>
+    <h1>Skill：选择、放行、执行、记账</h1>
+    <div class="sub">每一步都可解释：按能力类型选择，执行前校验授权，结果按职责留痕</div>
   </div>
   <div class="steps">
-    <div class="step"><div class="num">00</div><div class="card"><div class="stitle">后台候选判断</div><div class="sbody">回复落库后异步启动：这句话值不值得记？临时情绪、普通寒暄直接跳过，不打扰后续流程。</div></div></div>
+    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">选择候选能力</div><div class="sbody">显式命令按 ID 选择候选；Prompt 可规则评分，Workflow 优先恢复会话，Tool 按能力或模型决策匹配。记录实际依据、版本与可选分数，不把同一套权重当作通用标准。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">事实抽取</div><div class="sbody">只从父亲本轮原话中提取候选事实，不接受模型推测或概括。</div></div></div>
+    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">清单校验</div><div class="sbody">ID、版本、类型、作用范围与注册表一致；防止契约先行、运行时能力缺位。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">关 1</div><div class="card gate"><div class="stitle">来源校验</div><div class="sbody">候选内容能否回到父亲的原话？</div><div class="drop">淘汰：无法对应原话 → 丢弃</div></div></div>
+    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">启用检查</div><div class="sbody">按系统、用户、Agent 或对话范围检查启用配置；权限授权独立校验，禁用与拒绝都记录原因。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">关 2</div><div class="card gate"><div class="stitle">敏感信息检查</div><div class="sbody">是否包含密钥、凭证、隐私信息？</div><div class="drop">淘汰：命中敏感模式 → 拒绝保存</div></div></div>
+    <div class="row">
+      <div class="col"><div class="colhead">Prompt 注入</div><div class="colbody">把该 Skill 的回应方法写进本轮回复 Prompt，如“先复述感受”；不推进跨轮业务状态，仍记录选择与结果。</div></div>
+      <div class="col"><div class="colhead">Workflow 会话</div><div class="colbody">读跨轮状态 → 问本轮问题 → 写回状态；revision 防并发覆盖，TTL 防僵尸会话。</div></div>
+      <div class="col"><div class="colhead">Tool 执行</div><div class="colbody">参数校验 → 授权与确认 → 原子领取执行权 → handler → 输出校验，详见图 10。</div></div>
+    </div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">关 3</div><div class="card gate"><div class="stitle">去重检查</div><div class="sbody">规范化 Key 后是否已有同一条有效记忆？</div><div class="drop">淘汰：重复 → 跳过；被纠正 → 走取代流程</div></div></div>
-    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">关 4</div><div class="card gate"><div class="stitle">revision 校验</div><div class="sbody">任务排队期间，用户是否刚改过记忆设置或删除过记忆？</div><div class="drop">淘汰：revision 已变化 → 放弃本次写入</div></div></div>
-    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">原子提交</div><div class="sbody">一次事务完成：停用旧记忆 + 插入新记忆 + 记录取代关系，不留下半写状态。</div></div></div>
+    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">记三本账</div><div class="sbody">Run：为什么选、结果如何；Execution：执行了什么、耗时与错误；Audit：权限允许还是拒绝。</div></div></div>
   </div>
-  <div class="banner"><b>例子：</b>“我最近有点累”是临时情绪，跳过；“以后别连续追问加班”是稳定边界，写入；“我的 API Key 是……”在关 2 被拒绝。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 06 · 记忆准入筛选</div>
+  <div class="banner"><b>失败原则：</b>失败和拒绝返回明确状态；必要时用确定性响应。超时不等于副作用撤销，Prompt 约束也不是事实正确的保证。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 09 · Skill 选择与执行流程</div>
 </div>
 </body>
 </html>

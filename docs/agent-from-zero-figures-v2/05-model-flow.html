@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <style>
-
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#a08060;--line:#e2d8c4;--arrow:#b08830;--a1:#c0622a;--a2:#b08830;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:Georgia,'Microsoft YaHei UI','Microsoft YaHei',serif;--fb:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;--fn:Georgia,serif}
 body{background:var(--bg);font-family:var(--fb);color:var(--text)}
@@ -34,43 +33,34 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
 .banner{margin-top:14px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.75;color:var(--text2)}
 .banner b{color:var(--a1)}
 .foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
-
-.band{margin:10px 0 8px;border:1px dashed var(--line);border-radius:8px;background:var(--tint);padding:5px 12px;font-size:11.5px;color:var(--a3);font-weight:700;letter-spacing:.08em}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="head">
-    <div class="kicker">AGENT 0-1 · REPLY POLICY</div>
-    <h1>周野怎么接住父亲的话</h1>
-    <div class="sub">四个阶段：先理解，再决策，然后生成，最后质检；安全结果优先级最高</div>
+    <div class="kicker">AGENT 0-1 · MODEL FLOW</div>
+    <h1>一条消息如何到达模型并流回来</h1>
+    <div class="sub">从接收校验到流式转发：供应商差异收敛在网关，业务只面对统一接口</div>
   </div>
-  <div class="band">阶段一 · 理解（模型判断语义）</div>
   <div class="steps">
-    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">安全判断<span class="tag m">模型</span></div><div class="sbody">普通交流 / 谨慎 / 重定向 / 阻断 / 危机（safe → crisis）；判断失败回退谨慎，绝不默认安全。</div></div></div>
+    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">接收与校验</div><div class="sbody">Chat Turn 检查消息大小、会话归属与模型配置是否齐全，不合规直接返回明确错误。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">意图识别<span class="tag m">模型</span></div><div class="sbody">日常聊天、情绪支持、关系建议等；置信度低于阈值统一改为 unclear，先澄清不给建议。</div></div></div>
+    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">组装上下文</div><div class="sbody">最近消息 + 会话摘要 + 当前 Agent 的长期记忆 + 人设边界，限制在明确字段内。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">情绪识别<span class="tag m">模型</span></div><div class="sbody">主要情绪、强度、正负倾向、反应激烈程度，以及是否需要安慰或降温。</div></div></div>
+    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">组装 Prompt<span class="tag m">角色与上下文</span></div><div class="sbody">system 放角色与约束；历史保留各自的 user / assistant 角色；父亲本轮的话作为独立 user 消息。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">关系阶段<span class="tag mc">模型 + 代码</span></div><div class="sbody">模型结合历史给出阶段与信任度；代码按历史消息量和风险信号设置阶段上限。</div></div></div>
-  </div>
-  <div class="band">阶段二 · 决策（代码规则）</div>
-  <div class="steps">
-    <div class="step"><div class="num">05</div><div class="card"><div class="stitle">情绪路由<span class="tag c">代码</span></div><div class="sbody">产品规则分支：安全边界优先，其次修复期、需要安慰、普通陪伴，不再让模型自由解释。</div></div></div>
+    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">出站校验<span class="tag c">Provider Gateway</span></div><div class="sbody">服务端控制供应商范围，结合 HTTPS、端口、DNS/IP 与网络出站策略；拒绝敏感目标和凭据嵌入，重定向需拒绝或逐跳校验。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">06</div><div class="card"><div class="stitle">回复策略<span class="tag c">代码</span></div><div class="sbody">给出动作预算：句数、问题数、建议数上限，以及允许和禁止的动作（如先接住情绪、不追问）。</div></div></div>
+    <div class="step"><div class="num">05</div><div class="card"><div class="stitle">选择协议并请求</div><div class="sbody">在 chat_completions 与 responses 之间选择；带超时、取消与大小限制发起请求。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">06</div><div class="card"><div class="stitle">模型返回流</div><div class="sbody">增量文本逐块到达；客户端断开时向上游传播取消信号；实际停止与计费取决于供应商协议。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">07</div><div class="card"><div class="stitle">解析与转发</div><div class="sbody">text-delta 承载回复文字，data-process 承载安全、意图、情绪等过程事件，共用一次请求。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">08</div><div class="card"><div class="stitle">失败兜底</div><div class="sbody">可选分析失败用保守默认；安全无法确认时停止受保护操作，采用预设安全回应。生成失败返回明确状态。</div></div></div>
   </div>
-  <div class="band">阶段三 · 生成（模型在预算内写作）</div>
-  <div class="steps">
-    <div class="step"><div class="num">07</div><div class="card"><div class="stitle">生成回复<span class="tag m">模型</span></div><div class="sbody">在策略限制内以周野的口吻生成；Prompt 明确禁止泄露内部标签。</div></div></div>
-  </div>
-  <div class="band">阶段四 · 质检（代码确定性规则）</div>
-  <div class="steps">
-    <div class="step"><div class="num">08</div><div class="card"><div class="stitle">质量检查<span class="tag c">代码</span></div><div class="sbody">扫描句子过多、问题过多、说教、施压、现实承诺、内部标签泄露；命中则一次确定性调整表达。</div></div></div>
-  </div>
-  <div class="banner"><b>优先级：</b>安全边界一旦要求拒绝或危机支持，阶段二的路由与策略直接让位。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 07 · 对话策略流程</div>
+  <div class="banner"><b>密钥边界：</b>平台密钥只存在 Worker Secret；用户自定义密钥只经请求体转发，不写入数据库。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 05 · 模型接入流程</div>
 </div>
 </body>
 </html>

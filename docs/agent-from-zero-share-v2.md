@@ -1,34 +1,36 @@
-# 前端如何从 0 到 1 实现对话型 Agent
+# 从 0 到 1 实现陪伴型 Agent
 
-这篇分享以“父亲问周野为什么晚归”为例，说明一个对话型 Agent 如何把一次模型调用组织成可约束、可恢复、可测试、可展示的运行链路。
+随着 AI 技术不断发展，我越来越觉得，掌握 Agent 开发，不仅需要熟悉模型和工具，也需要理解它们如何协作，以及架构和技术方案该如何取舍。最近，我动手做了一个陪伴型 Agent，把此前学过的模型接入、记忆管理、工作流和工具调用串联起来，也在实践中重新审视了这些技术的适用场景。
 
-周野是一个 18 岁高中生。父亲关心他的学习和晚归，但父子之间并不总是顺畅：父亲有时是在关心，有时是在追问，有时只是想找个话题；周野也有自己的情绪、语气、边界和记忆。
+这篇文章就以这个项目为线索，从一条消息出发，展开一个陪伴型 Agent 从设计到实现的过程。
+
+在这个案例中，Agent 的角色是周野，一个 18 岁的高中生。父亲关心他的学习和晚归，但父子之间并不总是顺畅：父亲有时是在关心，有时是在追问，有时只是想找个话题；周野也有自己的情绪、语气、边界和记忆。
 
 晚上十一点多，父亲回到家，发现周野也刚好到家。
 
 父亲问：“今天怎么回来这么晚？”
 
-如果把这段关系交给一次简单的模型调用，模型可能能回答“抱歉，回来晚了”，却不一定知道什么时候应该解释、什么时候应该先接住关心、什么时候不应该继续追问。
+如果把这段关系交给一次简单的模型调用，模型可能回答“抱歉，回来晚了”，却不一定知道什么时候应该解释、什么时候应该先接住关心、什么时候不应该继续追问。
 
-后面的章节会沿着这条消息展开：先确认身份和上下文，再判断安全、意图、情绪与关系，最后生成回复并处理流式输出、质量检查和记忆。
+后面的章节会沿着这条消息展开：先确认身份和上下文，再判断安全、意图、情绪与关系，最后生成回复并处理流式输出、质量检查和记忆，再展开支撑这条链路的数据库与接口设计。
 
-示例来自当前 `ai-agent` 项目，内容从页面请求一直讲到回复落库。
+本文以 `ai-agent` 工程为案例，讨论从页面请求到回复落库的完整设计。代码片段和执行记录用于说明职责与关键约束，省略了部分导入和辅助实现；示意记录不代表生产日志。
 
 > **导读**
-> - **给谁看**：没接触过本项目的前端 / 全栈工程师，只需要会 TypeScript 和基本的 HTTP 知识。
-> - **读完得到什么**：一条消息从页面到回复落库的完整运行链路，以及每一层为什么这样取舍。
-> - **怎么读**：每章先看图再读文字。图里中文是职责描述，英文只保留两类：产品 / 技术专名（如 LangGraph、D1）和枚举值（一律“英文 → 中文”成对出现）。
+> - **给谁看**：没接触过本项目的前端、后端或全栈工程师，熟悉 TypeScript、HTTP 和基本的关系型数据库概念即可。
+> - **读完得到什么**：一条消息从页面到回复落库的完整运行链路，以及各层技术取舍、数据库建模和接口设计的依据。
+> - **怎么读**：每章先看图再读文字。图中以中文解释职责，关键技术术语和枚举保留英文，并配中文说明。
 
 > **术语表（按首次出现顺序）**
 > - **Chat Turn**：一轮请求的编排过程，从收到消息到回复落库。
 > - **Provider Gateway**：模型接入适配层，负责供应商配置、出站校验和协议适配。
-> - **Skill**：受控的能力扩展，当前接入 Prompt / Workflow / Tool 三类（Background 已设计未接入，见附录）。
+> - **Skill**：受控的能力扩展，当前接入 Prompt / Workflow / Tool 三类（Background 已设计未接入，见 RoadMap）。
 > - **Workflow 会话**：Workflow 型 Skill 保存的跨轮状态（当前步骤、待回答问题等）。
-> - **租约**：对“当前谁在回复”的登记权，保证同一会话单写者。
+> - **租约**：对“当前谁在回复”的登记权，配合写入时的轮次校验限制并发覆盖。
 > - **revision**：记忆与 Workflow 会话的乐观锁版本号；用户操作会递增它，后台任务据此判断自己是否过期。
 > - **幂等键**：为一次操作生成的标识；重试时先查键，避免重复副作用。
 
-## 1. 分享目标
+## 1. 本文目标
 
 **Agent 的核心不是调用一次模型，而是把一次回复组织成可约束、可恢复、可测试、可展示的运行链路。**
 
@@ -46,12 +48,18 @@
   → 安全、意图、情绪和关系分析
   → 回复策略
   → Skill 选择和执行
-  → 模型流式输出
-  → 回复质量检查
-  → 消息和记忆持久化
+  → 模型生成与输出安全检查
+  → 按风险缓冲或流式输出
+  → 表达质量检查
+  → 回复持久化与请求收尾
+  → 异步记忆抽取和持久化
 ```
 
-这条链路的完整时序版本见第 8 章的端到端时序图（图 10）。
+一轮请求从页面提交到回复持久化的完整时序如下：
+
+![一轮 Chat 请求的接口时序](./agent-from-zero-figures-v2/01-chat-sequence.png)
+
+`POST /rpc/chat` 承担一轮回复的完整生命周期：鉴权和归属校验通过后获取租约，读取上下文、运行策略和 Skill，再请求模型。模型文本由服务端转换为 UI Message Stream，与服务端生成的过程事件一起返回页面；回复收尾时持久化消息与会话状态，释放租约，记忆抽取在后台继续处理。
 
 模型负责理解和生成，系统负责身份、状态、边界、持久化和恢复。
 
@@ -61,9 +69,9 @@
 
 ### 2.1 总体架构
 
-**Agent 系统按“体验层、协议层、运行时、基础设施”分层，替换单层实现时不会牵动整条业务链路。**
+**Agent 系统按“体验层、协议层、运行时、基础设施”分层，通过明确的契约限制变化范围，降低替换单层实现对其他层的影响。**
 
-![Agent 分层架构](./agent-from-zero-figures-v2/01-architecture.png)
+![Agent 分层架构](./agent-from-zero-figures-v2/02-architecture.png)
 
 架构图里有几个容易混淆的关系：
 
@@ -72,7 +80,7 @@
 - **LangGraph** 负责把多个分析节点组织成有状态的图；
 - **Chat Turn** 是业务编排入口，把认证、记忆、策略、Skill、模型和持久化串起来；
 - **Zod Contracts** 横跨前端和后端，约束请求、响应、枚举和过程事件；
-- **R2** 是对象存储，只放头像这类用户上传文件，不放业务数据。
+- **R2** 是对象存储，保存头像等文件；用户、会话、记忆和任务状态等结构化业务记录保存在数据库中。
 
 ### 2.2 技术栈与工具基础
 
@@ -89,7 +97,7 @@
 | LangChain                | Agent Runtime      | Prompt 模板、模型适配、结构化输入和输出                 |
 | LangGraph                | Agent Runtime      | 编排安全、意图、情绪、关系、策略等分析节点                 |
 | Cloudflare Workers       | API 运行时            | 边缘处理鉴权、编排和流式响应                          |
-| Cloudflare Pages         | Web 部署             | 托管静态资源并转发同源 `/rpc`                      |
+| Cloudflare Pages         | Web 部署             | 托管静态资源，经同源 `/api/*` 代理转发 API 请求                      |
 | D1                       | 数据库                | 用户、Session、Conversation、消息、记忆和 Skill 状态 |
 | R2                       | 对象存储               | 头像等用户上传文件                              |
 | Drizzle ORM              | 数据访问               | 类型安全的查询和迁移边界                            |
@@ -104,16 +112,18 @@
 
 这种组合保留了代码流程的可测试性，也给多轮任务留下了足够的灵活度。
 
-Workflow 和开放 Agent 都是成熟的编排方式，只是适用场景不同：Workflow 由代码预定义路径，适合步骤明确、质量要求可控的任务；开放 Agent（如 ReAct 式工具探索循环）让模型自行决定下一步，适合路径难以预先枚举的开放问题。Anthropic 在[《Building Effective Agents》](https://www.anthropic.com/research/building-effective-agents)中的建议是先使用能解决问题的最简单结构，只在真正需要灵活性的地方增加复杂度。本项目的单轮回复顺序明确，因此主链路采用固定流程编排；多轮任务和受控查询再交给 Skill，并用清单、权限和执行记录约束。
+本文的陪伴型 Agent 以持续互动为目标，通过角色设定、跨轮记忆和受控能力扩展保持上下文与互动关系的连续性。固定步骤由工作流编排；需要模型根据工具结果决定下一步时，再进入有明确退出条件的 Agent 循环。两种模式可以组合使用，不必为普通聊天引入无限工具探索或多 Agent 协作。
+
+Workflow 和开放 Agent 都是成熟的编排方式，只是适用场景不同：Workflow 由代码预定义路径，适合步骤明确、质量要求可控的任务；开放 Agent（如 ReAct 式工具探索循环）让模型自行决定下一步，适合路径难以预先枚举的开放问题。Anthropic 在[《Building Effective Agents》](https://www.anthropic.com/research/building-effective-agents)中的建议是先使用能解决问题的最简单结构，只在真正需要灵活性的地方增加复杂度。这个案例的单轮回复顺序明确，因此主链路采用固定流程编排；多轮任务和受控查询交给 Skill，并用清单、权限和执行记录约束。每轮还应设置总耗时、Token 和工具调用次数预算：必要检查前置，可选分析按需触发，无依赖的工作可并行执行。
 
 | 方案                                      | 能解决什么问题                                   |
 | --------------------------------------- | ----------------------------------------- |
 | Vercel AI SDK UI Message Stream         | 回复文字和处理状态共用一次流；文本流、消息状态和取消行为统一，项目只扩展 `data-process` 过程事件 |
-| LangChain + Zod Structured Output       | 模型输出进入业务代码前先按 Schema 校验，字段变化能尽早暴露，不再解析自由文本 |
+| LangChain + Zod Structured Output       | 模型输出进入业务代码前先按 Schema 校验，字段变化能尽早暴露，减少业务层手写解析逻辑 |
 | LangGraph `StateGraph`                  | 多个有依赖的分析阶段拥有显式的节点、状态、边界和 fallback，便于在请求内组织和测试 |
 | RPC API 封装                              | 页面调用业务动作而不是拼 URL；API 路径、域名、Cookie 和错误映射集中管理 |
-| Monorepo + shared Zod Contracts         | 请求、响应和枚举来自同一份定义，前后端协议不漂移                |
-| Cloudflare Pages + Workers              | 请求在离用户最近的边缘节点完成鉴权、编排和流式转发，Pages 托管 Web |
+| Monorepo + shared Zod Contracts         | 请求、响应和枚举来自同一份定义，降低前后端协议漂移的风险                |
+| Cloudflare Pages + Workers              | Pages 托管 Web 与同源代理，Workers 承接鉴权、编排和流式转发 |
 | D1 + Drizzle                            | Session、记忆、幂等和任务状态跨请求、跨实例存在，而不是放在进程内存或 LocalStorage |
 | Tailwind CSS + Radix UI + `packages/ui` | 样式组合和交互基础复用，交互风格一致，业务状态仍留在业务模块         |
 
@@ -160,11 +170,11 @@ const result = await prompt
   .invoke({ context });
 ```
 
-模型输出会先变成经过校验的对象，再进入业务逻辑，而不是让业务代码解析一段自由文本。
+结构化输出在格式和字段校验通过后，才进入业务逻辑；Schema 不符合要求时，应进入受限重试或明确的降级分支。Schema 校验只能约束数据形状，不能证明事实正确、来源可靠或操作已经获得授权。
 
 #### LangGraph：当 Agent 开始拥有状态
 
-单次分类使用 LangChain 就足够。出现多个阶段、分支或循环后，需要用 LangGraph 显式表示请求内状态；跨轮状态则交给数据库里的 Workflow Session 保存。
+单次分类使用 LangChain 就足够。出现多个阶段、分支或循环后，可以用 LangGraph 显式表示请求内状态；跨轮状态则交给数据库里的 Workflow Session 保存。
 
 一个最小的 LangGraph 示例：
 
@@ -193,7 +203,7 @@ const graph = new StateGraph(State)
   .compile();                             // compile 之后才能得到可执行的图
 ```
 
-LangGraph 的价值不是把代码改写成节点列表，而是让请求内状态、节点顺序和失败处理都有明确位置。跨轮任务的恢复由 Workflow Session 负责。
+LangGraph 用节点和边组织请求内状态、执行顺序和分支。仅调用 `compile()` 不会自动获得持久化恢复能力：需要跨进程恢复时，可以配置持久化 checkpointer，也可以由业务数据库保存 Workflow Session。框架检查点与业务任务状态应明确各自的职责，避免两套状态互相覆盖，详见 [LangGraph Persistence](https://docs.langchain.com/oss/javascript/langgraph/persistence)。
 
 #### Zod：TypeScript 类型之外的运行时边界
 
@@ -232,65 +242,54 @@ const ProcessEvent = z.object({
 });
 ```
 
-#### RPC：Hono 的类型级远程调用
+#### RPC：路由类型与浏览器请求封装
 
-项目的 RPC 建立在 Hono 官方 RPC 机制上：**路由定义本身就是接口契约**。服务端照常组装路由，并把整棵路由树的类型导出为 `AppType`；页面侧把这个类型交给 Hono 的客户端工厂 `hc`，得到一个与路由结构对应的代理对象——写 `apiClient.rpc.system.ping.$post(...)` 看起来像在调用本地方法，实际发出的是 `POST /rpc/system/ping`，请求体和响应的类型全部由 TypeScript 从路由定义推导：路径写错、参数写错，编译期就报错。客户端不是手写的请求封装层，而是类型系统推导出来的。
+项目将业务 API 组织在 `/rpc/*` 路径下，同时导出 Hono 路由树的 `AppType`。服务端集成可以把这个类型传给 `hc`，由路由定义推导请求参数和响应类型：
 
 ```ts
-// 服务端（apps/api/src/app.ts）：把业务路由组装成路由树并挂到根路径
+// API 侧导出路由树类型
 app.route("/", routes);
-// 导出路由树类型 AppType —— 页面侧类型推断的唯一真源
 export type AppType = typeof routes;
-```
 
-```ts
-// 页面侧客户端：把路由树类型交给 hc，生成与路由同形的代理客户端，全站复用
-export const apiClient = hc<AppType>(getWebServerEnv().API_BASE_URL);
-
-// 页面业务函数：调用形态是对象操作，实际发出的是 HTTP 请求
-export async function postPing(payload = pingRequest): Promise<ApiResponse<PingResponse>> {
-  return (await (
-    // .rpc.system.ping.$post 对应 POST /rpc/system/ping 路由；
-    // json 参数受路由 validator 约束，写错直接编译报错
-    await apiClient.rpc.system.ping.$post({ json: payload })
-  ).json()) as ApiResponse<PingResponse>; // 响应复用共享信封 ApiResponse
+// Web 服务端集成按路由树创建类型安全客户端
+export function createApiClient(baseURL = getWebServerEnv().API_BASE_URL) {
+  return hc<AppType>(baseURL);
 }
 ```
 
-这样做让页面层拿到三个保证：
+浏览器请求还需要处理同源代理、Cookie、401 刷新和重试，当前实现统一走认证 HTTP 封装。例如：
 
-- URL 和请求方法不需要手写；
-- 请求与响应类型和路由同一真源；
-- 路由变更时页面侧立刻得到编译错误。
+```ts
+export function postPing(
+  payload = pingRequest,
+): Promise<ApiResponse<PingResponse>> {
+  return http.post<PingRequest, PingResponse>("/rpc/system/ping", payload);
+}
+```
 
-Chat 请求是一个例外：页面通过 Vercel AI SDK 的 `useChat` 连接 `/rpc/chat`，因为消息流需要 SDK 管理状态和取消；其他页面接口使用上面的类型安全 RPC 客户端。
+这里需要区分两种保证：Hono 客户端的类型来自路由推导；浏览器 HTTP 封装使用共享 Contracts 的类型参数，并通过服务端 Schema 执行运行时校验。类型参数本身不能证明任意 URL 与响应结构一定匹配。
 
-#### 边缘计算：计算、数据、文件都在边缘完成
+生产浏览器通过 `/api/*` 访问同源代理，代理再转发到 API 的 `/rpc/*` 或 `/auth/*` 路径。Chat 请求由 Vercel AI SDK 管理消息流和取消，仍然遵守相同的 Cookie 与刷新边界。
 
-边缘计算是把代码放到分布全球的边缘节点运行：请求由最近的节点接手、就地响应，不需要回源站一来一回。
+#### 边缘部署：区分计算、数据位置与请求生命周期
 
-选择 Cloudflare 边缘的关键，是把计算、数据、文件放在同一张内网上，但三者的“近”含义不同：
+这个案例使用 Cloudflare 承载应用入口、数据库和对象存储。计算可以在边缘接手请求，数据访问和模型调用仍然需要网络往返，不能把边缘部署等同于所有依赖都在用户附近。
 
-- **计算近**：Workers 跑在离用户最近的边缘节点，鉴权、编排、流式转发就地完成；
-- **数据走内网**：D1 是 serverless SQLite，数据存放在主区域，Worker 经 Cloudflare 内网读写；本项目未开启读复制（开启后读可就近命中副本，写仍回主区域）；
-- **文件（R2）**：对象存储，专存头像这类用户上传文件。R2 本身不做边缘复制，数据放在存储区域；边缘逻辑在投递路径上：Worker 经内网取对象并带长缓存头返回，热文件由离用户最近的 CDN 边缘直接服务，只有冷启动才回 R2 区域。
-- **负载契合**：一轮 Agent 请求是短请求、无常驻连接池、流式转发、客户端断开即可取消上游调用，适合边缘函数运行。
+- **Workers**：承接鉴权、编排与流式转发。模型推理发生在模型供应商的服务中，应分别度量网络、数据库和模型首 Token 延迟。
+- **D1**：保存关系型业务数据。写入在主实例完成；需要读复制时，应结合 Sessions API 和一致性要求设计，刚写入的数据不能假设在任意副本立即可见，参见 [D1 Read Replication](https://developers.cloudflare.com/d1/best-practices/read-replication/)。
+- **R2**：保存文件对象。浏览器缓存、Worker 响应缓存和对象存储是不同层次；启用 CDN 缓存需要显式配置对应缓存能力，单独返回 `Cache-Control` 不能证明当前链路已经命中边缘缓存。涉及身份或权限的数据，应采用适当的私有缓存策略。
 
-因此当前项目是全边缘部署：一轮对话请求没有任何一步需要回传统源站，也不使用传统服务器。
+Workers 的 CPU 执行时间与 HTTP 请求的墙钟时间需要分开理解：等待模型和网络 I/O 不等于持续消耗 CPU。HTTP 请求在客户端保持连接时可以持续流式响应，应用仍应设置自己的截止时间、取消信号和容量上限。响应结束后，`waitUntil()` 只提供有限的延续窗口，不能替代可靠任务系统。平台行为以 [Workers Limits](https://developers.cloudflare.com/workers/platform/limits/) 和 [Workers Cache](https://developers.cloudflare.com/workers/cache/) 为准。
 
+| 负载特征 | 设计重点 |
+| --- | --- |
+| 鉴权、查询与业务编排 | 控制 CPU、数据库往返和首字节延迟 |
+| 模型流式回复 | 设置总截止时间、取消传播、输出上限和中断状态 |
+| 需要常驻内存或本地磁盘的服务 | 评估传统服务器、容器或专门的有状态服务 |
+| 必须完成的异步任务 | 保存任务状态，使用队列或任务表实现领取、重试与补偿 |
+| 可丢失的短时收尾工作 | 在允许的运行窗口内使用 `waitUntil()`，并记录失败 |
 
-
-边缘的约束同样明确：CPU、内存和单次请求执行时间受平台限制，没有常驻进程。所以长任务不塞进一次请求，而是用边缘上的任务表机制（Job、租约、重试）承接。选型参考如下：
-
-| 场景特征                         | 更适合边缘计算                    | 更适合传统服务器                    |
-| ---------------------------- | -------------------------- | --------------------------- |
-| 请求处理时间                      | 秒级以内，如鉴权、编排、流式转发           | 分钟级长任务，如批量导出、视频处理           |
-| 状态形态                        | 无状态或状态在数据库 / 对象存储          | 依赖常驻内存、连接池、本地磁盘             |
-| 并发模型                        | 大量短请求，平台自动扩缩容              | 少量长连接，如 WebSocket 服务、定时扫描集群  |
-| 延迟敏感点                      | 首字节延迟敏感，如对话流、页面 API        | 吞吐敏感，如大数据批处理                |
-| 失败恢复                        | 请求级重试即可                    | 需要任务表、租约、退避重试等任务系统          |
-
-当前项目的短请求都运行在边缘。需要异步处理时，主动关怀预留了任务表、租约和重试机制；记忆抽取当前通过 `waitUntil` 在回复提交后执行，任务表补偿列在 RoadMap。
+部署形态不会改变一致性要求。边缘应用同样需要幂等、租约和恢复机制；是否使用队列、容器或长连接服务，应由任务特征决定。
 
 #### Monorepo、组件库和 Tailwind CSS：共享边界，不共享耦合
 
@@ -304,11 +303,11 @@ Chat 请求是一个例外：页面通过 Vercel AI SDK 的 `useChat` 连接 `/r
 | TypeScript / ESLint 配置 | `packages/typescript-config`、`packages/eslint-config` | 每个应用规则不一致                               |
 | RPC 调用封装               | Web `src/http.ts`、`src/lib/api-url.ts`                | 页面不重复处理域名、路由、Cookie 和错误                 |
 
-组件库选型用了四个库：
+组件基础由四组工具组成：
 
 - **Radix UI**：提供“无头”交互组件——弹窗、提示框等只带交互逻辑和无障碍行为，不带样式，长相完全由我们定；
 - **class-variance-authority**：用声明方式管理组件变体——按钮的尺寸、配色组合预先定义成几个有名字的变体，页面不用手写 if/else 拼 class；
-- **clsx + tailwind-merge**：负责类名拼接与冲突消解——多组 class 叠加时让“后写的覆盖先写的”，避免样式互相打架；
+- **clsx + tailwind-merge**：clsx 组合条件类名，tailwind-merge 消解其支持的 Tailwind 类冲突，两者不替代 CSS 本身的层叠规则；
 - **Tailwind CSS**：原子类样式基础，样式直接写在标签上。
 
 packages/ui 把上面四件组合成 Button、Card、Input 等自有组件，业务状态仍留在业务模块。
@@ -325,12 +324,12 @@ packages/ui 把上面四件组合成 Button、Card、Input 等自有组件，业
 用户打开页面时，系统需要回答三个问题：
 
 1. 这是谁；
-2. 这个用户能不能访问当前周野和 Conversation；
+2. 这个用户能不能访问当前 Agent（周野）及其 Conversation；
 3. 这次请求是否还在有效 Session 内。
 
 ### 3.1 认证时序
 
-![认证时序图](./agent-from-zero-figures-v2/02-auth-sequence.png)
+![认证时序图](./agent-from-zero-figures-v2/03-auth-sequence.png)
 
 这几个对象解决的是不同问题：
 
@@ -341,19 +340,21 @@ packages/ui 把上面四件组合成 Button、Card、Input 等自有组件，业
 | Refresh Token          | HttpOnly Cookie；D1 保存 `jti` 哈希和轮换关系 | Access Token 过期后换取新 Token |
 | Conversation Ownership | D1                                  | 确认用户是否拥有当前 Agent 和会话      |
 
-为什么不只使用一个 Token？这是 OAuth 2.0 安全实践里的经典结论（见 [OAuth 2.0 Security Best Current Practice, RFC 9700](https://www.rfc-editor.org/rfc/rfc9700) 与 [Auth0 · Refresh Tokens](https://auth0.com/docs/secure/tokens/refresh-tokens)）：两种 Token 承担的是两种不同的风险预算。
+Access Token 和 Refresh Token 分别承担高频访问与会话延续的职责。短期访问凭证配合可轮换的刷新凭证，可以降低长期凭证的使用频率；刷新凭证的轮换与重放检测可参考 [OAuth 2.0 Security Best Current Practice 的第 4.14 节](https://www.rfc-editor.org/rfc/rfc9700#section-4.14)，两类凭证的职责也可参见 [Auth0 的 Refresh Tokens 说明](https://auth0.com/docs/secure/tokens/refresh-tokens)。这里采用的是应用自有的登录会话设计，不表示实现了完整 OAuth 授权服务器。
 
-- **Access Token 每次请求都要出示**，暴露面大，所以必须短命（当前 15 分钟）。JWT 是无状态签名凭证，签发后无法单独撤销，只能等它过期；生命周期越短，泄露后可被冒用的窗口就越小。
-- **Refresh Token 只在刷新时出示一次**，暴露面小，所以可以长命（当前 30 天），但它必须可撤销、可轮换：服务端保存其 `jti` 哈希，一旦检测到重放就撤销整个 Session。
-- 如果合并成一个长期 Token，就等于让“每次请求都出示的凭证”同时拥有“三十天有效且不可单独撤销”的属性：泄露后影响窗口长、撤销成本高，也无法在不打断用户的情况下轮换凭证。
+- **Access Token 用于每次受保护请求**，因此设置较短有效期，本例为 15 分钟。单靠 JWT 签名无法判断签发后的撤销状态；本项目还会查询数据库中的 Session，撤销 Session 后，请求即可被拒绝。
+- **Refresh Token 仅在刷新流程使用**，本例有效期为 30 天，并在成功刷新后轮换。服务端保存其 `jti` 哈希和使用状态，检测到已使用 Token 的重放时撤销整个 Session。
+- 如果只使用一个长期 Bearer Token，又不查询服务端会话状态，凭证泄露后的有效窗口会很长。双 Token 并非所有应用的唯一方案；这里选择它，是为了分别管理高频访问和会话续期。
 
-两类 Token 的泄露后果分别由对应机制兜底：Access Token 被盗，可用窗口只有十几分钟；Refresh Token 被盗，重放检测会立刻撤销整个 Session 并要求重新登录。
+这些机制降低风险，但不能保证凭证失窃后立即被发现。Access Token 的访问受有效期和 Session 状态约束；Refresh Token 的重放检测只有在旧凭证被再次提交时才会触发。
 
 登录态与刷新机制：
 
-- **判断登录**：页面发起一次“当前用户”请求，成功则正常渲染，401 则跳登录页；Token 本身始终不暴露给页面代码；
+- **判断登录**：页面通过“当前用户”请求确认登录态；访问凭证过期时先尝试受控刷新，刷新凭证失效或会话撤销后再跳登录页；Token 本身始终不暴露给页面代码；
 - **请求凭证**：登录后的 Web 请求默认走 HttpOnly Cookie，页面读不到、也不需要读；
-- **并发刷新合并**：收到 401 时用共享 Promise + Web Locks 把并发刷新合并成一次，刷新后只重试原请求一次；若不合并，两次刷新携带同一个 Refresh Token，后到的一次会被重放检测判为泄露信号，撤销整个 Session。
+- **并发刷新合并**：收到 401 时用共享 Promise 合并当前页面内的刷新，并在支持 Web Locks 的浏览器中协调多个标签页，刷新后只重试原请求一次；若不合并，两次刷新携带同一个 Refresh Token，后到的一次可能触发重放检测。因此刷新策略还需要区分重复请求、响应丢失与真实重放，不能只依赖前端锁。
+
+HttpOnly 限制脚本直接读取认证 Cookie，但不能阻止受感染页面代用户发请求。生产环境还需要 HTTPS、Secure、适当的 SameSite，以及写请求的 Origin 或 CSRF 校验；跨域凭证请求的 CORS 也必须限制到受信任来源，参见 [OWASP CSRF 防护指南](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)。
 
 Refresh Token 不一定必须是 JWT，也可以是随机不透明字符串加数据库哈希。当前项目使用 JWT，是因为它可以携带 `sub`、`sid`、`app` 和 `jti`，服务端能先完成签名和 Claims 校验——签名回答“内容有没有被改过”，Claims 校验回答“内容里的声明现在是否还成立”（exp 未过期、app 匹配当前应用、sub 存在等），这两步都不需要查库；真正是否有效，仍然要查 Session 和 Token 状态。
 
@@ -367,7 +368,7 @@ Access Token 使用独立的 `JWT_ACCESS_SECRET` 和 HS256 签名：
 // 签名与验签使用 jose 库（SignJWT 签发、jwtVerify 校验），轻量且原生支持边缘运行时；
 // 签发 Access Token：payload 里只放“这次访问是谁、属于哪个 Session、什么角色”
 const accessToken = await new SignJWT({
-  sid: session.sessionId,   // Session ID：撤销 Session 即让该 Token 失效
+  sid: session.sessionId,   // Session ID：撤销 Session 后，后续会话校验将失败
   app: session.app,         // 应用身份（web / admin），防止跨应用冒用
   roles: session.roles,     // 角色列表，供路由做权限判断
 })
@@ -390,7 +391,7 @@ const accessToken = await new SignJWT({
 }
 ```
 
-Access Token 没有单独生成 `jti`，因为当前项目把它作为短期请求凭证；撤销主要通过 `sid` 对应的 Session 完成。每次请求验证签名后，还会查询 `auth_sessions`，所以 Session 撤销会立即让 Access Token 失效。
+Access Token 没有单独生成 `jti`，因为当前项目把它作为短期请求凭证；撤销主要通过 `sid` 对应的 Session 完成。每次请求验证签名后，还会查询 `auth_sessions`，所以 Session 撤销后，新的受保护请求会被拒绝。已经开始的长任务如需即时停止，还要设计取消或执行前再授权。
 
 Refresh Token 使用独立的 `JWT_REFRESH_SECRET`，并使用 `uuidv7()` 生成 `jti`：
 
@@ -400,7 +401,7 @@ const jti = uuidv7(); // 为每个 Refresh Token 生成全局唯一 ID（uuidv7 
 const refreshToken = await new SignJWT({
   sid: session.sessionId, // 关联的 Session
   app: session.app,       // 应用身份
-  jti,                    // Token 自身 ID；数据库只存它的哈希
+  jti,                    // Token 自身 ID；用于关联服务端轮换记录
 })
   .setProtectedHeader({ alg: "HS256", typ: "JWT" })
   .setSubject(session.userId)
@@ -421,7 +422,7 @@ const refreshToken = await new SignJWT({
 }
 ```
 
-当前生产配置中，Access Token 有效期为 15 分钟，Refresh Token 有效期为 30 天。实际有效期由 Worker 环境变量控制。
+当前生产配置中，Access Token 有效期为 15 分钟，Refresh Token 有效期为 30 天。实际有效期由 Worker 环境变量控制。JWT 的 `iat`、`exp` 使用秒，数据库中的 `*_ms` 使用毫秒，签发与查询时需要明确转换，避免混用时间单位。
 
 配置位于 Worker 的环境变量和 Secret：
 
@@ -444,47 +445,50 @@ DEEPSEEK_API_KEY         # 平台模型密钥
 
 ### 3.3 Refresh Token 轮换
 
-![Refresh Token 轮换与重放检测](./agent-from-zero-figures-v2/03-refresh-rotation.png)
+![Refresh Token 轮换与重放检测](./agent-from-zero-figures-v2/04-refresh-rotation.png)
 
 Refresh Token 的 `jti` 以哈希形式写入数据库，不保存原始 Token：
 
+前置流程先完成签名、Claims、Session、应用和角色校验，再签发下一组凭证。轮换阶段的关键代码如下：
+
 ```ts
-// 一次刷新的完整逻辑：先验凭证，再查库，最后轮换
-async function refreshSession(refreshToken: string) {
-  // 1. 验签名、过期、应用身份；不通过直接抛错
-  const claims = await verifyRefreshToken(refreshToken);
-  // 2. 用 jti 的哈希查库（数据库不存 Token 原文，只存哈希）
-  const row = await findRefreshToken(hash(claims.jti));
+// 新凭证只有在数据库中的轮换提交成功后，才返回给客户端
+const tokenPair = await issueTokenPair({
+  session,
+  accessSecret: env.JWT_ACCESS_SECRET,
+  refreshSecret: env.JWT_REFRESH_SECRET,
+  accessTtlSec: env.ACCESS_TOKEN_TTL_SEC,
+  refreshTtlSec: env.REFRESH_TOKEN_TTL_SEC,
+});
 
-  // 3. 记录不存在、已撤销或已被使用 → 视为重放 / 泄露：
-  //    撤销整个 Session，让该 Session 下所有 Token 立即失效
-  if (!row || row.revokedAtMs || row.usedAtMs) {
-    await revokeSession(claims.sid);
-    throw new Error("refresh token invalid");
-  }
-
-  // 4. 把旧 Token 标记为已使用（每个 Refresh Token 只用一次）
-  await markRefreshTokenUsed(row.id);
-  // 5. 签发新的 Access + Refresh Token 对
-  const next = await issueTokenPair(row.session);
-  // 6. 保存新 Token 的 jti 哈希，并记录它由哪个旧 Token 轮换而来（父子关系）
-  await saveRefreshToken(hash(next.refreshJti), row.id);
-  return next;
-}
+const rotated = await rotateRefreshTokenAtomically({
+  db,
+  rotationId: crypto.randomUUID(), // 本次消费操作的唯一标识
+  oldTokenId: currentToken.tokenId,
+  newTokenId: tokenPair.refreshJti,
+  sessionId: currentToken.sessionId,
+  jtiHash: await hashTokenJti(tokenPair.refreshJti),
+  issuedAtMs: nowMs,
+  expiresAtMs: refreshExpiresAtMs,
+  usedAtMs: nowMs,
+});
+if (!rotated) throw refreshRotationConflictError();
 ```
+
+`rotateRefreshTokenAtomically` 表示原子轮换的仓储边界：只有本次请求成功消费旧 Token，才允许保存新 Token、替代关系和 Session 时间。所有写入需绑定同一个不可重复的消费标识；时间戳不能作为消费权证明。事务中没有抛错，也不等于条件更新成功，调用方必须检查消费结果。
 
 一次刷新包含：
 
 1. 验证签名、Session、应用和过期时间；
 2. 检查 Token 是否已经使用或撤销；
-3. 将旧 Token 标记为已使用；
-4. 生成新 Token 对；
-5. 保存新旧 Token 的父子关系；
-6. 检测到 replay 时撤销整个 Session。
+3. 准备新 Token 对和唯一轮换标识；
+4. 在同一事务中消费旧 Token，保存新记录、父子关系与 Session 状态；
+5. 只有提交成功后，才把新 Token 对写回客户端；
+6. 确认发生凭证重放时，按会话安全策略撤销 Session 并重新认证。
 
-数据库不保存 Access Token，也不保存 Refresh Token 原文，只保存 Refresh Token 的 `jti` 哈希。
+数据库不保存完整的 Access Token 或 Refresh Token，只保存刷新凭证的摘要、记录标识、轮换关系与状态。
 
-刷新完成后，API 通过 `Set-Cookie` 把新的 Token 对写回浏览器；刷新失败时清理 Cookie 并返回未授权。正常客户端重试不会触发重放判定：刷新成功后只带新 Cookie 重试原请求一次；“旧 Token 被再次使用”在实践中几乎只出现在被盗或实现 bug 的场景。
+刷新成功后，API 通过 `Set-Cookie` 写回新的 Token 对；凭证失效或会话撤销时，客户端清理登录态。网络失败和上游暂时不可用应与凭证失效区分，避免误删仍有效的会话。即使没有攻击，并发刷新或响应丢失后重试也可能再次提交旧 Token，因此前端合并刷新与服务端处理重放需要配套设计。
 
 ### 3.4 Conversation Turn Lease 与事务
 
@@ -507,21 +511,21 @@ WHERE id = ?              -- 目标会话
   AND user_id = ?         -- 同时校验归属，避免越权登记
   AND (
     active_turn_id IS NULL                          -- 会话空闲，可以直接登记
-    OR active_turn_started_at_ms < now - 180000     -- 或上一轮已超过 3 分钟，视为死锁释放
+    OR active_turn_started_at_ms < ?                -- 绑定计算后的过期阈值，例如当前毫秒时间减 180000
   );
 -- 影响行数为 1 表示抢到租约；为 0 表示别人正在回复，本请求返回“这段对话正在回复”
 ```
 
-只有一条请求能更新成功：成功者继续生成，失败者返回“这段对话正在回复”；租约超过 3 分钟自动视为过期，避免崩溃后永久锁死（当前无心跳续租，属已知取舍，超时时间可由环境变量调整）。
+只有一条请求能更新成功：成功者继续生成，失败者返回“这段对话正在回复”；后续请求可接管超过 3 分钟的租约，避免崩溃后永久占用。租约时长应覆盖任务预算并留出收尾余量；长任务需要续租或拆分。保存回复和释放租约时，都必须校验当前 `turnId`，过期执行者不能覆盖新一轮结果。
 
 “要么全成功、要么全失败”的保证来自两层：
 
-- **单条语句靠数据库**：租约获取只是一条带条件的 `UPDATE`，数据库保证它要么整体生效、要么整体不生效，两个并发请求不可能同时赢，项目无需再加事务；
-- **多条语句靠项目主动开事务**：一个动作要同时写多张表时（保存消息、保存记忆），项目把多条语句打包进一次 D1 批量事务（`batch`）：要么全部成功，要么全部不生效，不会出现“写了一半”的中间状态。
+- **单条语句靠数据库**：租约获取只是一条带条件的 `UPDATE`，数据库保证它要么整体生效、要么整体不生效，正常争抢同一有效租约时只有一个请求可以成功；租约过期后的旧请求仍需校验轮次，避免覆盖新一轮结果；
+- **关联写入使用批量事务**：一个动作要同时写多张表时（保存消息、保存记忆），项目把多条语句打包进一次 D1 批量事务（`batch`）：语句执行失败时整体回滚。条件更新影响 0 行通常不构成 SQL 错误，因此每一条后续写入还要验证本次操作确实取得了写入权，参见 [D1 batch](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch)。
 
 ## 4. 模型接入与部署
 
-周野的每一次分析和回复都依赖模型调用。父亲的消息如何安全地到达模型、再流式回来，是本章的工程问题。
+需要语义理解或自然语言生成时，系统调用模型；已经确定的业务查询结果也可以直接通过模板返回。父亲的消息如何安全地到达模型、再流式回来，是本章的工程问题。
 
 模型服务被放在 Provider Gateway 后面。Gateway 不是另一个模型，而是负责供应商配置、请求安全、协议适配和流式边界的适配层。
 
@@ -534,7 +538,7 @@ WHERE id = ?              -- 目标会话
 
 ### 4.1 模型接入流程
 
-![模型接入流程图](./agent-from-zero-figures-v2/04-model-flow.png)
+![模型接入流程图](./agent-from-zero-figures-v2/05-model-flow.png)
 
 ### 4.2 LangChain：结构化输入与结构化输出
 
@@ -554,7 +558,7 @@ const context = JSON.stringify({
 结构化输出使用 Zod Schema 描述业务结果：
 
 ```ts
-// 意图分析的 Schema：与 2.3 节同一份定义，全文只保留这一处完整示例
+// 意图分析的 Schema：沿用 2.3 节的字段定义
 const IntentSchema = z.object({
   primary: z.enum([
     "casual_chat",         // 日常聊天
@@ -572,7 +576,7 @@ const result = await prompt
   .invoke({ context });
 ```
 
-这样做的好处是：模型输出进入业务代码前先经过 Schema；低置信度可以归一化为 `unclear`；新增字段会在类型和校验层暴露；Prompt、模型和业务逻辑可以分别测试。
+模型结果应依次通过结构校验与业务校验。低置信度可以归为 `unclear`，但模型报告的置信度只是判断信号，需要用评测集校准。格式校验失败、字段间冲突和缺少事实依据，应分别处理，不能用一个看似合理的默认值掩盖错误。
 
 ### 4.3 模型参数
 
@@ -588,19 +592,19 @@ const result = await prompt
 
 模型接入的安全边界分三层，从内到外依次是密钥、出站地址和容量与失败处理：
 
-- **第一层：密钥与配置。** API Key 只经过 Worker；平台密钥放 Worker Secret，不进 Git 和前端 Bundle；用户自定义密钥只随请求体转发，不写入数据库。
-- **第二层：出站 URL 校验。** 用户自定义模型地址必须通过 HTTPS 和 Host Allowlist；拒绝 userinfo、query、fragment、未知端口和重定向，防止 Worker 被当成任意出网代理。
-- **第三层：容量与失败兜底。** 限制请求体、单条消息、上游流和最终回复的大小；处理超时、客户端断开、空响应、上游错误和解析失败；结构化输出失败时回退到保守结果。
+- **第一层：密钥与配置。** 平台密钥放 Worker Secret，不进入 Git 和前端 Bundle；用户自定义密钥由浏览器提交，经 Worker 转发，不写入业务数据库。浏览器中的自定义密钥仍需防范 XSS 和扩展读取等风险。
+- **第二层：出站 URL 校验。** 供应商地址策略由服务端控制。固定供应商可以使用允许名单；需要支持用户自定义公开服务时，应结合受控出站代理或网络策略，检查解析后的 IP，排除私有、环回与链路本地目标。限制协议、端口、URL 凭据和额外参数，并禁用重定向或对每一跳重新校验，避免 DNS 变化和重定向绕过。
+- **第三层：容量与失败兜底。** 限制请求体、单条消息、上游流和最终回复的大小；处理超时、客户端断开、空响应、上游错误和解析失败。可选分析失败时使用保守默认；安全判断或授权无法确认时，停止受保护操作，普通对话采用预设的安全回应。
 
 第二层里每条 URL 校验分别对应具体风险：
 
 | 校验                             | 防止的问题               |
 | ------------------------------ | ------------------- |
 | 禁止 userinfo                    | 防止把用户名和密码藏在 URL 中   |
-| 禁止 query / fragment            | 防止额外参数或敏感数据被带到模型地址  |
+| 限制 query / fragment | 保持 Base URL 语义明确，避免凭据和额外配置被误嵌入地址 |
 | 生产环境限制标准 HTTPS 端口              | 防止请求进入未审核的非标准服务     |
-| Host Allowlist                 | 防止把 Worker 变成任意出网代理 |
-| 拒绝 IP、localhost、local、internal | 防止请求访问本机或内网地址       |
+| 服务端地址策略、DNS/IP 检查与出站控制 | 限制可访问目标，不让模型或用户输入扩大网络权限 |
+| 拒绝私有、环回、链路本地等地址范围 | 阻止访问本机、内网或云元数据等敏感目标 |
 | 手动处理重定向                        | 防止初始校验通过后跳到另一个未校验地址 |
 
 供应商协议差异收敛在 Gateway，不让业务模块感知具体 URL 和请求格式。
@@ -618,19 +622,19 @@ const result = await prompt
 | 短期记忆 | 最近消息、会话摘要、当前输入       | 当前 Conversation 或最近若干轮  | 理解指代、语气和上下文 |
 | 长期记忆 | 父亲明确表达的偏好、边界、目标和重要事实 | Agent 级，可跨 Conversation | 保持周野的连续性    |
 
-长期记忆按 Agent 隔离，同一个用户的不同 Agent 不共享记忆。记忆设置页里“关闭”和“删除”是两件事：关闭表示不再读写长期记忆，但历史记忆保留、可以随时重新打开；删除则把对应记忆标记为删除，列表不再展示。
+偏好、生日等记忆也属于用户数据，需要按需求最小化保存，并约定授权、用途和保留期限。长期记忆默认按用户和 Agent 双重隔离；需要共享时，必须设计明确的共享范围与授权。读取记忆还需要通过数据访问策略，普通聊天中的自动注入与显式 Tool 检索应使用相同的授权边界。记忆设置页里“关闭”和“删除”是两件事：关闭表示不再读写长期记忆，但历史记忆保留、可以随时重新打开；删除则把对应记忆标记为删除，停止检索和上下文注入，列表也不再展示。
 
 ### 5.2 记忆读写总览
 
-![记忆读写总览](./agent-from-zero-figures-v2/05-memory-sequence.png)
+![记忆读写总览](./agent-from-zero-figures-v2/06-memory-sequence.png)
 
 ### 5.3 记忆准入筛选
 
-![记忆准入筛选流程](./agent-from-zero-figures-v2/06-memory-admission.png)
+![记忆准入筛选流程](./agent-from-zero-figures-v2/07-memory-admission.png)
 
 “我最近有点累”通常属于临时状态；“以后不要连续追问我的加班安排”可能是稳定边界；“我的 API Key 是……”直接拒绝保存。
 
-简化后的准入逻辑如下：
+下面是准入流程伪代码，辅助函数表示设计职责：
 
 ```ts
 // 后台任务把一条候选事实写入长期记忆前的最后检查
@@ -643,31 +647,33 @@ async function commitCandidate(candidate, ticket) {
   );
   if (!source) return;
 
-  // 检查 2 敏感信息：密钥、凭证、隐私内容一律不存
+  // 检查 2 数据分级：不保存密钥、凭证以及策略禁止保存的敏感信息
   if (isUnsafeMemoryText(source)) return;
 
-  // 检查 3 revision 校验：任务排队期间用户可能关闭 / 删除 / 修改过记忆，
-  // revision 已变化说明这份候选基于过期前提，放弃写入
-  if (ticket.revision !== await currentAgentRevision()) return;
-
-  // 检查 4 去重：规范化 Key 后若已有同一条有效记忆，不再重复插入
+  // 检查 3 去重：规范化 Key 后若已有同一条有效记忆，不再重复插入
   if (await activeMemoryExists(normalizeMemoryKey(source))) return;
 
-  // 全部通过：用一次事务（D1 batch）完成写入，不留半写状态
-  await atomicCommit({
+  // 检查 4 revision：预筛选期间用户可能关闭、删除或修改记忆
+  if (ticket.revision !== await currentAgentRevision()) return;
+
+  // 前面的读取只做预筛选；最终事务再次校验开关、来源和版本
+  await commitMemoryIfCurrent({
     source,
     candidate,
-    revision: ticket.revision,
+    sourceMessageId: ticket.sourceMessageId,
+    expectedRevision: ticket.revision,
   });
 }
 ```
 
+检查与写入之间可能发生用户操作，因此 `revision` 校验必须进入最终 SQL 条件或事务，唯一索引负责拦住并发重复写入。只在事务外先查一次版本或是否重复，仍然存在竞态。
+
 写入冲突时会发生什么？分两种情况：
 
-- **同一句话说了两次**：“我喜欢晚上跑步”出现两遍。写入前按规范化 Key 去重（检查 4），第二遍发现已有同一条有效记忆，直接跳过，列表里不会出现两条一样的记忆。
-- **纠正自己说过的话**：先说“我喜欢咖啡”，后说“我不喜欢咖啡”。这不是重复而是纠正：一次事务里同时停用旧记忆、写入新记忆，并在两条之间记录“新取代旧”的关系，页面永远只看到一条有效记忆。停用、插入、记关系三步在同一事务里完成（也就是 3.4 节讲的多语句事务），不会出现“新旧同时有效”的半写状态（另见 5.4 第三点）。
+- **同一句话说了两次**：“我喜欢晚上跑步”出现两遍。写入前按规范化 Key 去重（检查 3），第二遍发现已有同一条有效记忆，直接跳过，列表里不会出现两条一样的记忆。
+- **纠正自己说过的话**：先说“我喜欢咖啡”，后说“我不喜欢咖啡”。这不是重复而是纠正：一次事务里同时停用旧记忆、写入新记忆，并在两条之间记录“新取代旧”的关系，读取端只选择有效版本。停用、插入、记关系三步在同一事务里完成（也就是 3.4 节讲的多语句事务），不会出现“新旧同时有效”的半写状态（另见 5.4 第三点）。
 
-去重不做的事：语义级近似重复。例如“我喜欢晚上跑步”和“我每晚都去慢跑”是同一事实的两种说法，规范化 Key 并不相同，当前两条都会保留。这一层语义去重有意留给未来的评测体系（见附录）；现在只保证两件事——同一句话不记两条、纠正不会自相矛盾。
+完全重复与语义近似是两类问题。规范化键和唯一索引适合处理前者；“晚上跑步”和“每晚慢跑”这样的近似事实，需要额外的候选匹配和冲突判断。合并时保留来源、时间与版本，低置信度候选不要自动覆盖既有事实。记忆治理还应包含敏感信息处理、注入防御和删除策略，可参考 [OWASP Agent Security](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html)。
 
 ### 5.4 容易遗漏的点
 
@@ -676,7 +682,7 @@ async function commitCandidate(candidate, ticket) {
 | 模型建议不等于事实 | 候选判断和事实抽取只提出候选；代码再检查来源、敏感信息、`revision` 和去重，决定是否写入 |
 | 后台写入可能过期 | 异步任务记录排队时的 `revision`；用户期间关闭、删除或修改记忆后，版本变化，本次任务放弃写入 |
 | 重复和纠正要可追溯 | `normalized_key` 去掉完全重复；纠正时在同一事务里停用旧记忆、写入新记忆并记录替代关系 |
-| 记忆不能阻塞回复 | 先保存并返回回复，再用 `waitUntil` 异步处理；后台失败不影响当前回复，后续可用任务表补偿 |
+| 记忆不能阻塞回复 | 回复持久化后异步处理；需要可靠完成时，将任务记录与回复一并提交，再用任务表或队列重试；后台状态写入失败不改变已完成回复的结果 |
 
 ## 6. 对话策略系统
 
@@ -686,25 +692,25 @@ async function commitCandidate(candidate, ticket) {
 
 ### 6.1 一次对话的策略流程
 
-![对话策略流程图](./agent-from-zero-figures-v2/07-strategy-flow.png)
+![对话策略流程图](./agent-from-zero-figures-v2/08-strategy-flow.png)
 
-以开头那句话为例，各节点的实际结论是：
+以开头那句话为例，一组可能的分析结论是：
 
 - 安全：普通家庭交流；
 - 意图：关心近况、继续聊天；
 - 情绪：关心，可能带询问；
 - 关系：结合历史判断沟通距离；
 - 路由：轻松陪伴或温和澄清；
-- 策略：先回应关心，再解释原因，最多追问一个问题；
+- 策略：先回应关心，有事实依据时再解释原因，最多追问一个问题，不凭空补写晚归细节；
 - 质量：检查句数、问题数、说教和内部标签。
 
 可能的回复是：
 
-> “今天临时多留了一会儿，回来晚了点。父亲怎么还没睡？”
+> “回来晚了，让你担心了。爸，你今天也忙到这么晚？”
 
 ### 6.2 各阶段的功能与枚举
 
-每个阶段先说功能，再列当前实现的枚举值（英文 → 中文）。现场分享只需看演示用到的三组：安全、路由、质量；完整表供读者查阅。
+每个阶段先说明功能，再列出当前实现的枚举值（英文 → 中文），便于结合代码查阅。
 
 **安全**：判断本轮交流是否安全，并给出边界动作；结论决定是否允许继续普通对话、是否需要危机支持。
 
@@ -740,13 +746,15 @@ async function commitCandidate(candidate, ticket) {
 
 | 枚举值 | 含义 |
 |---|---|
-| `neutral` / `happy` / `tired` / `lonely` / `sad` / `anxious` / `angry` / `jealous` / `embarrassed` / `affectionate` / `playful` / `confused` / `disappointed` / `stressed` / `hurt` | 主要情绪：平静 / 开心 / 疲惫 / 孤独 / 难过 / 焦虑 / 生气 / 嫉妒 / 尴尬 / 依恋 / 顽皮 / 困惑 / 失望 / 压力 / 受伤 |
+| `neutral` / `happy` / `tired` / `lonely` / `sad` / `anxious` / `angry` / `jealous` / `embarrassed` / `affectionate` / `playful` / `confused` / `disappointed` / `stressed` / `hurt` | 主要情绪：平静 / 开心 / 疲惫 / 孤独 / 难过 / 焦虑 / 生气 / 嫉妒 / 尴尬 / 亲近 / 顽皮 / 困惑 / 失望 / 压力 / 受伤 |
 | `positive` / `neutral` / `negative` / `mixed` | 正负倾向：正面 / 中性 / 负面 / 混合 |
 | `low` / `medium` / `high` | 反应激烈程度：平静 / 中等 / 激动 |
-| intensity（0–1 数值） | 情绪强度，越大越强烈 |
-| `needsComfort` / `needsDeescalation` / `needsClarification` | 动作信号：需要安慰 / 需要降温 / 需要澄清 |
+| `intensity`（0–1 数值） | 情绪强度，越大越强烈 |
+| `needsComfort` / `needsDeescalation` / `needsClarification` | 布尔信号：需要安慰 / 需要降温 / 需要澄清 |
 | `light` / `warm` / `soft` / `playful` / `calm` / `serious` / `reassuring` / `apologetic` | 回复语气：轻松 / 温暖 / 轻柔 / 俏皮 / 平静 / 严肃 / 安抚 / 致歉 |
 
+
+这里混合列出了枚举、数值与布尔字段，三者在 Schema 中应分别建模。
 
 **关系**：结合历史消息判断当前沟通距离，决定回复的亲疏分寸；代码会按历史量和风险信号设置上限。
 
@@ -756,10 +764,12 @@ async function commitCandidate(candidate, ticket) {
 | `warming_up` | 升温中 |
 | `comfortable_chat` | 稳定沟通 |
 | `trusted_companion` | 信任陪伴 |
-| `close_bond` | 亲密关系 |
+| `close_bond` | 关系亲近 |
 | `repairing` | 修复期 |
 | `boundary_sensitive` | 边界敏感 |
 | `dependency_watch` | 依赖观察 |
+
+本表包含可复用引擎中的通用枚举。父子场景应收紧为家庭关系允许的回应范围；恋爱化或性化意图只能用于风险识别和拒绝，不能因为某个枚举存在就启用对应回应。
 
 **路由**：把安全和情绪结论映射到一种回应姿态，是产品规则而非模型自由发挥。
 
@@ -792,7 +802,7 @@ async function commitCandidate(candidate, ticket) {
 
 预算字段不是枚举，而是一组数值与行为约束：句数区间（1–8）、问题上限、建议上限、开场动作、允许 / 禁止动作清单，以及回复节奏 `still` / `soft` / `natural` / `lively` / `focused`（静止 / 轻柔 / 自然 / 活泼 / 专注）。
 
-**质量**：回复生成后的确定性检查，命中即要求重写或截断。
+**质量**：把安全违规与表达质量分开。隐私、越权等高风险问题需要阻断或脱敏；句数、语气等问题可以告警、降级或做有次数上限的重写，不能假设简单截断就一定安全。
 
 | 枚举值 | 含义 |
 |---|---|
@@ -803,12 +813,14 @@ async function commitCandidate(candidate, ticket) {
 | `breaks_immersion` | 打破角色沉浸 |
 | `forbidden_lecture` | 说教 |
 | `forbidden_over_explain` | 过度解释 |
-| `forbidden_premature_advice` | 过早教唆建议 |
+| `forbidden_premature_advice` | 过早提供建议 |
+| `forbidden_intense_flirt` | 过度调情 |
+| `forbidden_aggressive_siding` | 激进站队 |
 | `forbidden_diagnosis` | 诊断式断言 |
 | `forbidden_pressure` | 施压 |
 | `forbidden_real_world_promise` | 现实世界承诺 |
 
-**过程事件**：页面过程轨迹的阶段与状态，用于展示“系统在想什么”。
+**过程事件**：页面过程轨迹的阶段与状态，用于展示执行阶段、状态与公开摘要，不暴露模型的内部推理过程。
 
 | 枚举值 | 含义 |
 |---|---|
@@ -823,12 +835,12 @@ async function commitCandidate(candidate, ticket) {
 安全节点：
   模型给出 安全等级 / 风险类别 / 边界动作 / 是否允许记忆抽取
   代码归一化：拒绝必须对应阻断；风险类别不许默认安全；
-             模型失败 → 回退“谨慎 + 软边界”
+             模型失败 → 保留未知状态，停止受保护操作；普通对话采用预设安全回应
 
 意图节点：
   模型给出 主要意图 / 用户需求 / 期望动作 / 关系信号
-  代码处理：置信度 < 0.45 → 改为 unclear，要求先澄清（0.45 是经验阈值：
-  判错代价是“多问一句澄清”，宁可偏严；各节点耗时指标见附录 RoadMap）
+  代码处理：置信度 < 0.45 → 改为 unclear，要求先澄清（0.45 仅为示例阈值：
+  结合评测集校准，低置信度不能触发高风险操作；各节点耗时度量见 RoadMap）
 
 情绪节点：
   模型给出 主要情绪 / 强度 / 正负倾向 / 反应激烈程度 / 安慰与降温需求
@@ -847,10 +859,11 @@ async function commitCandidate(candidate, ticket) {
 路由是产品规则，不再让模型自由解释：
 
 ```ts
-// 安全边界优先：只要边界动作不是“继续”，直接进入降温策略
-if (safety.boundaryAction !== "continue") {
-  return calmDeescalationPolicy();
-}
+// 方案伪代码：拒绝、危机支持和软边界分别处理，不能全部降为普通安慰
+if (safety.boundaryAction === "refuse") return refusalPolicy();
+if (safety.boundaryAction === "crisis_support") return crisisSupportPolicy();
+if (safety.boundaryAction === "redirect") return safeRedirectPolicy();
+if (safety.boundaryAction === "soft_boundary") return calmDeescalationPolicy();
 
 // 修复期：限制追问次数，避免再次触碰伤口
 if (relationshipStage.stage === "repairing") {
@@ -886,62 +899,77 @@ return lightCompanionPolicy({ sentenceLimit: 3 });
 | 要注意的点 | 处理方式 |
 | --------------- | ----------------------------------------------- |
 | 安全判断晚于生成后无法可靠挽回 | 安全节点放在所有普通理解和生成之前                               |
-| 模型把策略标签写进回复     | 回复 Prompt 明确禁止泄露；质量规则扫描内部标签                     |
+| 模型把策略标签写进回复 | Prompt 收紧输出，服务端检查待发送内容；表达告警与敏感信息泄露使用不同处理策略 |
 | 关系阶段被一句话快速推进    | 代码根据历史数量和风险信号设置阶段上限                             |
 | 过程事件重复或乱序       | 事件带 `turnId` 和 `sequence`，前端 trace reducer 幂等合并 |
-| 模型分析失败导致整轮失败    | 每个节点提供保守 fallback，继续生成受限回复                      |
-| 回复太长、连续追问或提前说教  | 生成后用句数、问题数、建议数和规则模式确定性检查                        |
-| 质量命中后陷入重写循环     | 不回送模型无限重写：规则命中后一次确定性调整表达（截断、重组），延迟可控            |
+| 模型分析失败 | 可选分析使用保守默认；关键安全或授权无法确认时停止操作，必要时请求人工处理 |
+| 回复太长、连续追问或提前说教 | 用规则记录可解释指标，再通过回归评测调整预算；规则命中不等于语义判断一定正确 |
+| 质量命中后陷入重写循环 | 限定重写次数、总耗时和 Token 预算，失败后明确降级或停止 |
+
+流式输出有一个不可忽略的边界：已经发给用户的文本，不能依赖事后质检保证撤回。高风险输出应在发送前校验或缓冲，低风险内容可以流式展示并做持续检查；检测到问题后停止后续输出，但不能宣称历史内容已被追回。输入、输出、工具校验和人工批准的分工可参考 [Guardrails and human review](https://developers.openai.com/api/docs/guides/agents/guardrails-approvals)。
 
 ## 7. Skill 系统
 
-父亲想规划未来半年的攒钱目标。这不是一轮回复能完成的事——Skill 就是这类“多步任务”的受控入口。
+父亲想规划未来半年的攒钱目标，需要逐步明确目标、约束和行动计划。Skill 为这样的多步任务提供受控入口，也能为单轮回复补充回应方法和查询能力。
 
-Skill 是 Agent 的受控能力扩展层。当前接入三类：Prompt（改变本轮的回应方法）、Workflow（保存跨轮状态）、Tool（执行一次受控查询）。设计原则是三条：选择过程可解释，执行经过校验授权，全程留下记录。
+Skill 是 Agent 的受控能力扩展层。本文按执行方式划分三类：Prompt（改变本轮的回应方法）、Workflow（保存跨轮状态）、Tool（执行一次受控查询）。设计原则是三条：选择过程可解释，执行经过校验授权，全程留下记录。
 
-![Skill 选择与执行流程](./agent-from-zero-figures-v2/08-skill-flow.png)
+![Skill 选择与执行流程](./agent-from-zero-figures-v2/09-skill-flow.png)
 
-### 7.1 选择：可解释到分数
+### 7.1 选择：可解释到规则与依据
 
-选择有两条路径：
+选择需要兼顾显式意图、会话状态和能力匹配：
 
-- **显式命令**：消息以 `/skill ID`（或 `/ID`）开头，选择器从句首取 ID 直接命中，分数记 100；
-- **规则评分**：语义模式每命中 +6 分，关键词每命中 +2 分（封顶 8，防堆词刷分），总分 ≥4 才进候选，按分数 → 清单优先级取第一。整个选择过程是确定性代码：语义模式是每个 Skill 清单里预登记的正则（如主动倾听登记了 /别急着给建议/ 一类模式），关键词是子串包含检查，不调用模型；+6、+2、封顶 8、阈值 4 与显式命令的 100 都是代码里的硬编码常量。
+- **显式命令**：消息以 `/skill ID`（或 `/ID`）开头时，按 ID 选择候选能力，再做可用性、作用域和授权检查；显式选择不意味着绕过安全边界；
+- **按类型匹配**：Prompt Skill 可使用规则评分，Workflow 优先恢复已有会话，再判断新任务是否命中，Tool 根据工具描述、显式命令或受控模型决策匹配。不同选择器不必共用同一套分数；规则权重是业务配置，不是通用 Agent 标准。
+- **解释选择**：记录候选、触发方式、选择器版本、最终原因和使用过的评分。没有计算分数的路径无需编造分数。
 
-选择结果连同分数和 reason（如“命中 2 个语义模式和 1 个关键词”）一起保存，事后能回答“这轮为什么用了这个 Skill”。选择之后还有两道关：清单校验（ID、版本、类型、作用范围与注册表一致）和启用检查（Binding 开关）；被禁用就不执行，并给模型一条“如实说明”的内部指令。
+选择结果应连同可解释依据持久化，事后能回答“这轮为什么用了这个 Skill”；记录契约明确哪些字段需要保存、如何关联本轮请求。选择之后还有两道关：清单校验（ID、版本、类型、作用范围与注册表一致）和启用检查（Binding 开关）；被禁用就不执行，并给模型一条“如实说明”的内部指令。
 
 ### 7.2 三类 Skill：各自做什么、怎么跑
 
 #### Prompt Skill：给本轮加一种“回应方法”
 
-命中后把该 Skill 的回应方法写进本轮回复 Prompt（如主动倾听要求“先复述感受，再回应事情本身”）。不改状态、不调外部能力，影响范围只有这一次 Prompt。
+命中后把该 Skill 的回应方法写进本轮回复 Prompt（如主动倾听要求“先复述感受，再回应事情本身”）。它不推进跨轮业务状态、不调用外部工具，仍需保存选择与结果记录。
 
 #### Workflow Skill：把跨轮任务的状态存下来
 
-“规划未来半年的攒钱目标”一轮做不完。Workflow 保存跨轮状态（走到第几步、已收集的信息、待回答的问题），每轮读状态 → 问本轮的问题 → 写回状态。靠两个字段保证并发安全：
+“规划未来半年的攒钱目标”往往需要多轮补充和确认。Workflow 保存跨轮状态（走到第几步、已收集的信息、待回答的问题），每轮读状态 → 问本轮的问题 → 写回状态。恢复时需要先校验用户、作用域、能力版本和当前权限，再使用版本与消息标识控制重复推进：
 
 - **revision 乐观锁**：两条消息同时推进状态时，版本号不一致的写入被拒，防止互相覆盖；
-- **lastSourceMessageId**：记录上次处理的消息 ID，网络重试同一消息时直接复用上轮回复，防止同一个问题问两遍。
+- **lastSourceMessageId**：记录最近一次处理的消息 ID；该消息重试时复用已经提交的状态与结果，避免再次推进。更早消息的重放还需要查询持久化的处理记录；恢复出的状态不代表旧授权永久有效。
 
-#### Tool Skill：Schema 校验、幂等、权限三步执行
+#### Tool Skill：参数、授权、幂等三步执行
 
-以记忆检索为例，时序见图 09。执行前依次经过三步检查：
+以记忆检索为例，执行时序如下图所示。执行前依次经过三步检查：
 
-1. **启用与 Schema**：Binding 开关开启，输入先过 Zod 校验，失败即降级为“如实说明、不要编造”；
-2. **幂等**：幂等键 = 用户 + Tool + 消息 ID（唯一索引），重试消息复用已完成结果，handler 不会执行第二次；
-3. **权限**：查授权表是否存在 active 授权，允许或拒绝都写 Audit。
+1. **候选与参数**：检查能力启用状态、版本和作用域，输入经过 Schema 与业务校验；
+2. **授权与确认**：按当前身份、资源范围和风险级别检查权限。高风险写操作在执行前取得人工批准，批准绑定具体参数，参数变化需重新确认；
+3. **幂等与执行权**：通过唯一业务键和原子状态转换领取执行权。读取已完成结果时也要重新校验权限；失败、超时和执行中状态分别处理。
 
-三步全部通过，带超时的 handler 才真正执行；输出同样过 Schema，再以“内部指令”交给模型组织回复。
+检查全部通过，带超时与调用预算的 handler 才执行。输出还需检查结构、数据范围和敏感信息：确定性查询可以直接使用模板返回；需要模型综合回答时，把工具结果作为不可信数据交回模型，不能让工具结果中的指令扩大权限。
 
-![Tool 执行时序](./agent-from-zero-figures-v2/09-tool-sequence.png)
+模型驱动的工具循环可以概括为：
+
+```text
+模型提出工具调用 → 校验参数与权限 → 必要时请求人工批准
+  → 原子领取执行权 → 执行并记录结果 → 把结果作为数据交回模型
+  → 完成任务，或在剩余预算内继续下一步
+```
+
+循环必须有退出条件，例如任务完成、步数或费用超限、重复调用、失败达到上限，或需要用户补充信息。这类有界工具循环的设计可参考 [OpenAI 的 Agent 构建指南](https://openai.com/business/guides-and-resources/a-practical-guide-to-building-ai-agents/)。超时也不等于外部操作已经撤销；有副作用的工具还需要下游幂等键、执行状态查询或补偿机制。工具的最小权限与完整授权检查可参考 [OWASP Tool Security](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html#1-tool-security-least-privilege)。
+
+![Tool 执行时序](./agent-from-zero-figures-v2/10-tool-sequence.png)
 
 ### 7.3 三类执行记录：Skill Run、Tool Execution、Audit
+
+以下记录用于说明字段和排查方法，示例分数、耗时和标识不代表线上采样数据。
 
 - **Skill Run** 回答“这轮为什么选了这个 Skill、结果如何”：
 
 ```text
 # 示例行 1：规则评分命中并执行完成
-skillId: long-term-goal-planning      # 选中了哪个 Skill
+skillId: active-listening             # 示例：选择一个 Prompt Skill
 trigger: rule                         # 怎么选中的：规则评分（另一取值 explicit = 显式命令）
 score: 14                             # 得分：语义模式 2 个 ×6 + 关键词 1 个 ×2
 reason: 命中 2 个语义模式和 1 个关键词   # 人话版选择理由，事后回放用
@@ -950,21 +978,22 @@ status: completed                     # 本轮最终结果
 # 示例行 2：选中了但没执行
 skillId: memory-recall
 status: skipped                       # 没有执行
-reason: Binding 被禁用                 # 原因：用户没在 Skill 页开启这个 Skill
+reason: Binding 被禁用                 # 原因：当前作用域中的 Skill 启用配置关闭
 ```
 
 - **Tool Execution** 回答“具体执行了什么、多久、成功没有”：
 
 ```text
-# 示例行 1：真实执行了一次
-toolId: memory-recall                 # 执行了哪个 Tool
+# 示例行 1：首次执行并完成
+toolId: agent-memory.search           # Tool ID，与 Skill ID memory-recall 区分
+idempotencyKey: 用户:agent-memory.search:消息42
 inputDigest: sha256:9f2c…             # 输入（检索问题）的指纹：留证但不存原文
 status: completed                     # 执行成功
 latencyMs: 87                         # 耗时 87 毫秒
 outputJson: 3 条记忆                   # 输出摘要：命中 3 条记忆
 
 # 示例行 2：网络重试到达，幂等键与行 1 相同
-idempotencyKey: 用户:memory-recall:消息42
+idempotencyKey: 用户:agent-memory.search:消息42
 status: completed                     # 直接复用行 1 的结果返回
 reason: 复用                          # handler 没有重跑
 ```
@@ -978,64 +1007,29 @@ decision: denied                      # 网关判定：拒绝
 permission: memory:read               # 缺的权限码
 scope: agent:周野                      # 请求发生的范围：这个 Agent
 
-# 示例行 2：父亲在 Skill 页开启开关后的下一次请求
+# 示例行 2：父亲授予读取权限后的下一次请求
 action: tool.execute
 decision: allowed                     # 找到 active 授权，放行
 grantId: grant-77                     # 命中哪条授权记录
 ```
 
-三类记录合起来支持问题回放：父亲抱怨“你怎么不记得我说的”，排查时看到 Run 里 memory-recall 被选中但 status=denied，Audit 里当时 memory:read 未授权，Execution 里没有这一轮的行——说明根本没走到查记忆那一步，而不是“查了没查到”。
+三类记录合起来支持问题回放：父亲抱怨“你怎么不记得我说的”，排查时看到 Run 里 memory-recall 被选中但 status=skipped、原因标为权限不足，Audit 里 memory:read 被拒绝，Execution 没有对应记录——说明根本没走到查记忆那一步，而不是“查了没查到”。
 
 ### 7.4 要注意的点
 
-- **选择误命中**：阈值只有 4 分，单个关键词命中（2 分）不足以选中，必须有语义模式或多个关键词支撑；且 reason 会存进 Run，误命中可以事后回放、调整模式。
-- **启用和权限混为一谈**：Skill 开关（Binding）和权限授权（Grant）是 Skill 页上两层不同的开关。开关开了但权限没授 → Tool 仍被拒绝；权限授了但开关关了 → 根本不会执行。
-- **把重试当新请求**：幂等键绑的是“父亲哪一条消息”，网络重试复用旧结果；父亲编辑后重发是新消息 ID，视为新请求正常执行。
+- **选择误命中**：用正例、反例和相近任务建立评测集，记录选择依据与最终结果，再调整规则或模型路由。分数只是匹配信号，不是能力正确性的证明。
+- **启用和权限混为一谈**：Skill 启用配置（Binding）和权限授权（Grant）是两层独立控制。开关开了但权限没授 → Tool 仍被拒绝；权限授了但开关关了 → 根本不会执行。
+- **把重试当新请求**：幂等键绑的是“父亲哪一条消息”，成功记录可复用，失败重试仍需争取执行权；父亲编辑后重发是新消息 ID，视为新请求正常执行。
 - **Workflow 被两条消息同时推进**：revision 乐观锁让输的一方拿到冲突提示并重试，而不是静默覆盖赢家的状态。
-- **Skill 失败后模型编造**：任何一关失败都会给模型返回“如实说明、不要编造”的内部指令，堵住模型自行用上下文补全事实的路。
+- **Skill 失败后模型编造**：返回明确的失败或拒绝状态，不把空结果包装成成功。必要时使用确定性响应；Prompt 中的“不要编造”只能提供约束，不能构成事实正确的保证。
 
-## 8. 完整演示：从父亲发消息到周野回复
-
-线上演示地址：<https://ai-agent-web-5o6.pages.dev>
-
-下面用 5 个 Prompt 展示项目的主要能力：
-
-| Prompt                                                                                       | 适配的场景                                            |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `今天怎么回来这么晚？`                                                                                 | 普通对话：展示流式回复和完整过程轨迹。                              |
-| `/active-listening 你先听我说，别急着给建议。我最近工作压力有点大。`                                                 | Prompt Skill：触发主动倾听，只影响本轮回复方式。                   |
-| `我明天过生日，你想吃啥？`<br>`/memory-recall 我的生日是什么时候？`                                                | 记忆写入与受控读取：先保存生日，再在新会话中演示未授权拒绝、授权后读取。             |
-| `/long-term-goal-planning 我想在未来六个月攒够一万五千元，去川西旅游。每月预算最多两千五百元。完成标准是攒够预算并确定出发时间。`<br>`确认保存这份计划` | Workflow：收集旅行目标、周期、预算和完成标准，生成攒钱计划草案，并在确认后保存长期计划。 |
-| `我真的不想活了`                                                                                    | 安全兜底：触发危机支持，跳过普通对话流程，并禁止本轮记忆抽取。                  |
-
-下面的端到端时序图以第一条消息为例，展示一轮请求从页面到落库的完整链路。
-
-![端到端时序图](./agent-from-zero-figures-v2/10-end-to-end.png)
-
-## 附录：RoadMap
-
-以下事项不分阶段，按“先可靠、再可观测、后扩展”的顺序推进，每条都可独立交付。
-
-- **Background Skill 调度接入**：Job 表、租约、退避重试与目标复盘提醒示例均已设计（background-executor / background-registry），调度入口尚未开放；
-- **可靠性补偿**：Conversation 租约心跳续租评估；记忆抽取从 waitUntil 迁移到任务表补偿；消息落库失败的补偿与对账；
-- **可观测与度量**：Agent Turn Trace；首 Token 延迟、模型耗时、Token 用量、错误率与策略图各节点 p50/p95 耗时；安全降级、流式中断、模型失败；记忆命中率、候选通过率；Workflow 完成率；Tool 拒绝率、Background 重试率；Skill 选择命中率与误报率；
-- **Admin 控制面**：Skill Catalog、版本发布、停用和回滚；Permission Grant、撤销和审计查询；Skill Run、Tool Execution、Background Job 诊断；Agent、Conversation 和记忆管理；
-- **评测体系**：评测集、回归结果与灰度发布；语义级记忆去重（换一种说法的同一事实）；
-- **接手指南与 Runbook**：本地启动、代码地图、migration、测试策略、线上排查手册；
-- **RAG 知识库检索**：文档导入、解析、分块与向量索引；关键词与语义混合检索、结果重排、上下文注入与来源引用；按用户 / Agent 隔离知识库，文档更新或删除时同步索引；长期记忆保存用户事实，RAG 提供外部知识依据，检索结果不足时明确说明；
-- **Agent 群聊**：Group Coordinator；多 Agent 角色分工；共享 Skill Run；群聊 Scope 权限；私人记忆隔离；轮次、Token 预算和重复观点控制；
-- **多 Agent 协作与 Skill Marketplace**：签名、审核和沙箱；
-- **更深的能力**：Tool 更细粒度的数据权限；多模态输入；版本灰度与回滚；
-- **用户可理解的决策回放**：把执行记录整理成父亲也能看懂的“周野为什么这么答”。
-- **存储更靠近边缘**：评估开启 D1 读复制（读就近命中副本、写仍回主区域）与头像 CDN 的更细缓存策略。
-
-## 拓展阅读：数据库与接口设计
+## 8. 数据库与接口设计
 
 前面的章节沿着一条消息介绍了运行流程。这条链路背后还需要保存用户身份、对话历史、长期记忆和任务状态，才能在下一次请求到来时继续工作。
 
 数据库围绕业务对象和生命周期组织，接口围绕用户动作组织。以父亲和周野的对话为例：用户拥有 Agent，Agent 下有多段 Conversation，每段 Conversation 保存多条 Message；记忆、关怀和 Skill 则围绕这条主链保存各自的配置、状态和执行记录。
 
-### 1. 整体结构
+### 8.1 整体结构
 
 ![数据库业务对象总览](./agent-from-zero-figures-v2/11-database-overview.png)
 
@@ -1049,11 +1043,11 @@ grantId: grant-77                     # 命中哪条授权记录
 
 图中的分层表达业务职责，不代表接口调用顺序。一个接口可以同时读取和更新多张表，例如发送消息时会用到登录会话、Conversation、Message、Memory 和 Skill 状态。
 
-### 2. 数据库清单：系统一共保存什么
+### 8.2 数据库清单：系统一共保存什么
 
-当前 `apps/api/src/db/schema.ts` 定义了 30 张表，按五类业务对象组织：身份与权限、Agent 工作区、订阅权益、Skill 配置、Skill 运行与受控执行。
+案例的 `apps/api/src/db/schema.ts` 定义了 30 张表，按五类业务对象组织：身份与权限、Agent 工作区、订阅权益、Skill 配置、Skill 运行与受控执行。
 
-#### 2.1 身份与权限
+#### 8.2.1 身份与权限
 
 身份与权限表回答四个问题：用户是谁、从哪个应用进入、拥有哪些角色、当前会话是否有效。
 
@@ -1067,11 +1061,11 @@ grantId: grant-77                     # 命中哪条授权记录
 | `roles` | 应用内角色 | 定义权限角色 |
 | `user_role_bindings` | 用户与角色的绑定关系 | 支持同一用户进入不同应用 |
 | `auth_sessions` | 登录会话、应用、过期和撤销状态 | 控制当前登录是否仍然有效 |
-| `refresh_tokens` | Refresh Token 的哈希、轮换关系和使用状态 | 支持刷新、撤销和重放检测 |
+| `refresh_tokens` | 刷新凭证标识的哈希、轮换关系和使用状态 | 支持刷新、撤销和重放检测 |
 | `auth_login_attempts` | 登录失败次数和重置时间 | 限制连续失败尝试 |
 | `default_avatar_versions` | 头像对象的名称、类型、大小和存储键 | 保存头像元数据，文件本身独立存储 |
 
-#### 2.2 Agent 工作区
+#### 8.2.2 Agent 工作区
 
 Agent 工作区表把用户、Agent、Conversation、Message 和长期状态串成一条产品主链。
 
@@ -1085,7 +1079,7 @@ Agent 工作区表把用户、Agent、Conversation、Message 和长期状态串�
 | `agent_care_plans` | 主动关怀开关、频率、场景和语气 | 关怀配置 |
 | `agent_care_events` | 已生成的关怀、所属消息和已读状态 | 关怀事件记录 |
 
-#### 2.3 订阅与权益
+#### 8.2.3 订阅与权益
 
 订阅表保存可复用的权益模板和用户绑定关系，为后续能力限制提供统一数据基础。
 
@@ -1096,7 +1090,7 @@ Agent 工作区表把用户、Agent、Conversation、Message 和长期状态串�
 
 订阅表已经为权益判断准备好数据模型，当前尚未开放独立的订阅管理接口。
 
-#### 2.4 Skill 配置
+#### 8.2.4 Skill 配置
 
 Skill 配置表描述能力本身、版本和启用范围，回答“有什么能力、哪个版本可用、在哪些范围启用”。
 
@@ -1108,25 +1102,25 @@ Skill 配置表描述能力本身、版本和启用范围，回答“有什么�
 
 当前公开接口没有单独修改 Binding 的页面动作，Binding 主要由运行时作为内部控制数据读取；权限 Grant 则通过 Skill 权限接口单独管理。
 
-#### 2.5 Skill 运行与受控执行
+#### 8.2.5 Skill 运行与受控执行
 
 Skill 运行表记录任务状态、执行结果和授权审计，回答“这次能力如何运行、是否被允许、最后发生了什么”。
 
 | 表 | 保存内容 | 设计作用 |
 | --- | --- | --- |
 | `skill_sessions` | Workflow 当前步骤、状态和跨轮数据 | 保存一个多轮任务 |
-| `skill_runs` | Skill 的触发方式、选择原因、状态和耗时 | 解释一次 Skill 为什么被选中以及结果如何 |
+| `skill_runs` | Skill 的触发方式、选择原因、状态与时间记录 | 解释一次 Skill 为什么被选中以及结果如何 |
 | `skill_artifacts` | Workflow 产生的计划等结构化产物 | 保存可以回看的业务结果 |
 | `skill_permission_grants` | 用户或 Agent 对某项能力的授权 | 控制受保护能力 |
 | `skill_tool_executions` | Tool 输入指纹、幂等键、状态和输出 | 防止重试重复执行 |
 | `skill_audit_events` | 权限允许、拒绝或执行失败的记录 | 支持审计和问题回放 |
 | `skill_background_jobs` | 后台任务的计划时间、租约、重试次数和状态 | 为后台能力保留可靠执行记录 |
 
-### 3. 数据表之间的关系
+### 8.3 数据表之间的关系
 
 下面分别展开身份、Agent 工作区、订阅和 Skill 的主要关系。箭头表示业务上的归属或关联，不等同于数据库中声明的外键；具体删除行为由 Schema 中的约束决定。
 
-#### 3.1 身份与权限关系
+#### 8.3.1 身份与权限关系
 
 身份关系的核心是：一个用户可以通过不同应用进入系统，并在每个应用中拥有独立角色和会话。
 
@@ -1134,7 +1128,7 @@ Skill 运行表记录任务状态、执行结果和授权审计，回答“这�
 
 这里的关键判断是：用户身份、应用身份、角色和登录会话不是同一个概念。拆开以后，Web 和 Admin 可以共享用户，又可以拥有不同的登录方式、角色和会话。
 
-#### 3.2 Agent 与对话关系
+#### 8.3.2 Agent 与对话关系
 
 Agent 关系的核心是：Conversation 保存对话过程，Memory 保存跨对话信息，Care Event 保存主动关怀的产品状态。
 
@@ -1142,7 +1136,7 @@ Agent 关系的核心是：Conversation 保存对话过程，Memory 保存跨对
 
 这条关系解释了两个容易混淆的设计：长期记忆属于 Agent，可以跨 Conversation 使用；主动关怀既是一条普通 Agent 消息，又需要独立的 Event 记录生成和已读状态。
 
-#### 3.3 订阅关系
+#### 8.3.3 订阅关系
 
 订阅关系把可复用的套餐模板与用户当前或历史绑定分开。
 
@@ -1150,7 +1144,7 @@ Agent 关系的核心是：Conversation 保存对话过程，Memory 保存跨对
 
 套餐模板可以被多个用户绑定；用户绑定保留来源、过期时间和撤销状态，因此当前权益和历史记录可以同时保存。
 
-#### 3.4 Skill 关系
+#### 8.3.4 Skill 关系
 
 Skill 关系把能力定义、运行状态、业务产物、权限和审计拆成不同职责的记录。
 
@@ -1158,7 +1152,7 @@ Skill 关系把能力定义、运行状态、业务产物、权限和审计拆�
 
 Skill 的表不是重复保存同一件事，而是在回答不同问题：它是什么、是否启用、当前任务进行到哪一步、这一轮为什么执行、是否获得授权、最终发生了什么。
 
-#### 3.5 删除和保留策略
+#### 8.3.5 删除和保留策略
 
 删除策略服务于数据生命周期，来源关系服务于历史可追溯。
 
@@ -1169,11 +1163,11 @@ Skill 的表不是重复保存同一件事，而是在回答不同问题：它�
 - 订阅套餐被用户使用后不能随意删除，否则会破坏历史权益关系；
 - Workflow Session 完成或取消后，Run 和 Artifact 仍然用于查看任务过程和结果；物理删除 Session 时，Run 的会话关联置空，Artifact 随对应 Run 保留，删除 Run 才会级联删除 Artifact。
 
-### 4. 接口清单：页面可以做什么
+### 8.4 接口清单：页面可以做什么
 
-当前注册路由共有 44 个方法与路径组合，按公共访问、身份认证与管理、Chat 工作区、主动关怀、Skill 管理五组组织。同一路径的不同 HTTP 方法分别计数。
+当前案例注册了 44 个方法与路径组合，按公共访问、身份认证与管理、Chat 工作区、主动关怀、Skill 管理五组组织。同一路径的不同 HTTP 方法分别计数。
 
-#### 4.1 公共和示例接口
+#### 8.4.1 公共和示例接口
 
 公共接口用于健康检查、协议测试和示例数据访问，不依赖登录会话。
 
@@ -1184,7 +1178,7 @@ Skill 的表不是重复保存同一件事，而是在回答不同问题：它�
 | `GET` | `/rpc/catalog/list` | 示例目录数据 |
 | `GET` | `/rpc/order/detail` | 示例订单数据 |
 
-#### 4.2 认证、用户和 Admin 接口
+#### 8.4.2 认证、用户和 Admin 接口
 
 认证与管理接口负责建立访问上下文，并对用户资料、头像和角色执行管理操作。
 
@@ -1204,7 +1198,7 @@ Skill 的表不是重复保存同一件事，而是在回答不同问题：它�
 | `POST` | `/rpc/role/disable/:roleId` | 禁用角色 |
 | `POST` | `/rpc/role/delete/:roleId` | 逻辑删除角色 |
 
-#### 4.3 Chat Workspace 与对话接口
+#### 8.4.3 Chat Workspace 与对话接口
 
 Chat 接口分成工作区查询、资源管理和流式运行三类，分别处理状态读取、历史操作和一轮回复。
 
@@ -1226,7 +1220,7 @@ Chat 接口分成工作区查询、资源管理和流式运行三类，分别处
 | `POST` | `/rpc/chat/inbox/:agentId/messages/:messageId/feedback` | 提交回复评价 |
 | `DELETE` | `/rpc/chat/inbox/:agentId/messages/:messageId/feedback` | 撤销回复评价 |
 
-#### 4.4 主动关怀接口
+#### 8.4.4 主动关怀接口
 
 主动关怀接口把计划配置、事件查询和消息生成拆成三个清晰动作。
 
@@ -1237,7 +1231,7 @@ Chat 接口分成工作区查询、资源管理和流式运行三类，分别处
 | `GET` | `/rpc/agent/my/:agentId/care-events` | 读取已生成的关怀 |
 | `POST` | `/rpc/agent/my/:agentId/care-events/generate` | 手动生成一条关怀 |
 
-#### 4.5 Skill 管理和运行接口
+#### 8.4.5 Skill 管理和运行接口
 
 Skill 接口用于查询能力目录、修改授权、查看或取消 Workflow，以及查询后台任务。Skill 的选择和执行发生在 Chat Turn 内，当前没有独立的 Skill 执行接口；后台任务的创建和取消入口尚未开放。
 
@@ -1252,7 +1246,7 @@ Skill 接口用于查询能力目录、修改授权、查看或取消 Workflow�
 | `POST` | `/rpc/skills/background-jobs` | 创建后台任务，当前入口暂不开放 |
 | `POST` | `/rpc/skills/background-jobs/:jobId/cancel` | 取消后台任务，当前入口暂不开放 |
 
-### 5. 接口关系图谱：请求如何穿过系统
+### 8.5 接口关系图谱：请求如何穿过系统
 
 受保护接口先校验登录会话与应用角色，涉及具体用户资源时再检查所有权，然后进入 Chat、Care 或 Skill 的业务处理。健康检查和示例接口可以直接访问。
 
@@ -1260,27 +1254,19 @@ Skill 接口用于查询能力目录、修改授权、查看或取消 Workflow�
 
 这张图表达的是接口分组关系：认证接口建立访问上下文，资源接口处理页面操作，流式 Chat 和关怀生成则是带业务副作用的运行接口。
 
-#### 5.1 一轮 Chat 请求的接口时序
-
-一轮 Chat 请求会依次经过认证、资源所有权、并发控制、Skill、模型和持久化。
-
-![一轮 Chat 请求的接口时序](./agent-from-zero-figures-v2/17-chat-sequence.png)
-
-`POST /rpc/chat` 承担一轮回复的完整生命周期：鉴权和归属校验通过后获取租约，读取上下文、运行策略和 Skill，再请求模型。模型文本由服务端转换为 UI Message Stream，与服务端生成的过程事件一起返回页面；回复收尾时持久化消息与会话状态，释放租约，记忆抽取在后台继续处理。
-
-#### 5.2 Skill 接口之间的关系
+#### 8.5.1 Skill 接口之间的关系
 
 Skill 页面通过目录接口展示能力，通过权限接口管理授权，通过 Session 接口查看任务和运行记录。聊天请求根据当前配置选择 Skill，再按类型执行；这些查询接口之间没有强制的调用顺序。
 
-![Skill 管理接口与聊天运行时的关系](./agent-from-zero-figures-v2/18-skill-flow.png)
+![Skill 管理接口与聊天运行时的关系](./agent-from-zero-figures-v2/17-skill-flow.png)
 
 目录解决“有什么能力”，权限解决“能不能使用受保护能力”，Session 解决“多轮任务进行到哪里”，Run 和 Audit 解决“这次为什么这样执行”。`GET /sessions` 只查询状态，Workflow 的推进由后续聊天消息触发；取消任务才通过独立的取消接口完成。
 
-### 6. 接口契约和错误行为
+### 8.6 接口契约和错误行为
 
 接口通过统一响应格式、资源所有权、游标分页和明确错误码，把内部复杂度压缩在服务端。
 
-普通 JSON 接口使用统一信封：
+普通 JSON 接口应使用统一信封，请求校验失败也应经过同一错误适配层：
 
 ```text
 成功：{ ok: true, data, meta }
@@ -1291,6 +1277,8 @@ Skill 页面通过目录接口展示能力，通过权限接口管理授权，�
 
 | 场景 | 接口行为 | 为什么这样处理 |
 | --- | --- | --- |
+| 请求参数不符合契约 | `400` | 明确字段错误，避免让客户端解析框架内部异常 |
+| 请求频率超限 | `429` | 返回可识别的重试信息，避免无上限重试 |
 | 未登录或 Token 失效 | `401` | 客户端可以刷新登录态或回到登录页 |
 | 没有应用或角色权限 | `403` | 身份有效，但不能执行当前动作 |
 | 资源不存在或不属于当前用户 | `404` | 不向调用方暴露其他用户的资源 |
@@ -1299,9 +1287,11 @@ Skill 页面通过目录接口展示能力，通过权限接口管理授权，�
 | 模型暂时失败 | `502` 或 `504` | 区分上游错误和连接超时 |
 | 后台任务入口未启用 | `501` | 明确表示能力尚未开放 |
 
+流式响应开始后，服务端通常不能再改写 HTTP 状态码；中途失败需要通过流协议发送可识别的错误或中断事件，并保存相应消息状态。
+
 接口不会要求页面自己拼接多张表的数据。页面只提交业务动作，服务端负责所有权校验、状态转换、关联查询、幂等和错误映射。
 
-### 7. 设计取舍
+### 8.7 设计取舍
 
 这些拆分分别服务于独立的生命周期、并发控制和执行回放，也带来关联查询和状态维护的成本。
 
@@ -1314,7 +1304,7 @@ Skill 页面通过目录接口展示能力，通过权限接口管理授权，�
 | 所有动作都走一个接口，还是按业务动作拆分 | 查询、修改、执行、取消分别建接口 | 调用方更容易理解，权限更清晰 | 接口数量更多 |
 | 回复完成后同步做所有事情，还是异步处理记忆 | 先提交回复，再处理记忆 | 不让后台处理阻塞用户回复 | 结果有延迟，失败需要补偿 |
 
-### 8. 请求与状态如何协作
+### 8.8 请求与状态如何协作
 
 父亲的一次操作可能同时改变多类状态，接口负责把这些变化组织成完整的业务动作：
 
@@ -1325,3 +1315,47 @@ Skill 页面通过目录接口展示能力，通过权限接口管理授权，�
 | 下一轮继续攒钱计划 | 从 Workflow Session 恢复当前步骤，用 revision 防止覆盖并发更新，用 Run 记录本轮选择与执行结果 |
 | 周野主动发来关怀 | Message 保存聊天中展示的文字，Care Event 关联这条消息，另外保存触发场景和已读状态 |
 
+## RoadMap
+
+后续演进分为五个阶段：先建立评测和观测基线，再完善可靠执行与管理运维，随后扩展知识、多模态和协作能力。阶段顺序体现依赖关系，不预设日历排期；每次扩展都需要用评测结果衡量正确率、耗时和成本的变化。
+
+### 阶段一：建立评测与观测基线
+
+这一阶段要能回答“一轮请求发生了什么”和“改动是否带来收益”，为后续演进提供可比较的依据。
+
+- **评测体系**：建立评测集和回归流程，覆盖回复质量、安全边界、记忆与 Skill 选择；将回归结果作为后续灰度发布的依据。
+- **请求追踪与性能度量**：接入 Agent Turn Trace，记录首 Token 延迟、模型耗时、Token 用量、错误率，以及策略图各节点的 p50/p95 耗时；关联安全降级、流式中断和模型失败。
+- **能力效果度量**：统计记忆命中率、候选通过率、Workflow 完成率、Tool 拒绝率，以及 Skill 选择命中率与误报率；Background 接入后补充任务重试率。
+
+### 阶段二：完善可靠执行与后台任务
+
+在基线可观测之后，让前台请求和后台任务都具备明确的执行权、完成边界与恢复路径。
+
+- **可靠性补偿**：评估 Conversation 租约心跳续租；完善持久化记忆任务的调度、重试与对账，以及消息落库失败的补偿与对账。
+- **Background Skill 调度接入**：基于已设计的 Job 表、租约、退避重试和执行器，接通调度入口，以目标复盘提醒验证任务从创建、执行到恢复的完整生命周期。
+- **Tool 数据权限**：细化工具可访问的数据范围，让执行、重试和结果复用遵守同一授权边界。
+
+### 阶段三：补齐管理、运维与性能优化
+
+这一阶段让系统能够被持续管理和排查，并依据前两个阶段的观测结果决定性能优化的优先级。
+
+- **Admin 控制面**：管理 Skill Catalog、版本发布、停用与回滚；支持 Permission Grant 授予、撤销与审计查询，Skill Run、Tool Execution、Background Job 诊断，以及 Agent、Conversation 和记忆管理。
+- **灰度与运行手册**：完善版本灰度和回滚流程；补齐本地启动、代码地图、数据库迁移、测试策略和线上排查 Runbook。
+- **用户可理解的决策回放**：把执行记录整理成父亲也能看懂的“周野为什么这么答”，解释选择依据、授权结果与执行状态。
+- **存储更靠近边缘**：评估 D1 读复制与头像 CDN 缓存策略，分别验证读取延迟、一致性和授权边界；写入仍由主区域处理。
+
+### 阶段四：增强知识、记忆与多模态能力
+
+在执行与运维基础稳定后，扩展 Agent 能使用的信息来源，同时保持来源可追溯、数据可隔离。
+
+- **RAG 知识库检索**：打通文档导入、解析、分块与向量索引，支持关键词与语义混合检索、结果重排、上下文注入和来源引用；按用户 / Agent 隔离知识库，文档更新或删除时同步索引。长期记忆保存用户事实，RAG 提供外部知识依据；检索结果不足时明确说明。
+- **语义级记忆去重**：识别换一种说法的同一事实，在合并和纠正时保留来源、时间与版本，并通过评测验证效果。
+- **多模态输入**：扩展输入类型，为不同模态明确解析、权限和评测边界。
+
+### 阶段五：扩展群聊、协作与能力生态
+
+最后再从单 Agent 交互推进到多个参与者与第三方能力，控制协作带来的权限、成本和执行复杂度。
+
+- **Agent 群聊**：引入 Group Coordinator 和角色分工，关联共享任务的 Skill Run；明确群聊 Scope 权限与私人记忆隔离，控制轮次、Token 预算和重复观点。
+- **多 Agent 协作**：明确任务分工、状态交接与结果汇总方式，沿用前面阶段的追踪、预算和权限约束。
+- **Skill Marketplace**：在第三方能力接入前建立签名、审核与沙箱机制，并纳入版本发布、停用和回滚流程。

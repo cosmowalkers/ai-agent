@@ -32,7 +32,7 @@ h1{font-family:var(--fh);font-size:33px;line-height:1.25;text-align:center;lette
   <div class="head">
     <div class="kicker">AGENT 0-1 · ARCHITECTURE</div>
     <h1>Agent 分层架构</h1>
-    <div class="sub">四层各司其职：替换任何一层，不需要牵动其余三层</div>
+    <div class="sub">四层各司其职：通过明确契约限制变化范围，降低模块耦合</div>
   </div>
 
   <div class="layer">
@@ -43,7 +43,7 @@ h1{font-family:var(--fh);font-size:33px;line-height:1.25;text-align:center;lette
       <div class="node" style="--nc:var(--a1)"><div class="node-name">界面基础</div><div class="node-prod">Tailwind · Radix UI</div><div class="node-desc">布局、状态样式、Dialog 等交互组件</div></div>
     </div>
   </div>
-  <div class="conn"><div class="conn-spacer"></div><div class="conn-center"><svg width="14" height="24" viewBox="0 0 14 24"><line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 15l4.5 8 4.5-8" fill="currentColor"/></svg><span class="conn-label">/rpc 请求 + 流式响应</span></div></div>
+  <div class="conn"><div class="conn-spacer"></div><div class="conn-center"><svg width="14" height="24" viewBox="0 0 14 24"><line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 15l4.5 8 4.5-8" fill="currentColor"/></svg><span class="conn-label">业务 API 请求 + 流式响应</span></div></div>
 
   <div class="layer">
     <div class="layer-tag">协议层</div>
@@ -59,7 +59,7 @@ h1{font-family:var(--fh);font-size:33px;line-height:1.25;text-align:center;lette
     <div class="layer-nodes">
       <div class="node" style="--nc:var(--a4)"><div class="node-name">一轮对话编排</div><div class="node-prod">Chat Turn</div><div class="node-desc">接管一轮生命周期：上下文、策略、Skill、模型、持久化</div></div>
       <div class="node" style="--nc:var(--a4)"><div class="node-name">模型调用</div><div class="node-prod">LangChain</div><div class="node-desc">Prompt 组装、模型适配、结构化输入与输出</div></div>
-      <div class="node" style="--nc:var(--a4)"><div class="node-name">有状态分析图</div><div class="node-prod">LangGraph</div><div class="node-desc">安全、意图、情绪、关系、策略节点的顺序与恢复</div></div>
+      <div class="node" style="--nc:var(--a4)"><div class="node-name">有状态分析图</div><div class="node-prod">LangGraph</div><div class="node-desc">分析节点、请求内状态与条件分支；跨请求恢复需持久化</div></div>
     </div>
   </div>
   <div class="conn"><div class="conn-spacer"></div><div class="conn-center"><svg width="14" height="24" viewBox="0 0 14 24"><line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 15l4.5 8 4.5-8" fill="currentColor"/></svg><span class="conn-label">读写数据 · 经网关出网调模型</span></div></div>
@@ -75,7 +75,7 @@ h1{font-family:var(--fh);font-size:33px;line-height:1.25;text-align:center;lette
   </div>
 
   <div class="banner"><b>关键边界：</b>Vercel AI SDK 管交互流；LangChain 管模型调用；LangGraph 管有状态编排；Chat Turn 管一轮生命周期；Zod 管运行时契约。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 01 · 分层架构</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 02 · 分层架构</div>
 </div>
 </body>
 </html>

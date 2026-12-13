@@ -63,16 +63,16 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
       <i class="life" style="--i:0"></i><i class="life" style="--i:1"></i><i class="life" style="--i:2"></i><i class="life" style="--i:3"></i><i class="life" style="--i:4"></i>
 
       <div class="seq-line"><div class="msg req l2r" style="--from:0;--to:1;--span:1"><span class="label"><b>1</b> 用户问“你还记得我之前说过的跑步安排吗？”</span></div></div>
-      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg req l2r" style="--from:1;--to:2;--span:1"><span class="label"><b>2</b> 选择器规则评分命中 memory-recall</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg req l2r" style="--from:1;--to:2;--span:1"><span class="label"><b>2</b> 显式命令或能力匹配选中 memory-recall</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:2;--to:4;--span:2"><span class="label"><b>3</b> 启用检查：Binding 是否为开启状态</span></div></div>
       <div class="band"><b>API 内部：</b>输入 Schema 校验通过；生成幂等键 = 用户 + Tool + 父亲消息 ID；查无同键执行记录</div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:3"></i><div class="msg req l2r" style="--from:2;--to:3;--span:1"><span class="label"><b>4</b> 权限检查：是否存在 memory:read 授权</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:3"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:3;--to:4;--span:1"><span class="label"><b>5</b> 写 Audit：允许或拒绝都记一笔</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:2;--to:3;--span:1"><span class="label"><b>6</b> 返回 allowed 与授权范围</span></div></div>
-      <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:2;--to:4;--span:2"><span class="label"><b>7</b> 查询当前 Agent 的有效记忆</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:2;--to:4;--span:2"><span class="label"><b>7</b> 原子取得执行权，查询授权范围内的记忆</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:2;--to:4;--span:2"><span class="label"><b>8</b> 返回 3 条相关记忆</span></div></div>
       <div class="seq-line"><i class="seg" style="--i:2"></i><i class="seg" style="--i:4"></i><div class="msg req l2r" style="--from:2;--to:4;--span:2"><span class="label"><b>9</b> 写 Execution（耗时、成功）与 Run（completed）</span></div></div>
-      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:1;--to:2;--span:1"><span class="label"><b>10</b> 基于真实记忆生成回复与过程事件</span></div></div>
+      <div class="seq-line"><i class="seg" style="--i:2"></i><div class="msg res r2l" style="--from:1;--to:2;--span:1"><span class="label"><b>10</b> 校验结果，按模板或模型组织回复与过程事件</span></div></div>
       <div class="seq-line"><div class="msg res r2l" style="--from:0;--to:1;--span:1"><span class="label"><b>11</b> 周野答：“你说过每周三夜跑，加班周顺延……”</span></div></div>
 
       <div class="frag" style="--from:2;--to:3"><span class="frag-tag">子时序 opt · 权限未授予时</span></div>
@@ -87,8 +87,8 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
     <span><i class="lg-act"></i>竖条 = 该参与者处理中</span>
     <span>子框 = opt 子时序</span>
   </div>
-  <div class="banner"><b>三道关的顺序：</b>启用 → Schema 与幂等 → 权限；任何一关没过，查询都不会到达记忆数据；允许与拒绝都会留下 Audit。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 09 · Tool 执行时序</div>
+  <div class="banner"><b>三道关的顺序：</b>参数校验、权限和执行权都通过后才访问数据；复用结果也需重新授权。权限判定、运行结果和执行过程分别留痕。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 10 · Tool 执行时序</div>
 </div>
 <script>addEventListener("load",function(){var frag=document.querySelector(".frag");if(!frag)return;var rows=document.querySelectorAll(".optrow");if(!rows.length)return;var first=rows[0];var last=rows[rows.length-1];var top=first.offsetTop-6;frag.style.top=top+"px";frag.style.height=(last.offsetTop+last.offsetHeight-top+6)+"px";});</script>
 </body>

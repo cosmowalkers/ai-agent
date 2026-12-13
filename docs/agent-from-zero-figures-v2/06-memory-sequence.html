@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <style>
-
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#faf6ee;--card:#ffffff;--tint:#fbf4e8;--text:#2e2410;--text2:#6a5a40;--muted:#a08060;--line:#e2d8c4;--arrow:#b08830;--a1:#c0622a;--a2:#b08830;--a3:#8a6a2a;--a4:#a04a2a;--r:12px;--fh:Georgia,'Microsoft YaHei UI','Microsoft YaHei',serif;--fb:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;--fn:Georgia,serif}
 body{background:var(--bg);font-family:var(--fb);color:var(--text)}
@@ -34,39 +33,33 @@ h1{font-family:var(--fh);font-size:31px;line-height:1.25;text-align:center;lette
 .banner{margin-top:14px;background:var(--tint);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;font-size:12.5px;line-height:1.75;color:var(--text2)}
 .banner b{color:var(--a1)}
 .foot{margin-top:12px;text-align:center;font-size:11.5px;color:var(--muted);font-family:var(--fn);letter-spacing:.06em}
-
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="head">
-    <div class="kicker">AGENT 0-1 · TOKEN ROTATION</div>
-    <h1>Refresh Token 轮换与重放检测</h1>
-    <div class="sub">每个 Refresh Token 只用一次；被再次使用即视为泄露信号</div>
+    <div class="kicker">AGENT 0-1 · MEMORY OVERVIEW</div>
+    <h1>记忆：回复前读，回复后写</h1>
+    <div class="sub">短期记忆回答“这几轮在聊什么”，长期记忆回答“跨会话要记住什么”</div>
   </div>
+  <div class="phase">读 · 回复开始之前</div>
   <div class="steps">
-    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">发起刷新</div><div class="sbody">Access Token 过期，页面用 HttpOnly Cookie 里的 Refresh Token 请求刷新接口；并发请求合并为一次。</div></div></div>
+    <div class="step"><div class="num">01</div><div class="card"><div class="stitle">读取短期记忆</div><div class="sbody">当前会话的最近消息与会话摘要，用于理解指代、语气和上下文。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">校验凭证</div><div class="sbody">验签名、过期时间、Session 是否有效、应用身份是否匹配；任一不过直接拒绝。</div></div></div>
+    <div class="step"><div class="num">02</div><div class="card"><div class="stitle">读取长期记忆</div><div class="sbody">在授权范围内读取当前用户与 Agent 的有效记忆；共享必须有明确范围和授权。</div></div></div>
     <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">查库比对</div><div class="sbody">用 Token 的 jti 哈希查记录：是否存在、是否已被使用、是否已被撤销。数据库不存 Token 原文。</div></div></div>
-    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
-    <div class="row">
-      <div class="col" style="border-left:3px solid var(--a3)">
-        <div class="colhead" style="color:var(--a3)">通过 · 未使用且未撤销</div>
-        <div class="mini">04 旧 Token 标记为已使用</div>
-        <div class="mini">05 签发新 Token 对，保存父子关系</div>
-        <div class="mini">06 新 Token 对写回 Cookie，重试原请求一次</div>
-      </div>
-      <div class="col" style="border-left:3px solid var(--a4)">
-        <div class="colhead" style="color:var(--a4)">异常 · 已使用或已撤销（重放）</div>
-        <div class="mini">07 撤销整个 Session，所有 Token 立即失效</div>
-        <div class="mini">08 清理 Cookie，返回 401 要求重新登录</div>
-      </div>
-    </div>
+    <div class="step"><div class="num">03</div><div class="card"><div class="stitle">组成分析上下文</div><div class="sbody">与本轮输入一起交给策略图，安全、意图、情绪等节点都能引用。</div></div></div>
   </div>
-  <div class="banner"><b>为什么这样设计：</b>轮换把单个 Token 的泄露窗口压缩到一次使用；重放检测把影响关在一个 Session 内，而不是整个账号。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 03 · Refresh Token 轮换</div>
+  <div class="phase">写 · 回复完成之后的后台</div>
+  <div class="steps">
+    <div class="step"><div class="num">04</div><div class="card"><div class="stitle">回复先落库</div><div class="sbody">先提交回复与会话状态；异步记忆任务和状态记录失败不改变已经完成的回复结果。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">05</div><div class="card"><div class="stitle">后台启动准入</div><div class="sbody">需要可靠完成时先持久化任务，再领取执行、退避重试；短时可丢任务才使用有限的 waitUntil 窗口。</div></div></div>
+    <div class="av"><svg width="14" height="20" viewBox="0 0 14 20"><line x1="7" y1="0" x2="7" y2="13" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 12l4.5 7 4.5-7" fill="currentColor"/></svg></div>
+    <div class="step"><div class="num">06</div><div class="card"><div class="stitle">写入或放弃</div><div class="sbody">通过来源、敏感、去重、revision 四道关卡才写长期记忆，详见图 07。</div></div></div>
+  </div>
+  <div class="banner"><b>一句话：</b>记忆不是复制聊天记录，而是经过筛选的事实；读在回复前，写在回复后。</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 06 · 记忆读写总览</div>
 </div>
 </body>
 </html>

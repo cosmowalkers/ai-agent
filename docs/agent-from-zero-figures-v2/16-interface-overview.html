@@ -48,7 +48,7 @@ body{background:var(--bg);font-family:var(--fb);color:var(--text)}
   </div>
 <div class="grid two"><div class="card"><h2>公共访问</h2><div class="meta">GET /health · POST /rpc/system/ping</div><p>健康检查与协议测试；catalog、order 提供示例数据，无需登录。</p></div><div class="card"><h2>建立登录态</h2><div class="meta">/auth/web/* · /auth/admin/*</div><p>Web 使用 HttpOnly Cookie；Admin 返回 Bearer Token。</p></div></div><div class="arrow-row"><span>↓</span><span>受保护请求携带凭证，进入会话与应用角色校验</span></div><div class="card"><h2>会话、角色与资源所有权</h2><p>先确认身份和应用权限；涉及 Agent、对话、记忆或任务时，再检查资源归属。</p></div><div class="arrow-row"><span>↓</span><span>通过校验后，按业务动作进入对应路由</span></div><div class="grid"><div class="card"><h2>用户与角色</h2><div class="meta">/rpc/user/profile · /rpc/role/*</div><p>用户资料、头像读取、Admin 头像上传与角色管理。</p></div><div class="card"><h2>Chat 工作区</h2><div class="meta">/rpc/chat/*</div><p>对话、记忆与反馈管理；POST /rpc/chat 执行一轮流式回复。</p></div><div class="card"><h2>关怀与 Skill</h2><div class="meta">/rpc/agent/my/* · /rpc/skills/*</div><p>关怀配置和生成；能力目录、权限、任务查询与取消。</p></div></div>
   <div class="banner"><b>接口与表的关系：</b>一个用户动作可以读写多张表。页面提交业务意图，服务端负责关联查询、状态变化、幂等和错误映射。</div>
-  <div class="foot">前端如何从 0-1 实现 Agent · 图 16 · 接口关系总览</div>
+  <div class="foot">从 0 到 1 实现陪伴型 Agent · 图 16 · 接口关系总览</div>
 </div>
 </body>
 </html>

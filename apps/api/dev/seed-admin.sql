@@ -69,6 +69,7 @@ VALUES
   );
 
 -- Development password hashes for the local accounts.
+-- Web account cow@gmail.com uses cosmo123; never reuse it in production.
 INSERT OR IGNORE INTO password_credentials (
   id,
   user_id,
@@ -100,7 +101,7 @@ VALUES
     '019e0c99-85c9-7c13-a83c-2e094da9a3db',
     '019e0c99-85c9-7c13-a83c-2e0681877bba',
     '019e0c99-85c9-7c13-a83c-2e08d746c47f',
-    '$2b$12$2VixBGFORHjgCQRNDixmuuuo2xf5IQ2QMqqxMxlFu3lEpRSSdqqiS',
+    '$2b$12$iNyzeWzZHSs1vgHhnjkY/eGe8eCRNglypSRSDH2Ed3P9Z39718itS',
     'bcrypt',
     1746816000000,
     0,
@@ -157,7 +158,7 @@ SET password_hash = '$2b$12$rjX/9Wj/9ZEiN/Rnk//9g.VIR979oD838P8xvPdEVM2PZhNCt7M/
 WHERE id = '019e0c99-85c9-7c13-a83c-2e0411494743';
 
 UPDATE password_credentials
-SET password_hash = '$2b$12$2VixBGFORHjgCQRNDixmuuuo2xf5IQ2QMqqxMxlFu3lEpRSSdqqiS',
+SET password_hash = '$2b$12$iNyzeWzZHSs1vgHhnjkY/eGe8eCRNglypSRSDH2Ed3P9Z39718itS',
     password_updated_at_ms = 1746816000000,
     updated_at_ms = 1746816000000,
     failed_attempts = 0,
